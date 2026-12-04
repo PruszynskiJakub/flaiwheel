@@ -1,0 +1,13 @@
+policy: pr-delivery          # a base: no starts
+goals:
+  code:           { by: builder }
+  tests:          { run: tests, on: code, rework: builder }
+  review:         { by: judge, on: code, needs: [tests], rework: builder }
+  pr:             { door: open-pr, needs: [review], rework: builder }
+  up-to-date:     { door: update-branch, on: base, needs: [pr], rework: builder }
+  comments:       { observe: pr-comments-resolved, needs: [pr], rework: builder }
+  ready-approved: { approve: owner, on: code, needs: [pr] }
+  ready:          { door: mark-ready, needs: [ready-approved, up-to-date, comments] }
+  merged:         { observe: pr-merged, needs: [ready] }
+done: [merged]
+limits: { rework: 2, time: 60m, wait: 3d }

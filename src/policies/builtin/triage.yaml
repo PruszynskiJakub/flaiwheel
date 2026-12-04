@@ -1,0 +1,7 @@
+policy: triage
+starts: { issue: { unlabelled: true } }
+goals:
+  outcome:  { by: decider }
+  labelled: { door: label, on: outcome }
+done: [labelled]
+limits: { rework: 0, time: 30m }

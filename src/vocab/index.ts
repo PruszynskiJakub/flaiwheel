@@ -1,2 +1,13 @@
-/** src/vocab is pure (SPEC §14): no IO, clock, environment or randomness. The purity test scans every file here. */
-export {};
+/**
+ * Vocabulary (SPEC §5): one file per entry, one registry per kind. These are the pure halves:
+ * declarations, schemas and product rules. src/vocab is pure unless a file ends in `.io.ts`.
+ */
+export * from "./types.ts";
+export { globMatch, globToRegExp } from "./glob.ts";
+export { TRIGGERS } from "./triggers/index.ts";
+export { CAPABILITY_MODULES } from "./capabilities/index.ts";
+export { DOORS, doorKey } from "./doors/index.ts";
+export { OBSERVATIONS } from "./observations/index.ts";
+export { PREDICATES } from "./predicates/index.ts";
+export { check as CHECK_RULES } from "./producers/check.ts";
+export { approve as APPROVE_RULES } from "./producers/approve.ts";

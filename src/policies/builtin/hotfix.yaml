@@ -1,0 +1,4 @@
+policy: hotfix
+extends: pr-delivery
+starts: { issue: { labels: [flaiwheel, hotfix], assignee: owner } }
+limits: { rework: 1, time: 30m }

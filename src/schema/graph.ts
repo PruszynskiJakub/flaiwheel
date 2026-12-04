@@ -15,6 +15,8 @@ export const FlatGoal = z.strictObject({
   if: z.array(z.string().min(1)).optional(),
   with: z.record(z.string().min(1), Json).optional(),
   source: z.array(z.string().min(1)).min(1),
+  /** For an `approve` goal: the check and agent goals `on:` the same targets, which must hold first (SPEC §7.1). */
+  peopleLast: z.array(Name).min(1).optional(),
 });
 export type FlatGoal = z.infer<typeof FlatGoal>;
 
@@ -24,6 +26,8 @@ export const FlatGraph = z.strictObject({
   starts: z.record(Name, Json).optional(),
   /** The policy-level `if`, a list (AND); only evaluated at start. */
   if: z.array(z.string().min(1)).min(1).optional(),
+  /** The policy's ancestors through `extends`, nearest first; read by the `extends` predicate. */
+  extends: z.array(Name).optional(),
   sources: z.array(z.string().min(1)),
   overlays: z.array(z.string().min(1)),
   goals: z.array(FlatGoal).min(1),

@@ -1,0 +1,7 @@
+policy: story
+extends: pr-delivery
+starts: { issue: { labels: [flaiwheel], assignee: owner } }
+goals:
+  spec:          { by: writer }
+  spec-approved: { approve: owner, on: spec }
+  code:          { by: builder, on: spec-approved }
