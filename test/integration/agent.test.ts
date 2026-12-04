@@ -310,6 +310,16 @@ describe("the brief after live run 1", () => {
     expect(b).not.toContain("can't read the repo");
     expect(b).toContain("Orientation docs (in the snapshot): none");
   }, 60_000);
+  test("a launch that fails after the writer's snapshot was made, before run.started, drops the snapshot", () => {
+    w = new CliWorld({ agents: HAPPY });
+    // the run folder is a file: writing the shim fails after the snapshot exists
+    mkdirSync(join(w.home, "runs"), { recursive: true });
+    writeFileSync(join(w.home, "runs", "issue-1-r1"), "in the way\n");
+    const r = w.run(["tick"]);
+    expect(r.code).not.toBe(0);
+    expect(existsSync(join(w.home, "snapshots", "issue-1-r1"))).toBe(false);
+    expect(w.kinds()).not.toContain("run.started");
+  }, 60_000);
   test("a decider still works in the subject folder and can't read the repo", () => {
     w = new CliWorld({
       issues: { 1: { title: "Crash on start", labels: [], assignee: null } },

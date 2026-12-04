@@ -1,8 +1,10 @@
 /** The claude harness's command line (SPEC §10.3) and cost parsing; `policy migrate`'s graph diff. No claude call. */
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { flaiwheelOnly, guardHook } from "../../src/adapters/bash-guard.ts";
-import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, guardSettings, sessionIdOf, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, guardSettings, realPath, sessionIdOf, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
 import { graphDiff } from "../../src/runtime/migrate.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
@@ -227,8 +229,21 @@ describe("tokensOf", () => {
     JSON.stringify({ type: "assistant", message: { id, stop_reason: stop, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 1 } } });
   const stream = [JSON.stringify({ type: "system", subtype: "init", session_id: "6757dae3-f280-4cf2-8234-53e410875b09" }), msg("m1", 10, 2), msg("m1", 10, 2), JSON.stringify({ type: "user" }), msg("m2", 20, 3), ""].join("\n");
   test("a transcript without a result (stopped at its end): each message once, at its final usage from the session file", () => {
-    const session = [msg("m1", 10, 270, "tool_use"), msg("m1", 10, 270, "tool_use"), msg("m2", 20, 454, "tool_use"), msg("other", 5, 9, "end_turn")].join("\n");
+    const session = [msg("m1", 10, 270, "tool_use"), msg("m1", 10, 270, "tool_use"), msg("m2", 20, 454, "tool_use")].join("\n");
     expect(tokensOf(stream, session)).toBe(10 + 270 + 1 + (20 + 454 + 1));
+  });
+  test("a message the transcript lost (stdout not flushed at the kill) still counts from the session file", () => {
+    const session = [msg("m1", 10, 270, "tool_use"), msg("m2", 20, 454, "tool_use"), msg("m3", 5, 9, "tool_use")].join("\n");
+    expect(tokensOf(stream, session)).toBe(10 + 270 + 1 + (20 + 454 + 1) + (5 + 9 + 1));
+    expect(tokensOf(stream, [session, msg("m4", 5, 1)].join("\n"))).toBeUndefined(); // unfinished there: unknown
+  });
+  test("a run that started a subagent is unknown without a result line, whichever file shows the Task call", () => {
+    const task = (id: string, stop: string | null) =>
+      JSON.stringify({ type: "assistant", message: { id, stop_reason: stop, content: [{ type: "tool_use", name: "Task", input: {} }], usage: { input_tokens: 1, output_tokens: 1 } } });
+    const session = [msg("m1", 10, 270, "tool_use"), msg("m2", 20, 454, "tool_use")].join("\n");
+    expect(tokensOf(`${stream}${task("m2", null)}\n`, session)).toBeUndefined();
+    expect(tokensOf(stream, `${session}\n${task("m2", "tool_use")}`)).toBeUndefined();
+    expect(tokensOf(`${stream}${task("m2", null)}\n${JSON.stringify({ type: "result", usage: { input_tokens: 4, output_tokens: 2 } })}\n`)).toBe(6);
   });
   test("the stream's placeholder output_tokens are never summed: no session file, or a message missing or unfinished there, is unknown", () => {
     expect(tokensOf(stream)).toBeUndefined();
@@ -276,4 +291,17 @@ describe("graphDiff (policy migrate)", () => {
     expect(graphDiff(before, { ...next, sources: [...next.sources, "elsewhere.yaml"] })).toEqual(["~ sources"]);
     expect(graphDiff(before, { ...next, goals: next.goals.map((g, i) => (i === 0 ? { ...g, source: ["moved.yaml"] } : g)) })).toEqual(["~ sources"]);
   });
+});
+
+test("realPath resolves symlinks (a home under /tmp is /private/tmp on macOS) and keeps a missing path as given", () => {
+  const dir = mkdtempSync(join(tmpdir(), "fw-real-"));
+  try {
+    const target = join(dir, "target");
+    mkdirSync(target);
+    symlinkSync(target, join(dir, "link"));
+    expect(realPath(join(dir, "link"))).toBe(realpathSync(target));
+    expect(realPath(join(dir, "missing"))).toBe(join(dir, "missing"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

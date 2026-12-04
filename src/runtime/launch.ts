@@ -150,39 +150,48 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   }
 
   const cap = CAPABILITY_MODULES[capabilityOf(r.capability)]!;
-  let cwd: string;
-  switch (cap.runner) {
-    case "worktree":
-      cwd = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), storyBranch(ctx.subject), baseRef(ctx));
-      break;
-    case "snapshot":
-      cwd = makeSnapshot(ctx, r.run, codeHead(ctx));
-      break;
-    case "subject-folder":
-      cwd = ctx.paths.subjectDir(ctx.subject);
-      ensureDir(cwd);
-      break;
-  }
-  // R3: a writer reads the repo in a read-only snapshot at the base (the observed sha, else the remote's ref)
-  if (cap.readsRepoAt === "base") makeSnapshot(ctx, r.run, baseValue(h) ?? baseRef(ctx));
-
-  const goal = producedGoalOf(r, graph);
-  const versions = goal ? (goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {}) : {};
-  const runDir = ctx.paths.runDir(r.run);
-  const binDir = join(runDir, "bin");
-  writeShim(binDir);
-  if (cap.runner === "snapshot") writeDiff(ctx, h, r.run, cwd);
-  writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd));
-
-  let started;
+  let cwd = "";
+  let started: { seq: number } | undefined;
+  let conflict = false;
+  const binDir = join(ctx.paths.runDir(r.run), "bin");
+  // a launch that fails before `run.started` drops the snapshot it made (a judge's or a writer's): no run owns it
   try {
-    started = ctx.journal.append("runtime", {
-      kind: "run.started",
-      data: { run: r.run, capability: r.capability, harness: harness.name, model: line.model ?? null, runner: cap.runner, cwd, versions },
-    });
+    switch (cap.runner) {
+      case "worktree":
+        cwd = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), storyBranch(ctx.subject), baseRef(ctx));
+        break;
+      case "snapshot":
+        cwd = makeSnapshot(ctx, r.run, codeHead(ctx));
+        break;
+      case "subject-folder":
+        cwd = ctx.paths.subjectDir(ctx.subject);
+        ensureDir(cwd);
+        break;
+    }
+    // R3: a writer reads the repo in a read-only snapshot at the base (the observed sha, else the remote's ref)
+    if (cap.readsRepoAt === "base") makeSnapshot(ctx, r.run, baseValue(h) ?? baseRef(ctx));
+
+    const goal = producedGoalOf(r, graph);
+    const versions = goal ? (goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {}) : {};
+    writeShim(binDir);
+    if (cap.runner === "snapshot") writeDiff(ctx, h, r.run, cwd);
+    writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd));
+
+    try {
+      started = ctx.journal.append("runtime", {
+        kind: "run.started",
+        data: { run: r.run, capability: r.capability, harness: harness.name, model: line.model ?? null, runner: cap.runner, cwd, versions },
+      });
+    } catch (err) {
+      if (!(err instanceof JournalConflict) || attempt >= 2) throw err;
+      conflict = true;
+    }
   } catch (err) {
+    dropSnapshot(ctx, r.run);
+    throw err;
+  }
+  if (!started || conflict) {
     // an owner command wrote since the reload: decide again from the journal as it is now
-    if (!(err instanceof JournalConflict) || attempt >= 2) throw err;
     dropSnapshot(ctx, r.run);
     return launchSubject(rt, ctx, io, attempt + 1);
   }

@@ -31,7 +31,7 @@
  * `claudeCommand` is pure and unit-tested; tests never start claude.
  */
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { capabilityOf, type Capability } from "../schema/index.ts";
 import { ensureDir, homePaths, writeFileAtomic } from "../util/fs.ts";
@@ -162,7 +162,21 @@ function sumUsage(usage: Usage): number | undefined {
   return any ? n : undefined;
 }
 
-type Line = { type?: unknown; subtype?: unknown; session_id?: unknown; usage?: unknown; message?: { id?: unknown; usage?: unknown; stop_reason?: unknown } };
+type Line = {
+  type?: unknown;
+  subtype?: unknown;
+  session_id?: unknown;
+  usage?: unknown;
+  message?: { id?: unknown; usage?: unknown; stop_reason?: unknown; content?: unknown };
+};
+
+/** The tool calls that start a subagent. */
+const SUBAGENT_TOOLS = new Set(["Task", "Agent"]);
+
+function startsSubagent(o: Line): boolean {
+  const c = o.message?.content;
+  return Array.isArray(c) && c.some((b) => b && typeof b === "object" && b.type === "tool_use" && SUBAGENT_TOOLS.has(b.name));
+}
 
 function* jsonLines(text: string): Generator<Line> {
   for (const line of text.split("\n")) {
@@ -195,23 +209,32 @@ export function sessionIdOf(transcript: string): string | undefined {
  *   the API's `message_start`: input and cache counts are right, `output_tokens` is a placeholder (1 to 30 where
  *   the session file has 50 to 800). A message the session file lacks, or has only unfinished (no
  *   `stop_reason`), makes the count unknown: undefined, never a smaller number.
+ * - The messages counted are those of the transcript and of the session file together: one the transcript lost
+ *   (stdout not flushed at the SIGKILL) is still counted from the session file.
+ * - A run that started a subagent (a `Task` or `Agent` tool call) is unknown without a result line: whether the
+ *   subagent's messages reach the transcript or the session file depends on the Claude Code version.
  */
 export function tokensOf(transcript: string, session?: string): number | undefined {
   let result: Usage | undefined;
   const ids = new Set<string>();
   let anonymous = false;
+  let subagent = false;
   for (const o of jsonLines(transcript)) {
+    if (o.type === "assistant" && startsSubagent(o)) subagent = true;
     if (o.type === "assistant" && o.message && typeof o.message.usage === "object" && o.message.usage) {
       if (typeof o.message.id === "string") ids.add(o.message.id);
       else anonymous = true;
     } else if (o.type === "result" && o.usage && typeof o.usage === "object") result = o.usage as Usage;
   }
   if (result) return sumUsage(result);
-  if (ids.size === 0 || anonymous || session === undefined) return undefined;
+  if (ids.size === 0 || anonymous || subagent || session === undefined) return undefined;
   const final = new Map<string, Usage>();
   for (const o of jsonLines(session)) {
     const m = o.message;
-    if (o.type !== "assistant" || !m || typeof m.id !== "string" || !ids.has(m.id)) continue;
+    if (o.type !== "assistant" || !m) continue;
+    if (startsSubagent(o)) return undefined;
+    if (typeof m.id !== "string") return undefined; // a message that can't be told apart: unknown
+    ids.add(m.id);
     if (typeof m.usage !== "object" || !m.usage || m.stop_reason === null || m.stop_reason === undefined) continue;
     final.set(m.id, m.usage as Usage);
   }
@@ -288,6 +311,15 @@ export function runTokens(home: string, run: string): number | undefined {
   return tokensOf(transcript, file ? readFileSync(file, "utf8") : undefined);
 }
 
+/** The path with every symlink resolved, or as given when it doesn't exist (yet). */
+export function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 export class ClaudeHarness implements Harness {
   readonly name = "claude";
   /** Read-only runs get no Edit, Write or NotebookEdit; the judge's snapshot is a separate read-only checkout. */
@@ -315,7 +347,8 @@ export class ClaudeHarness implements Harness {
       cwd: spec.cwd,
       env: spec.env,
       brief,
-      addDirs: addDirsFor(spec.capability, spec.home, spec.run, spec.subject),
+      // real paths: Claude Code matches a writer's deny rules against the resolved path (a home under /tmp is /private/tmp)
+      addDirs: addDirsFor(spec.capability, spec.home, spec.run, spec.subject).map(realPath),
       bin: this.bin,
       ...(this.model ? { model: this.model } : {}),
     });
