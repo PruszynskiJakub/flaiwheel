@@ -1,0 +1,80 @@
+export interface GitResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export class GitError extends Error {
+  constructor(
+    readonly args: string[],
+    readonly result: GitResult,
+  ) {
+    super(`git ${args.join(" ")} failed (${result.code}): ${result.stderr.trim() || result.stdout.trim()}`);
+    this.name = "GitError";
+  }
+}
+
+export interface GitOptions {
+  cwd: string;
+  env?: Record<string, string | undefined>;
+  stdin?: string | Uint8Array;
+}
+
+/** Fixed identity and no system config, so git behaves the same on every machine. */
+export const GIT_ENV: Readonly<Record<string, string>> = {
+  GIT_AUTHOR_NAME: "flaiwheel",
+  GIT_AUTHOR_EMAIL: "flaiwheel@localhost",
+  GIT_COMMITTER_NAME: "flaiwheel",
+  GIT_COMMITTER_EMAIL: "flaiwheel@localhost",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+};
+
+/** Run git; never throws on a non-zero exit. */
+export function gitRaw(args: string[], opts: GitOptions): GitResult {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries({ ...process.env, ...GIT_ENV, ...opts.env })) {
+    if (v !== undefined) env[k] = v;
+  }
+  const stdin = opts.stdin === undefined ? "ignore" : typeof opts.stdin === "string" ? new TextEncoder().encode(opts.stdin) : opts.stdin;
+  const p = Bun.spawnSync(["git", ...args], { cwd: opts.cwd, env, stdin, stdout: "pipe", stderr: "pipe" });
+  return { code: p.exitCode ?? 1, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
+}
+
+/** Run git; throw GitError on failure; return trimmed stdout. */
+export function git(args: string[], opts: GitOptions): string {
+  const r = gitRaw(args, opts);
+  if (r.code !== 0) throw new GitError(args, r);
+  return r.stdout.trim();
+}
+
+/** The commit sha a ref names. */
+export function revParse(cwd: string, ref: string): string {
+  return git(["rev-parse", "--verify", `${ref}^{commit}`], { cwd });
+}
+
+/** The tree id of a commit. */
+export function treeOf(cwd: string, ref: string): string {
+  return git(["rev-parse", "--verify", `${ref}^{tree}`], { cwd });
+}
+
+export function mergeBase(cwd: string, a: string, b: string): string {
+  return git(["merge-base", a, b], { cwd });
+}
+
+/**
+ * The diff id (SPEC §5): `git diff <merge-base(base, head)> <head> | git patch-id --stable`.
+ * A clean merge of the base keeps it; a conflict resolution changes it. An empty diff has no id: null.
+ */
+export function diffId(cwd: string, base: string, head: string): string | null {
+  const mb = mergeBase(cwd, base, head);
+  const diff = gitRaw(
+    ["diff", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--full-index", "--binary", mb, head],
+    { cwd },
+  );
+  if (diff.code !== 0) throw new GitError(["diff", mb, head], diff);
+  if (diff.stdout === "") return null;
+  const out = git(["patch-id", "--stable"], { cwd, stdin: diff.stdout });
+  const id = out.split(/\s+/)[0];
+  return id ? id : null;
+}

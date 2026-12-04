@@ -1,0 +1,124 @@
+import { z } from "zod";
+import { CapabilityRef, Duration, Expr, Json, Name } from "./common.ts";
+
+// .flaiwheel/repo.yaml (SPEC §3)
+
+export const RepoFile = z.strictObject({
+  owner: z.string().min(1),
+  base: z.string().min(1).default("main"),
+  remote: z.string().min(1).default("origin"),
+  tracker: z
+    .strictObject({ kind: z.literal("local"), dir: z.string().min(1).default("issues") })
+    .default({ kind: "local", dir: "issues" }),
+  forge: z.strictObject({ kind: z.literal("local") }).default({ kind: "local" }),
+  checks: z.record(Name, z.string().min(1)).default({}),
+});
+export type RepoFile = z.infer<typeof RepoFile>;
+
+// .flaiwheel/crew.yaml (SPEC §3, §10.3)
+
+export const HARNESSES = ["scripted", "claude"] as const;
+export const Harness = z.enum(HARNESSES);
+export type HarnessName = (typeof HARNESSES)[number];
+
+export const StaffLine = z.strictObject({
+  harness: Harness,
+  model: z.string().min(1).optional(),
+  runner: z.string().min(1).optional(),
+});
+export type StaffLine = z.infer<typeof StaffLine>;
+
+export const CrewFile = z.strictObject({
+  staff: z.record(CapabilityRef, StaffLine),
+  apart: z.array(z.tuple([CapabilityRef, CapabilityRef])).default([]),
+});
+export type CrewFile = z.infer<typeof CrewFile>;
+
+/** `~/.config/flaiwheel/crew.yaml`: harness and model per capability on one machine, nothing else. */
+export const CrewOverrideFile = z.strictObject({
+  staff: z.record(
+    CapabilityRef,
+    z.strictObject({ harness: Harness.optional(), model: z.string().min(1).optional() }),
+  ),
+});
+export type CrewOverrideFile = z.infer<typeof CrewOverrideFile>;
+
+// Policies (SPEC §4.1)
+
+export const PRODUCER_KEYS = ["by", "run", "approve", "door", "observe"] as const;
+export type ProducerKey = (typeof PRODUCER_KEYS)[number];
+
+export const Limits = z.strictObject({
+  rework: z.number().int().min(0).optional(),
+  time: Duration.optional(),
+  wait: Duration.optional(),
+});
+export type Limits = z.infer<typeof Limits>;
+
+/** `on:` names goals or `base`; one name or a list. */
+const OnRef = z.union([Name, z.array(Name).min(1)]);
+
+/** Goal level: one producer word plus `on`, `needs`, `rework`, `if`, `with`. Nothing else. */
+const goalShape = {
+  by: CapabilityRef.optional(),
+  run: Name.optional(),
+  approve: z.literal("owner").optional(),
+  door: Name.optional(),
+  observe: Name.optional(),
+  on: OnRef.optional(),
+  needs: z.array(Name).optional(),
+  rework: CapabilityRef.optional(),
+  if: Expr.optional(),
+  with: z.record(z.string().min(1), Json).optional(),
+};
+
+function producerCount(goal: Partial<Record<ProducerKey, unknown>>): number {
+  return PRODUCER_KEYS.filter((k) => goal[k] !== undefined).length;
+}
+
+/** A goal in a policy file replaces a parent's goal whole, so it names exactly one producer. */
+export const PolicyGoal = z.strictObject(goalShape).superRefine((g, ctx) => {
+  if (producerCount(g) !== 1) {
+    ctx.addIssue({ code: "custom", message: `a goal needs exactly one producer: ${PRODUCER_KEYS.join(" | ")}` });
+  }
+});
+export type PolicyGoal = z.infer<typeof PolicyGoal>;
+
+/** A goal in an overlay merges by name: it may name no producer (it tightens an existing goal) or one. */
+export const OverlayGoal = z.strictObject(goalShape).superRefine((g, ctx) => {
+  if (producerCount(g) > 1) {
+    ctx.addIssue({ code: "custom", message: `a goal has at most one producer: ${PRODUCER_KEYS.join(" | ")}` });
+  }
+});
+export type OverlayGoal = z.infer<typeof OverlayGoal>;
+
+/** `starts:` names one trigger and its params; the trigger module checks the params. */
+const Starts = z.record(Name, z.record(z.string().min(1), Json)).refine((s) => Object.keys(s).length === 1, {
+  message: "starts names exactly one trigger",
+});
+
+export const PolicyFile = z.strictObject({
+  policy: Name,
+  extends: Name.optional(),
+  without: z.array(Name).optional(),
+  starts: Starts.optional(),
+  if: Expr.optional(),
+  goals: z.record(Name, PolicyGoal).optional(),
+  done: z.array(Name).min(1).optional(),
+  limits: Limits.optional(),
+});
+export type PolicyFile = z.infer<typeof PolicyFile>;
+
+// .flaiwheel/team.yaml (SPEC §4.2)
+
+export const Overlay = z.strictObject({
+  if: Expr.optional(),
+  goals: z.record(Name, OverlayGoal).optional(),
+  limits: Limits.optional(),
+});
+export type Overlay = z.infer<typeof Overlay>;
+
+export const TeamFile = z.strictObject({
+  overlays: z.array(Overlay).default([]),
+});
+export type TeamFile = z.infer<typeof TeamFile>;
