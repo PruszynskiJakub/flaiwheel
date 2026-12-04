@@ -1,19 +1,27 @@
 /**
  * The claude harness (SPEC §10.3): `claude -p` (Claude Code, non-interactive) in the run's folder with the brief
  * as the prompt, `--output-format json`, a permission mode, the tools each capability may use, `--add-dir` for the
- * run and subject folders, `--model` from the crew, and the run's env without the calling session's `CLAUDECODE` /
+ * folders the run reads, `--model` from the crew, and the run's env without the calling session's `CLAUDECODE` /
  * `CLAUDE_CODE_*` variables. Detached in its own process group with a pid file; the reconciler enforces `time`
  * and sees a crash, and records `run.cost` from the JSON result once the process is gone.
  *
- * Permissions (NOTES.md, Chunk 5b): nobody is there to answer a prompt, so every tool a run needs is granted up
- * front and the rest are denied. Only a builder, which works in its own worktree, gets
- * `--dangerously-skip-permissions`; a writer may edit files but runs Bash only for `flaiwheel`; a judge and a
- * decider are read-only (no Edit, Write or NotebookEdit; Bash only for `flaiwheel` and reading git).
+ * Permissions (NOTES.md, Chunk 5b and its review): nobody is there to answer a prompt, so every tool a run needs is
+ * granted up front and the rest are denied. Only a builder, which works in its own worktree, gets
+ * `--dangerously-skip-permissions`. Every other run is `--restricted`: no user, project or local settings file
+ * is read (so a `.claude/settings.json` or hook an agent committed to the branch a judge reads grants nothing),
+ * the file tools are confined to the working folders, and `--tools` names the only built-in tools there are;
+ * `--strict-mcp-config` loads no MCP server. Within that:
+ * - a writer works in the subject folder (which holds only spec.md) with Read, Glob, Grep, Edit, Write and Bash for
+ *   `flaiwheel` only, and no other folder: the run folder, with the `flaiwheel` shim on PATH and the pid file the
+ *   reconciler kills by, is never one it can write;
+ * - a judge and a decider have no Edit, Write or NotebookEdit at all and Bash for `flaiwheel` only. The judge has
+ *   no git (`git diff --output=<file>` and `git log --format` write files); the launcher writes the diff it reviews
+ *   to `runs/<run>/diff.patch`, so the judge reads its run folder and the subject folder and can write neither.
  *
  * `claudeCommand` is pure and unit-tested; tests never start claude.
  */
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { capabilityOf, type Capability } from "../schema/index.ts";
 import { ensureDir, homePaths, writeFileAtomic } from "../util/fs.ts";
@@ -24,13 +32,39 @@ export const PARENT_SESSION_ENV = /^(CLAUDECODE|CLAUDE_CODE_.*)$/;
 
 export const READ_ONLY_DENIED = ["Edit", "Write", "NotebookEdit"];
 
-/** Tools each capability may use without asking. */
+/** The built-in tools a non-builder run has at all (`--tools`); a builder has the default set. */
+export const TOOLS: Record<Capability, string[]> = {
+  builder: [],
+  writer: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
+  judge: ["Read", "Glob", "Grep", "Bash"],
+  decider: ["Read", "Glob", "Grep", "Bash"],
+};
+
+/** Tools each capability may use without asking (`--allowedTools`, one argument each); Bash only for the CLI. */
 export const ALLOWED_TOOLS: Record<Capability, string[]> = {
   builder: [], // --dangerously-skip-permissions: every tool, in its own worktree
   writer: ["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"],
-  judge: ["Read", "Glob", "Grep", "Bash(flaiwheel:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)"],
+  judge: ["Read", "Glob", "Grep", "Bash(flaiwheel:*)"],
   decider: ["Read", "Glob", "Grep", "Bash(flaiwheel:*)"],
 };
+
+/**
+ * The folders besides its cwd a run may read (`--add-dir`). A builder reads spec.md; a judge reads spec.md and its
+ * run folder (brief, diff.patch, handoffs) with no tool that writes; a writer and a decider work in the subject
+ * folder itself and get nothing else.
+ */
+export function addDirsFor(capability: string, home: string, run: string, subject: string): string[] {
+  const p = homePaths(home);
+  switch (capabilityOf(capability)) {
+    case "builder":
+      return [p.subjectDir(subject)];
+    case "judge":
+      return [p.runDir(run), p.subjectDir(subject)];
+    case "writer":
+    case "decider":
+      return [];
+  }
+}
 
 export interface ClaudeCommandInput {
   run: string;
@@ -41,7 +75,7 @@ export interface ClaudeCommandInput {
   /** The brief's text: the prompt. */
   brief: string;
   model?: string;
-  /** Folders outside the cwd the run reads or writes: its run folder (brief, handoff) and the subject folder. */
+  /** Folders outside the cwd the run may read (`addDirsFor`). */
   addDirs: string[];
   /** The claude binary; default `claude`. */
   bin?: string;
@@ -59,9 +93,12 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
   const cmd = [i.bin ?? "claude", "-p", i.brief, "--output-format", "json"];
   if (cap === "builder") cmd.push("--dangerously-skip-permissions");
   else {
-    cmd.push("--permission-mode", "default");
-    cmd.push("--allowedTools", ALLOWED_TOOLS[cap].join(" "));
-    if (cap !== "writer") cmd.push("--disallowedTools", READ_ONLY_DENIED.join(" "));
+    // no settings file (user, project, local) and no MCP server: nothing the agent wrote into a folder can widen this
+    cmd.push("--restricted", "--strict-mcp-config", "--permission-mode", "default");
+    cmd.push("--tools", TOOLS[cap].join(","));
+    // each tool its own argument: `Bash(flaiwheel:*)` never depends on how claude splits a joined list
+    cmd.push("--allowedTools", ...ALLOWED_TOOLS[cap]);
+    if (cap !== "writer") cmd.push("--disallowedTools", ...READ_ONLY_DENIED);
   }
   for (const d of i.addDirs) cmd.push("--add-dir", d);
   if (i.model) cmd.push("--model", i.model);
@@ -72,14 +109,21 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
 
 /** Tokens from `claude -p --output-format json`'s result, if it reports usage. */
 export function tokensOf(output: string): number | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(output.trim().split("\n").filter(Boolean).at(-1) ?? "");
-  } catch {
-    return undefined;
+  // the result is one JSON line; anything printed after it (a warning) doesn't hide it
+  let usage: Record<string, unknown> | undefined;
+  for (const line of output.split("\n").reverse()) {
+    if (!line.trim().startsWith("{")) continue;
+    try {
+      const u = (JSON.parse(line) as { usage?: unknown } | null)?.usage;
+      if (u && typeof u === "object") {
+        usage = u as Record<string, unknown>;
+        break;
+      }
+    } catch {
+      // not JSON
+    }
   }
-  const usage = (parsed as { usage?: Record<string, unknown> } | null)?.usage;
-  if (!usage || typeof usage !== "object") return undefined;
+  if (!usage) return undefined;
   const keys = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
   let n = 0;
   let any = false;
@@ -93,9 +137,38 @@ export function tokensOf(output: string): number | undefined {
   return any ? n : undefined;
 }
 
-/** `runs/<run>/output.json`: what claude printed. */
+/** `runs/<run>/output.json`: what claude printed on stdout (the JSON result). */
 export function outputPath(home: string, run: string): string {
   return join(homePaths(home).runDir(run), "output.json");
+}
+
+/** `runs/<run>/stderr.log`: what claude printed on stderr, kept apart from the result. */
+export function stderrPath(home: string, run: string): string {
+  return join(homePaths(home).runDir(run), "stderr.log");
+}
+
+/** The pid in `runs/<run>/pid`, if any. */
+export function runPid(home: string, run: string): number | undefined {
+  const f = homePaths(home).pid(run);
+  if (!existsSync(f)) return undefined;
+  const pid = Number(readFileSync(f, "utf8").trim());
+  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+/** Whether a process group still has a member. */
+export function groupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Whether the run's process group (the harness's process leads it) is still there. */
+export function runAlive(home: string, run: string): boolean {
+  const pid = runPid(home, run);
+  return pid !== undefined && groupAlive(pid);
 }
 
 /** The tokens a finished claude run reported, read from its output file. */
@@ -115,9 +188,8 @@ export class ClaudeHarness implements Harness {
     private readonly bin = "claude",
   ) {}
 
-  alive(run: Pick<RunSpec, "run">): boolean {
-    void run;
-    return false; // the reconciler reads the pid file (src/runtime/tick.ts)
+  alive(run: Pick<RunSpec, "run" | "home">): boolean {
+    return runAlive(run.home, run.run);
   }
 
   async start(spec: RunSpec): Promise<HarnessResult> {
@@ -133,21 +205,24 @@ export class ClaudeHarness implements Harness {
       cwd: spec.cwd,
       env: spec.env,
       brief,
-      addDirs: [runDir, p.subjectDir(spec.subject)],
+      addDirs: addDirsFor(spec.capability, spec.home, spec.run, spec.subject),
       bin: this.bin,
       ...(this.model ? { model: this.model } : {}),
     });
     const out = openSync(outputPath(spec.home, spec.run), "w");
+    const err = openSync(stderrPath(spec.home, spec.run), "w");
     try {
-      const child = spawn(cmd[0]!, cmd.slice(1), { cwd, env, detached: true, stdio: ["ignore", out, out] });
+      const child = spawn(cmd[0]!, cmd.slice(1), { cwd, env, detached: true, stdio: ["ignore", out, err] });
       child.on("error", () => {}); // no pid then: the reconciler sees the run gone and records the crash
       child.unref();
       if (child.pid === undefined) throw new Error(`could not start ${cmd[0]}`);
       writeFileAtomic(p.pid(spec.run), `${child.pid}\n`);
+      chmodSync(p.pid(spec.run), 0o444);
       spec.onOutput?.(`started ${cmd[0]} -p (pid ${child.pid}, output in ${outputPath(spec.home, spec.run)})`);
       return { exitCode: null, detached: true, pid: child.pid };
     } finally {
       closeSync(out);
+      closeSync(err);
     }
   }
 }

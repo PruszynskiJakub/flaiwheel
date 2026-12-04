@@ -1,15 +1,16 @@
 /**
  * Chunk 5b through the CLI only, as subprocesses: the agent commands (`why`, `check` with uncommitted files, the
  * refusals of GOLDENS 7 from a run), `policy migrate` (GOLDENS 16), `policy explain|match|check`, `watch`, the
- * full brief, and the claude harness end to end with a fake `claude` binary (no real claude call).
+ * full brief (the claude harness end to end is in claude-harness.test.ts).
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
 import { readHistory } from "../../src/kernel/index.ts";
 import { buildBrief } from "../../src/runtime/brief.ts";
 import { openRuntime, subjectContext } from "../../src/runtime/repo.ts";
+import { renderStatus } from "../../src/runtime/status.ts";
 import { git } from "../../src/util/git.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 
@@ -275,35 +276,135 @@ describe("the brief (SPEC §10.2)", () => {
   }, 60_000);
 });
 
-describe("the claude harness end to end, with a fake claude", () => {
-  test("detached: the reconciler sees the run end, records run.cost from the JSON result, and drops nothing it shouldn't", async () => {
+describe("chunk 5b review: agent replies", () => {
+  test("status --json from a run goes through the agent checks: an ended run is refused, a live one gets the news in the value", () => {
+    const builder: ScriptStep[] = [{ cli: ["status", "--json"] }, { cli: ["check", "nope"] }, { cli: ["why", "nope"] }, ...HAPPY.builder![0]!];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [builder] } });
+    w.tick();
+    // issue-1-r1 (the writer) has ended: its env gets nothing, as for plain `status`
+    const ended = { FLAIWHEEL_RUN: "issue-1-r1", FLAIWHEEL_SUBJECT: "issue-1" };
+    const r = w.run(["status", "--json"], ended);
+    expect(r.code).toBe(3);
+    expect(JSON.parse(r.stdout).err[0]).toBe("refused: issue-1-r1 is not a live run");
+    expect(w.run(["status"], ended).code).toBe(3);
+    // another subject's run name with this subject's env
+    expect(w.run(["status", "--json"], { FLAIWHEEL_RUN: "issue-2-r1", FLAIWHEEL_SUBJECT: "issue-1" }).code).toBe(3);
+
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    const t = w.tick();
+    const at = t.indexOf("  | $ flaiwheel status --json");
+    expect(at).toBeGreaterThan(0);
+    const value = JSON.parse(t[at + 1]!.replace(/^ {2}\| {3}/, ""));
+    expect(value.subject).toBe("issue-1");
+    expect(value.goals.find((g: { goal: string }) => g.goal === "code").state).toBe("producing");
+    expect(value.news).toMatch(/^news: (none|\d+ new since seq \d+ \(.*\))$/);
+    expect(t[at + 2]).toBe("  | $ flaiwheel check nope"); // the news is inside the one JSON value, not a line after it
+
+    // a failed reply is still a reply: it ends with the news
+    const c = t.indexOf("  | $ flaiwheel check nope");
+    expect(t.slice(c + 1, c + 3)).toEqual(["  |   no check named nope in repo.yaml", "  |   news: none"]);
+    const y = t.indexOf("  | $ flaiwheel why nope");
+    expect(t[y + 1]).toMatch(/^ {2}\| {3}no goal nope in issue-1/);
+    expect(t[y + 2]).toBe("  |   news: none");
+  }, 60_000);
+
+  test("why for the caller's own goal lists no blockers and doesn't say 'once these hold'", () => {
+    w = new CliWorld({ agents: { ...HAPPY, judge: [[{ cli: ["why", "review"] }, { cli: ["end", "ok"] }]] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick();
+    const t = w.tick();
+    const at = t.indexOf("  | $ flaiwheel why review");
+    expect(t.slice(at + 1, at + 4)).toEqual([
+      "  |   review: producing (your run, issue-1-r3)",
+      "  |   review is a judge's goal: flaiwheel plans a run. Your part: raise or resolve findings, then `flaiwheel end ok`.",
+      "  |   news: none",
+    ]);
+  }, 60_000);
+
+  test("a run's status and its brief carry no owner commands and no pin-differs line; the owner's status does", () => {
     w = new CliWorld({ agents: HAPPY });
-    const fake = join(w.root, "fake-claude");
-    const argsFile = join(w.root, "claude-args");
-    writeFileSync(
-      fake,
-      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(argsFile)}\nenv | grep -E '^(FLAIWHEEL_|CLAUDECODE)' | sort >> ${JSON.stringify(argsFile)}\nprintf 'spec\\n' > spec.md\nflaiwheel end ok >/dev/null\necho '{"type":"result","total_cost_usd":0.01,"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}'\n`,
-    );
-    chmodSync(fake, 0o755);
-    writeFileSync(join(w.repo, ".flaiwheel", "crew.yaml"), "staff:\n  writer: { harness: claude, model: sonnet }\n  builder: { harness: scripted }\n  judge: { harness: scripted }\n  decider: { harness: scripted }\n");
-    const env = { FLAIWHEEL_CLAUDE: fake, CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" };
-    const t1 = w.tick(env);
-    expect(t1.some((l) => /^issue-1:5 runtime run\.started issue-1-r1 writer \(claude, subject folder\)$/.test(l) || l.startsWith("issue-1:5 runtime run.started issue-1-r1 writer"))).toBe(true);
-    // wait for the detached process to finish
-    for (let i = 0; i < 100 && !w.kinds().includes("run.ended"); i++) await Bun.sleep(50);
-    await Bun.sleep(200);
-    const t2 = entryLines(w.tick(env));
-    expect(t2[0]).toBe("issue-1:7 runtime run.cost issue-1-r1 125 tokens");
-    expect(t2.some((l) => / runtime evidence spec ok · text /.test(l))).toBe(true);
-    const args = readFileSync(argsFile, "utf8").split("\n");
-    expect(args[0]).toBe("-p");
-    expect(args).toContain("--output-format");
-    expect(args).toContain("--model");
-    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
-    expect(args).not.toContain("--dangerously-skip-permissions");
-    expect(args.some((a) => a.startsWith("FLAIWHEEL_RUN=issue-1-r1"))).toBe(true);
-    expect(args.some((a) => a.startsWith("CLAUDECODE"))).toBe(false);
-    expect(w.entries().filter((e) => e.kind === "run.cost")).toHaveLength(1);
-    expect(w.tick(env)).toEqual(["nothing to do"]);
+    w.tick(); // waiting spec-approved for the owner
+    writeFileSync(join(w.repo, ".flaiwheel", "team.yaml"), SECOND_REVIEW);
+    const rt = openRuntime(w.env(), w.repo);
+    const owner = renderStatus(rt, "issue-1");
+    expect(owner).toContain("-> flaiwheel approve issue-1 spec-approved");
+    expect(owner).toContain("-> flaiwheel policy migrate issue-1");
+    const agent = renderStatus(rt, "issue-1", { forAgent: true });
+    expect(agent).not.toContain("->");
+    expect(agent).not.toContain("pinned graph differs");
+    expect(agent).toContain("⏸ waiting for you");
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick();
+    const brief = readFileSync(join(w.home, "runs", "issue-1-r2", "brief.md"), "utf8");
+    expect(brief).not.toContain("-> flaiwheel");
+    expect(brief).not.toContain("pinned graph differs");
+    expect(brief).not.toContain("reviewer");
+  }, 60_000);
+});
+
+describe("chunk 5b review: the brief", () => {
+  test("rebuilt from the journal as it stood at launch, in another home, the brief is the same text", () => {
+    const failing: ScriptStep[] = [{ write: { path: "ok.txt", content: "nope\n" } }, { commit: "add ok.txt" }, { cli: ["end", "ok"] }];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick();
+    w.tick(); // r3, the rework, has run: the journal has moved on since its brief was written
+    const stored = readFileSync(join(w.home, "runs", "issue-1-r3", "brief.md"), "utf8");
+    const entries = w.entries();
+    const startedAt = entries.find((e) => e.kind === "run.started" && e.data.run === "issue-1-r3")!.seq;
+    // a second home holding the journal up to the launch (the brief is written before run.started), and spec.md
+    const home2 = join(w.root, "home2");
+    mkdirSync(join(home2, "journals"), { recursive: true });
+    const lines = readFileSync(join(w.home, "journals", "issue-1.jsonl"), "utf8").split("\n").slice(0, startedAt - 1);
+    writeFileSync(join(home2, "journals", "issue-1.jsonl"), `${lines.join("\n")}\n`);
+    cpSync(join(w.home, "subjects"), join(home2, "subjects"), { recursive: true });
+    const rt = openRuntime(w.env({ FLAIWHEEL_HOME: home2 }), w.repo);
+    const ctx = subjectContext(rt, "issue-1");
+    const r3 = readHistory(ctx.journal.entries).runById.get("issue-1-r3")!;
+    expect(r3.started).toBeUndefined();
+    const rebuilt = buildBrief(rt, ctx, r3, join(w.home, "worktrees", "issue-1")).split(home2).join(w.home);
+    // the one input outside the journal and the home: the commit the worktree is at (it has moved on since)
+    const startLine = /; you start at commit ([0-9a-f]{40})/;
+    const startedAtCommit = startLine.exec(stored)![1]!;
+    expect(git(["merge-base", "--is-ancestor", startedAtCommit, "story/issue-1"], { cwd: w.repo })).toBe("");
+    expect(rebuilt.replace(startLine, "")).toBe(stored.replace(startLine, ""));
+  }, 60_000);
+
+  test("a handoff from an earlier run of the goal appears in the next brief, and is cut before the issue body", () => {
+    const big = `${"handoff line, try the other approach\n".repeat(300)}`; // ~11 KB: over the cap alone
+    const failing: ScriptStep[] = [
+      { write: { path: "ok.txt", content: "nope\n" } },
+      { commit: "add ok.txt" },
+      { sh: `cat > ../handoff-r2.md <<'X'\n${big}X` },
+      { cli: ["end", "ok", "--handoff", "../handoff-r2.md"] },
+    ];
+    w = new CliWorld({
+      agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] },
+      issues: { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body: "Please add ok.txt. THE-WHOLE-BODY-END" } },
+    });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick();
+    w.tick();
+    const brief = readFileSync(join(w.home, "runs", "issue-1-r3", "brief.md"), "utf8");
+    expect(brief).toContain(`Handoff from issue-1-r2 (${join(w.home, "runs", "issue-1-r2", "handoff.md")}):`);
+    expect(brief).toContain("handoff line, try the other approach");
+    expect(brief).toContain("[handoff cut to fit the 8 KB brief; the whole file is at the path above]");
+    expect(brief).toContain("THE-WHOLE-BODY-END"); // the body is whole: the handoff went first
+    expect(brief).not.toContain("[issue body cut");
+    expect(Buffer.byteLength(brief)).toBeLessThanOrEqual(8 * 1024);
+  }, 60_000);
+});
+
+describe("chunk 5b review: watch", () => {
+  test("a note the tick repeats is printed once; --json is a usage error", () => {
+    w = new CliWorld({ agents: HAPPY, team: "overlays:\n  - goals:\n      tests: { run: lint }\n" });
+    const out = w.ok(["watch", "--interval", "10", "--max-ticks", "3"]);
+    expect(out.filter((l) => l.startsWith("policies refused, no subject started:"))).toHaveLength(1);
+    const r = w.run(["watch", "--max-ticks", "1", "--json"]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("watch has no --json form");
   }, 60_000);
 });

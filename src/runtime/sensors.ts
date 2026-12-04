@@ -6,6 +6,7 @@
 import { SENSOR } from "../kernel/index.ts";
 import type { Entry, EntryOf } from "../schema/index.ts";
 import { changedLines, changedPaths, diffId, treeOf } from "../util/git.ts";
+import { canonical } from "../util/hash.ts";
 import { branchExists } from "../util/worktree.ts";
 import { baseRef, remote, storyBranch, type SubjectContext } from "./context.ts";
 import type { Observation, Sensor } from "./effects.ts";
@@ -33,17 +34,6 @@ export const branchSensor: Sensor = (ctx) => {
     },
   };
 };
-
-/** JSON with sorted keys, so equal values compare equal. */
-function canonical(v: unknown): string {
-  if (v === null || typeof v !== "object") return JSON.stringify(v);
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  const o = v as Record<string, unknown>;
-  return `{${Object.keys(o)
-    .sort()
-    .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
-    .join(",")}}`;
-}
 
 /** The latest observed value of a sensor (any key). */
 export function lastObserved(entries: readonly Entry[], sensor: string): EntryOf<"observed"> | undefined {

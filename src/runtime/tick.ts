@@ -9,7 +9,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runTokens } from "../adapters/harness-claude.ts";
+import { runAlive, runTokens } from "../adapters/harness-claude.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
 import { goalStates, pinnedGraph, readHistory, step, type Action } from "../kernel/index.ts";
@@ -247,12 +247,12 @@ class Tick {
       if (!r.started || !r.end || r.started.data.harness !== "claude") continue;
       const marker = join(ctx.paths.runDir(r.run), "done");
       if (existsSync(marker)) continue;
-      const pidFile = ctx.paths.pid(r.run);
-      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
-      if (Number.isInteger(pid) && pid > 0 && pidAlive(-pid)) continue;
+      if (runAlive(ctx.paths.home, r.run)) continue;
       if (r.started.data.runner === "snapshot") dropSnapshot(ctx, r.run);
       const tokens = runTokens(ctx.paths.home, r.run);
-      if (tokens !== undefined) ctx.journal.append("runtime", { kind: "run.cost", data: { run: r.run, tokens } });
+      // the journal says whether it was recorded: a crash before the marker doesn't record it twice
+      const recorded = h.entries.some((e) => e.kind === "run.cost" && e.data.run === r.run);
+      if (tokens !== undefined && !recorded) ctx.journal.append("runtime", { kind: "run.cost", data: { run: r.run, tokens } });
       writeFileSync(marker, "");
       this.out.flush(ctx);
     }

@@ -6,6 +6,7 @@
  */
 import { readHistory } from "../kernel/index.ts";
 import type { FlatGoal, FlatGraph } from "../schema/index.ts";
+import { canonical } from "../util/hash.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
 
@@ -13,12 +14,15 @@ import { subjectContext, type Runtime } from "./repo.ts";
 function comparable(g: FlatGoal, added: Set<string>): string {
   const drop = (xs: readonly string[] | undefined) => xs?.filter((x) => !added.has(x));
   const { source: _source, ...rest } = g;
-  return JSON.stringify({ ...rest, on: drop(g.on), needs: drop(g.needs), peopleLast: drop(g.peopleLast) });
+  return canonical({ ...rest, on: drop(g.on), needs: drop(g.needs), peopleLast: drop(g.peopleLast) });
 }
 
 /**
  * How `next` differs from `pinned`, in words: `+ goal` added, `- goal` removed, `~ goal` changed (beyond what an
- * added or removed goal implies: a `needs:` on it, a people-last entry), `~ done`, `~ limits`. Empty when they are the same.
+ * added or removed goal implies: a `needs:` on it, a people-last entry), `~ done`, `~ limits`, `~ starts`, `~ if`
+ * (the policy's), `~ order` (graph order of the goals both have). When none of these names it but the flat graphs
+ * still differ (the sources, overlays or ancestors they came from, a goal's source label): `~ sources`. Empty
+ * exactly when the two graphs are the same, so `migrate` writes whenever the pin would change.
  */
 export function graphDiff(pinned: FlatGraph, next: FlatGraph): string[] {
   const before = new Map(pinned.goals.map((g) => [g.name, g]));
@@ -31,8 +35,14 @@ export function graphDiff(pinned: FlatGraph, next: FlatGraph): string[] {
     const old = before.get(n);
     if (old && comparable(old, implied) !== comparable(g, implied)) out.push(`~ ${n}`);
   }
-  if (JSON.stringify(pinned.done) !== JSON.stringify(next.done)) out.push("~ done");
-  if (JSON.stringify(pinned.limits) !== JSON.stringify(next.limits)) out.push("~ limits");
+  const differs = (a: unknown, b: unknown) => canonical(a) !== canonical(b);
+  if (differs(pinned.done, next.done)) out.push("~ done");
+  if (differs(pinned.limits, next.limits)) out.push("~ limits");
+  if (differs(pinned.starts, next.starts)) out.push("~ starts");
+  if (differs(pinned.if, next.if)) out.push("~ if");
+  const both = (xs: string[]) => xs.filter((n) => before.has(n) && after.has(n));
+  if (differs(both([...before.keys()]), both([...after.keys()]))) out.push("~ order");
+  if (out.length === 0 && differs(pinned, next)) out.push("~ sources");
   return out;
 }
 

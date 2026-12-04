@@ -10,8 +10,8 @@ import { join } from "node:path";
 import type { Harness } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { ScriptedHarness } from "../adapters/harness-scripted.ts";
-import { ClaudeHarness } from "../adapters/harness-claude.ts";
-import { goalStates, openEscalation, producedGoalOf, readHistory } from "../kernel/index.ts";
+import { ClaudeHarness, groupAlive, runPid } from "../adapters/harness-claude.ts";
+import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory, type History } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
 import { staffLine } from "../loader/index.ts";
 import { capabilityOf } from "../schema/index.ts";
@@ -52,12 +52,50 @@ export function runEnv(rt: Runtime, ctx: SubjectContext, run: string, binDir: st
   };
 }
 
-/** `runs/<run>/bin/flaiwheel`: the CLI, for the agent and for anything it starts. */
+/**
+ * `runs/<run>/bin/flaiwheel`: the CLI, for the agent and for anything it starts. Read-only, and in a folder no
+ * non-builder run can write to (src/adapters/harness-claude.ts), since whatever it holds runs on every agent command.
+ */
 function writeShim(binDir: string): void {
   ensureDir(binDir);
   const shim = join(binDir, "flaiwheel");
+  if (existsSync(shim)) chmodSync(shim, 0o755); // a launch tried again after a JournalConflict
   writeFileSync(shim, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI_PATH)} "$@"\n`);
-  chmodSync(shim, 0o755);
+  chmodSync(shim, 0o555);
+}
+
+/** `runs/<run>/diff.patch`: the diff a judge reviews, the snapshot's head against the base, read-only. */
+function writeDiff(ctx: SubjectContext, h: History, run: string, snapshot: string): void {
+  const base = baseValue(h) ?? baseRef(ctx);
+  const r = gitRaw(["diff", "--no-color", "--no-ext-diff", `${base}...HEAD`], { cwd: snapshot });
+  const file = ctx.paths.diff(run);
+  if (existsSync(file)) chmodSync(file, 0o644);
+  writeFileSync(file, r.code === 0 ? r.stdout : `(git diff failed: ${r.stderr.trim()})\n`);
+  chmodSync(file, 0o444);
+}
+
+/**
+ * A detached run that has ended but whose process is still there (claude still printing, or a tool it started
+ * still going) must not share a runner with the next run: its group is killed before the next launch. Only runs
+ * the reconciler hasn't seen gone yet (no `done` marker), so a pid number reused since is never killed. Returns
+ * whether every such group is gone.
+ */
+async function stopEndedRuns(ctx: SubjectContext, h: History): Promise<boolean> {
+  const pids: number[] = [];
+  for (const r of h.runs) {
+    if (!r.started || !r.end || r.started.data.harness !== "claude") continue;
+    if (existsSync(join(ctx.paths.runDir(r.run), "done"))) continue;
+    const pid = runPid(ctx.paths.home, r.run);
+    if (pid === undefined || !groupAlive(pid)) continue;
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // gone meanwhile
+    }
+    pids.push(pid);
+  }
+  for (let i = 0; i < 40 && pids.some(groupAlive); i++) await Bun.sleep(25);
+  return !pids.some(groupAlive);
 }
 
 function setWritable(dir: string, writable: boolean): void {
@@ -120,6 +158,10 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
     io.note(`cannot launch ${r.run}: the ${line.harness} harness is not available`);
     return false;
   }
+  if (!(await stopEndedRuns(ctx, h))) {
+    io.note(`cannot launch ${r.run}: an ended run's process is still there`);
+    return false;
+  }
 
   const cap = CAPABILITY_MODULES[capabilityOf(r.capability)]!;
   let cwd: string;
@@ -141,6 +183,7 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   const runDir = ctx.paths.runDir(r.run);
   const binDir = join(runDir, "bin");
   writeShim(binDir);
+  if (cap.runner === "snapshot") writeDiff(ctx, h, r.run, cwd);
   writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd));
 
   let started;

@@ -29,5 +29,6 @@ export interface Harness {
   readonly name: string;
   readonly guarantees: ReadonlySet<Guarantee>;
   start(run: RunSpec): Promise<HarnessResult>;
-  alive(run: Pick<RunSpec, "run">): boolean;
+  /** Whether the run's process is still there. */
+  alive(run: Pick<RunSpec, "run" | "home">): boolean;
 }

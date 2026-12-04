@@ -34,19 +34,21 @@ export function yourPart(cap: Capability, checks: string[]): string {
   }
 }
 
-function producerSentence(g: FlatGoal, rt: Runtime): string {
+/** Who produces the goal; ` once these hold` only when blockers are listed above it. */
+function producerSentence(g: FlatGoal, rt: Runtime, blocked: boolean): string {
   const p = g.producer;
+  const when = blocked ? " once these hold" : "";
   switch (p.kind) {
     case "door":
-      return `${g.name} is a door: flaiwheel ${DOOR_VERB[p.name] ?? "crosses it"} once these hold.`;
+      return `${g.name} is a door: flaiwheel ${DOOR_VERB[p.name] ?? "crosses it"}${when}.`;
     case "run":
-      return `${g.name} is a check: flaiwheel runs \`${rt.config.checks[p.name] ?? p.name}\` on the committed tree once these hold.`;
+      return `${g.name} is a check: flaiwheel runs \`${rt.config.checks[p.name] ?? p.name}\` on the committed tree${when}.`;
     case "approve":
-      return `${g.name} is the owner's approval: flaiwheel asks once these hold.`;
+      return `${g.name} is the owner's approval: flaiwheel asks${when}.`;
     case "observe":
-      return `${g.name} is watched in the world (${p.name}) once these hold.`;
+      return `${g.name} is watched in the world (${p.name})${when}.`;
     case "by":
-      return `${g.name} is a ${p.name}'s goal: flaiwheel plans a run once these hold.`;
+      return `${g.name} is a ${p.name}'s goal: flaiwheel plans a run${when}.`;
   }
 }
 
@@ -112,7 +114,7 @@ export function explainWhy(rt: Runtime, ctx: SubjectContext, run: string, goal: 
     const cap = info ? capabilityOf(info.capability) : undefined;
     const checks = graph.goals.filter((g) => g.producer.kind === "run" && g.on.includes("code")).map((g) => g.producer.name);
     const part = cap ? ` Your part: ${yourPart(cap, checks)}.` : "";
-    lines.push(`${producerSentence(target, rt)}${part}`);
+    lines.push(`${producerSentence(target, rt, lines.length > 1)}${part}`);
   }
   return { ok: true, lines };
 }

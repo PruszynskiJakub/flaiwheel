@@ -12,15 +12,14 @@ import { writeSync } from "node:fs";
 import { readJournal } from "./journal/index.ts";
 import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts";
 import { callerOf, checkRefusal, type Caller } from "./runtime/authority.ts";
-import { goalStates, readHistory } from "./kernel/index.ts";
+import { readHistory } from "./kernel/index.ts";
 import { explainPolicy, matchPolicy, renderCheck, renderMatch } from "./loader/index.ts";
 import { tracker } from "./runtime/context.ts";
 import { migrate } from "./runtime/migrate.ts";
-import { subjectOfRun } from "./schema/index.ts";
 import { confinedIn } from "./runtime/confine.ts";
 import { answer, decide, failed, ok, refused, type CommandResult } from "./runtime/owner.ts";
 import { knownSubjects, openRuntime, type Env, type Runtime } from "./runtime/repo.ts";
-import { renderStatus, renderSubjects } from "./runtime/status.ts";
+import { renderStatus, renderSubjects, statusJson } from "./runtime/status.ts";
 import { entryLine } from "./runtime/summary.ts";
 import { summaryContext, tick } from "./runtime/tick.ts";
 import { worldCommand } from "./runtime/world.ts";
@@ -118,7 +117,7 @@ export async function main(argv: string[], env: Env, cwd: string): Promise<Comma
   const json = rest.includes("--json");
   const p = parse(rest.filter((a) => a !== "--json"));
   if (typeof p === "string") return failed(`${p}\n${USAGE.trimEnd()}`, 2);
-  if (command === "watch") return watch(p, env, cwd);
+  if (command === "watch") return json ? failed(`watch has no --json form (it prints as it goes)\n${USAGE.trimEnd()}`, 2) : watch(p, env, cwd);
   const rt = openRuntime(env, cwd);
   const r = await dispatch(rt, caller, command, p, json);
   return json && !r.json ? asJson(r) : r;
@@ -162,8 +161,8 @@ async function watch(p: Parsed, env: Env, cwd: string): Promise<CommandResult> {
 
 async function dispatch(rt: Runtime, caller: Caller, command: string, p: Parsed, json: boolean): Promise<CommandResult> {
   if (caller.kind === "agent") {
-    if (command === "status" && json) return jsonResult(statusJson(rt, subjectOfRun(caller.run)));
-    const args: AgentArgs = { positional: p.positional, blocking: p.flags.get("blocking") === true };
+    // `status --json` too goes through the agent's checks (a live run, its subject) and gets the news
+    const args: AgentArgs = { positional: p.positional, blocking: p.flags.get("blocking") === true, json };
     const note = str(p, "note");
     const handoff = str(p, "handoff");
     if (note !== undefined) args.note = note;
@@ -251,20 +250,6 @@ function subjectsJson(rt: Runtime): unknown {
     const h = readHistory(readJournal(rt.paths, s));
     return { subject: s, policy: h.pinned?.policy ?? null, closed: h.closed?.data.reason ?? null };
   });
-}
-
-function statusJson(rt: Runtime, subject: string): unknown {
-  const entries = readJournal(rt.paths, subject);
-  const h = readHistory(entries);
-  if (!h.pinned) throw new Error(`no subject ${subject}`);
-  const goals = [...goalStates(entries, h.pinned).values()].map((s) => ({
-    goal: s.goal.name,
-    state: s.state,
-    versions: s.versions,
-    blockedBy: s.blockedBy,
-    ...(s.dueReason ? { dueReason: s.dueReason } : {}),
-  }));
-  return { subject, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, goals };
 }
 
 if (import.meta.main) {

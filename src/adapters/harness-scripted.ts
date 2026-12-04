@@ -92,7 +92,7 @@ export class ScriptedHarness implements Harness {
 
   constructor(readonly agentsPath: string) {}
 
-  alive(run: Pick<RunSpec, "run">): boolean {
+  alive(run: Pick<RunSpec, "run" | "home">): boolean {
     return this.running.has(run.run);
   }
 

@@ -1,7 +1,9 @@
 /**
  * Agent commands (SPEC §11), for a live run only: subject and run from the env. Capability-only commands
- * (`finding`, `resolve`, `outcome`) only for their capability. Every reply ends with the news line (SPEC §10.4):
- * entries since the run's cursor not written by itself; the reply moves the cursor.
+ * (`finding`, `resolve`, `outcome`) only for their capability. Every reply to a live run, a failed one too, ends
+ * with the news line (SPEC §10.4): entries since the run's cursor not written by itself; the reply moves the cursor.
+ * The `runtime` evidence of a check the run asked for counts as news (GOLDENS 1: `news: 1 new since seq 11
+ * (evidence)` right under `tests passed`): the runtime wrote it. With `--json` the news is a field of the value.
  */
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { branchValue, readHistory, type RunInfo } from "../kernel/index.ts";
@@ -13,7 +15,7 @@ import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
-import { renderStatus } from "./status.ts";
+import { renderStatus, statusJson } from "./status.ts";
 import { explainWhy } from "./why.ts";
 
 export const AGENT_COMMANDS = ["brief", "status", "news", "why", "check", "finding", "resolve", "outcome", "ask", "end"] as const;
@@ -25,7 +27,9 @@ export interface AgentArgs {
   note?: string;
   handoff?: string;
   blocking: boolean;
+  json?: boolean;
 }
+
 
 /** The news line, and the cursor moved to the head. */
 export function newsLine(ctx: SubjectContext, run: string): string {
@@ -41,8 +45,15 @@ export function newsLine(ctx: SubjectContext, run: string): string {
   return `news: ${fresh.length} new since seq ${cursor} (${kinds.join(", ")})`;
 }
 
+/** Every reply to a live run ends with the news, a failed one too (a refusal, which says nothing happened, aside). */
 function withNews(ctx: SubjectContext, run: string, r: CommandResult): CommandResult {
-  if (r.code !== 0) return r;
+  if (r.code === 3) return r;
+  if (r.json) {
+    const value = JSON.parse(r.out.join("\n")) as Record<string, unknown>;
+    return { ...r, out: [JSON.stringify({ ...value, news: newsLine(ctx, run) })] };
+  }
+  // a failed reply's text is on stderr: the news goes after it there, so it is still the reply's last line
+  if (r.code !== 0 && r.err) return { ...r, err: [...r.err, newsLine(ctx, run)] };
   return { ...r, out: [...r.out, newsLine(ctx, run)] };
 }
 
@@ -70,7 +81,8 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
     case "news":
       return ok();
     case "status":
-      return ok(renderStatus(rt, ctx.subject));
+      if (a.json) return { code: 0, out: [JSON.stringify(statusJson(rt, ctx.subject))], json: true };
+      return ok(renderStatus(rt, ctx.subject, { forAgent: true }));
     case "why": {
       if (!first || rest.length > 0) return failed("usage: flaiwheel why <goal>", 2);
       const r = explainWhy(rt, ctx, run, first);

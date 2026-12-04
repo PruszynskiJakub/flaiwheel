@@ -180,7 +180,12 @@ export function goalDetail(rt: Runtime, subject: string, entries: readonly Entry
   }
 }
 
-export function renderStatus(rt: Runtime, subject: string): string {
+/**
+ * One subject's goal graph. `forAgent`: the view a run gets (`flaiwheel status` from a run, the brief): no
+ * `-> flaiwheel approve …` hints, which are owner commands it is refused, and no pin-differs line, which reads the
+ * current files rather than the journal.
+ */
+export function renderStatus(rt: Runtime, subject: string, opts: { forAgent?: boolean } = {}): string {
   const entries = readJournal(rt.paths, subject);
   const h = readHistory(entries);
   const graph = h.pinned;
@@ -188,7 +193,7 @@ export function renderStatus(rt: Runtime, subject: string): string {
   const overlays = graph.overlays.length > 0 ? graph.overlays.join(", ") : "none";
   const rework = wentRound(h) ? `  ${reworkText(h, graph)}` : "";
   const out = [`${graph.policy} ${subject}  ${JSON.stringify(h.started.data.title)}  overlays: ${overlays}${rework}${h.closed ? `  closed ${h.closed.data.reason}` : ""}`];
-  const differs = h.closed ? undefined : pinDiffLine(rt, subject, graph);
+  const differs = h.closed || opts.forAgent ? undefined : pinDiffLine(rt, subject, graph);
   if (differs) out.push(`  ${differs}`);
   out.push("");
   const w = Math.max(16, ...graph.goals.map((g) => g.name.length + 2));
@@ -200,5 +205,20 @@ export function renderStatus(rt: Runtime, subject: string): string {
   }
   const q = openQuestion(h);
   if (q) out.push(`  ${"question".padEnd(w)}⏸ ${q.run} asks ${JSON.stringify(q.question)} -> flaiwheel answer ${subject} <text>`);
-  return out.join("\n");
+  return (opts.forAgent ? out.map((l) => l.replace(/ -> flaiwheel .*$/, "")) : out).join("\n");
+}
+
+/** `status <subject> --json`: the subject and its goals with state, versions, blockers and why each is due. */
+export function statusJson(rt: Runtime, subject: string): unknown {
+  const entries = readJournal(rt.paths, subject);
+  const h = readHistory(entries);
+  if (!h.pinned) throw new Error(`no subject ${subject}`);
+  const goals = [...goalStates(entries, h.pinned).values()].map((s) => ({
+    goal: s.goal.name,
+    state: s.state,
+    versions: s.versions,
+    blockedBy: s.blockedBy,
+    ...(s.dueReason ? { dueReason: s.dueReason } : {}),
+  }));
+  return { subject, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, goals };
 }

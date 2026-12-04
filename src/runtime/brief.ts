@@ -6,7 +6,7 @@
  * 1. Your job: the goal, why it is due or failed (the `run.planned` reason, which says what is stale and why),
  *    numbered steps with exact commands, and on rework the failure: the check's log, the open findings, the
  *    door's result, the owner's note.
- * 2. Where things stand: the goal graph as `flaiwheel status` shows it.
+ * 2. Where things stand: the goal graph as `flaiwheel status` shows it to a run (no owner hints).
  * 3. How to do it well: the capability's skill.
  * 4. Repo: folder, base and start commit, the checks with their commands, orientation docs present.
  * 5. Rules, each with its reason.
@@ -15,7 +15,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { baseValue, openFindings, readHistory, type History, type RunInfo } from "../kernel/index.ts";
+import { baseValue, openFindings, producedGoalOf, readHistory, type History, type RunInfo } from "../kernel/index.ts";
 import { capabilityOf, type Capability, type Entry, type FlatGraph } from "../schema/index.ts";
 import { gitRaw } from "../util/git.ts";
 import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
@@ -53,7 +53,7 @@ export function allowedCommands(cap: Capability): string[] {
 export const SKILLS: Record<Capability, string[]> = {
   writer: [
     "- Say what must be true when the work is done, not how to do it: observable behaviour, files, commands.",
-    "- Name the acceptance checks a reviewer can run, and what is out of scope.",
+    "- Name the acceptance checks the judge can run, and what is out of scope.",
     "- Keep it short; a builder reads it before every round.",
   ],
   builder: [
@@ -100,7 +100,7 @@ function howToEnd(cap: Capability, checks: string[]): string[] {
   }
 }
 
-function steps(cap: Capability, ctx: SubjectContext, cwd: string, base: string, checks: string[]): string[] {
+function steps(cap: Capability, ctx: SubjectContext, run: string, cwd: string, base: string, checks: string[]): string[] {
   const spec = ctx.paths.spec(ctx.subject);
   const hasSpec = existsSync(spec);
   const out: string[] = [];
@@ -116,7 +116,7 @@ function steps(cap: Capability, ctx: SubjectContext, cwd: string, base: string, 
       break;
     case "judge":
       if (hasSpec) out.push(`Read the spec: ${spec}`);
-      out.push(`Read the diff in ${cwd}: \`git diff ${base}...HEAD\``);
+      out.push(`Read the diff, the snapshot's head against the base ${base}: ${ctx.paths.diff(run)}; the files are in ${cwd}`);
       out.push("Resolve each open finding the diff fixes: `flaiwheel resolve <fid>`");
       out.push('Raise each problem: `flaiwheel finding "<title>" --blocking` (without `--blocking` for a note)');
       out.push("`flaiwheel end ok`");
@@ -173,11 +173,18 @@ function failureLines(entries: readonly Entry[], h: History, run: RunInfo): stri
   return out;
 }
 
-/** The latest handoff an earlier run of the same goal left. */
+/**
+ * The latest handoff an earlier run of the same goal left. "Same goal" is the goal the runs produce (a builder's
+ * rework planned for `tests` produces `code`, as the builder before it did), so a builder's handoff reaches the
+ * builder that reworks its code.
+ */
 function latestHandoff(h: History, run: RunInfo): { run: string; path: string; text: string } | undefined {
+  const graph = h.pinned;
+  const produces = (r: RunInfo) => (graph ? (producedGoalOf(r, graph)?.name ?? r.goal) : r.goal);
+  const goal = produces(run);
   for (let i = h.runs.length - 1; i >= 0; i--) {
     const r = h.runs[i]!;
-    if (r.run === run.run || r.goal !== run.goal || r.end?.kind !== "ended") continue;
+    if (r.run === run.run || produces(r) !== goal || r.end?.kind !== "ended") continue;
     const e = h.entries[r.end.seq - 1];
     const path = e?.kind === "run.ended" ? e.data.handoff : undefined;
     if (!path || !existsSync(path)) continue;
@@ -213,7 +220,7 @@ export function buildBrief(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
   const orientation = ORIENTATION.filter((f) => existsSync(join(rt.repo, f)));
   let status: string;
   try {
-    status = renderStatus(rt, ctx.subject);
+    status = renderStatus(rt, ctx.subject, { forAgent: true });
   } catch {
     status = "(no status yet)";
   }
@@ -226,7 +233,7 @@ export function buildBrief(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
       `You are the ${run.capability} for goal \`${run.goal}\` of ${ctx.subject}. Why now: ${run.reason}.`,
       `You may change: ${mod.mayChange.replace("<s>", ctx.subject)}. You work in ${cwd}.`,
       "",
-      ...steps(cap, ctx, cwd, base, checks),
+      ...steps(cap, ctx, run.run, cwd, base, checks),
       ...(failure.length > 0 ? ["", "What to fix:", ...failure] : []),
       ...(handoff && handoffText !== undefined ? ["", `Handoff from ${handoff.run} (${handoff.path}):`, handoffText] : []),
       "",
