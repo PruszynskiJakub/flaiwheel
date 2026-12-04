@@ -144,7 +144,7 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Facts: one forge PR, merged; `waiting.md` named `ready-approved` after tick 4 and is empty at the end; four agent runs (writer, builder, judge, nothing else).
+Facts: one forge PR, merged; `waiting.md` named `ready-approved` after tick 4 and is empty at the end; three agent runs (writer, builder, judge, nothing else).
 
 ---
 
@@ -231,6 +231,9 @@ issue-1:30 runtime evidence review failed · diff D2, 1 open blocking finding: F
 issue-1:31 runtime escalated rework limit 1 reached: review failed (F1 open)
 issue-1:32 runtime waiting escalation for owner
 
+$ flaiwheel tick
+nothing to do
+
 $ flaiwheel status issue-1
 …
   review          ✗ judge issue-1-r5 · D2 · F1 open (blocking) · rework 1 of 1
@@ -272,20 +275,26 @@ issue-1:14 runtime run.started issue-1-r3 builder (scripted, worktree at T0)
 issue-1:19 runtime run.planned issue-1-r4 judge for review: due, never produced
 
 $ FLAIWHEEL_FAULT=open-pr.after_effect flaiwheel tick
+issue-1:20 runtime run.started issue-1-r4 judge (scripted, snapshot at T1)
+  | …
+issue-1:21 agent:issue-1-r4 run.ended ok
+issue-1:22 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
 [exit 137]
 
 $ flaiwheel journal issue-1
 …
-issue-1:23 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
-issue-1:24 runtime door.requested open-pr issue-1/pr/1
+issue-1:22 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
+issue-1:23 runtime door.requested open-pr issue-1/pr/1
 
 $ flaiwheel tick
-issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)
+issue-1:24 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)
 …  comments, up-to-date, waiting ready-approved · diff D1
 
 $ flaiwheel tick
 nothing to do
 ```
+
+The faulted tick prints the lines it appended before the kill (§12), up to the judge's evidence; it dies after open-pr's effect, before printing `issue-1:23 door.requested`, which only the journal shows.
 
 Facts: exactly one forge PR; the crash did not count as rework (rework 0 of 2 in status).
 
@@ -389,7 +398,7 @@ issue-1:17 runtime run.started issue-1-r3 builder (scripted, worktree at T0)
 …  finishes in time; judge; PR #1
 ```
 
-Facts: one PR; `waiting.md` named the escalation after tick 1.
+Facts: one PR; `waiting.md` named only `spec-approved` after tick 1 and the escalation after tick 2 (the tick that stopped the run).
 
 ---
 
@@ -463,65 +472,75 @@ Steps: as story-happy up to `waiting ready-approved` · `world: push-base other.
 $ world: push-base other.txt
 
 $ flaiwheel tick
-issue-1:26 world observed base main C2
+issue-1:26 world observed base main C1
 issue-1:27 runtime door.requested update-branch issue-1/up-to-date/2
-issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 ok · merged C2, branch at T3
-issue-1:29 world observed branch story/issue-1 · D1 T3
-issue-1:30 runtime evidence tests ok · tree T3
+issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 ok · merged C1, branch at T2
+issue-1:29 world observed branch story/issue-1 · D1 T2
+issue-1:30 runtime evidence tests ok · tree T2
 issue-1:31 runtime door.requested open-pr issue-1/pr/2
-issue-1:32 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T3
+issue-1:32 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T2
 
 $ flaiwheel status issue-1
 …
-  code            ✓ builder issue-1-r2 · D1 T3 (branch updated)
-  tests           ✓ tests at T3
+  code            ✓ builder issue-1-r2 · D1 T2 (branch updated)
+  tests           ✓ tests at T2
   review          ✓ judge issue-1-r3 · D1 · 0 open findings
-  pr              ✓ PR #1 (draft) at T3
-  up-to-date      ✓ contains main C2
+  pr              ✓ PR #1 (draft) at T2
+  up-to-date      ✓ contains main C1
   comments        ✓ 0 open
   ready-approved  ⏸ waiting for you · diff D1 -> flaiwheel approve issue-1 ready-approved
 …
 ```
 
-Facts: no agent ran after the base moved; `ready-approved` was not asked again (still the one `waiting` at D1); tests ran at T1 and T3.
+Ids are numbered by first appearance in the output (SPEC §15): the pushed base commit is C1 and the merged tree T2, since the builder's commit and the base commit's tree are never printed. `open-pr` crosses again because the branch head moved to the merge commit; `update-branch` already pushed it, so the lookup finds the remote at that commit (`already at`).
+
+Facts: no agent ran after the base moved; `ready-approved` was not asked again (still the one `waiting` at D1); tests ran at T1 and T2.
 
 ---
 
 ### 12. story-base-moves-conflict
 
-Someone pushes an `ok.txt` with `ko` to main. The merge conflicts.
+Someone pushes an `ok.txt` with `ko` to main. The merge conflicts. The builder's rework merges `origin/main`, resolves `ok.txt` back to `ok` and commits the merge. That undoes the base's change, so the merge commit's tree is T1 again (trees are content-addressed), while its diff from the new merge-base is a new D2 (`ko` → `ok`) and its head is a new commit.
 
 Steps: as story-happy up to `waiting ready-approved` · `world: push-base ok.txt "ko"` · tick ×3 · `owner: status issue-1`
 
 ```
 $ flaiwheel tick
-issue-1:26 world observed base main C2
+issue-1:26 world observed base main C1
 issue-1:27 runtime door.requested update-branch issue-1/up-to-date/2
 issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt
 issue-1:29 runtime run.planned issue-1-r4 builder for up-to-date: failed (merge conflict: ok.txt), rework 1 of 2
-
-$ flaiwheel tick
 issue-1:30 runtime run.started issue-1-r4 builder (scripted, worktree at T1)
-  | git merge origin/main → conflict in ok.txt, resolved to "ok"
+  | $ git merge -q origin/main
+  |   Auto-merging ok.txt
+  |   CONFLICT (add/add): Merge conflict in ok.txt
+  |   Automatic merge failed; fix conflicts and then commit the result.
+  |   [exit 1]
+  | write ok.txt (3 bytes)
   | commit "merge main"
+  | …
 issue-1:31 agent:issue-1-r4 run.ended ok
-issue-1:32 world observed branch story/issue-1 · D2 T3
-issue-1:33 runtime evidence code ok · D2 T3 (issue-1-r4)
-issue-1:34 runtime evidence tests ok · tree T3
-issue-1:35 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
+issue-1:32 world observed branch story/issue-1 · D2 T1
+issue-1:33 runtime evidence code ok · D2 T1 (issue-1-r4)
+issue-1:34 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:36 runtime run.started issue-1-r5 judge (scripted, snapshot at T3)
-issue-1:37 agent:issue-1-r5 run.ended ok
-issue-1:38 runtime evidence review ok · diff D2, 0 open findings (issue-1-r5)
-issue-1:39 runtime door.requested open-pr issue-1/pr/2
-issue-1:40 runtime door.finished open-pr issue-1/pr/2 ok · pushed T3 to PR #1
-issue-1:41 runtime door.requested update-branch issue-1/up-to-date/3
-issue-1:42 runtime door.finished update-branch issue-1/up-to-date/3 ok · already contains C2
-issue-1:43 runtime waiting ready-approved for owner · diff D2
+issue-1:35 runtime run.started issue-1-r5 judge (scripted, snapshot at T1)
+issue-1:36 agent:issue-1-r5 run.ended ok
+issue-1:37 runtime evidence review ok · diff D2, 0 open findings (issue-1-r5)
+issue-1:38 runtime door.requested open-pr issue-1/pr/2
+issue-1:39 runtime door.finished open-pr issue-1/pr/2 ok · pushed T1 to PR #1
+issue-1:40 runtime door.requested update-branch issue-1/up-to-date/3
+issue-1:41 runtime door.finished update-branch issue-1/up-to-date/3 ok · already contains C1
+issue-1:42 runtime waiting ready-approved for owner · diff D2
+
+$ flaiwheel tick
+nothing to do
 ```
 
-Facts: `ready-approved` is asked again at D2, and the earlier wait at D1 is no longer in `waiting.md`; one PR.
+The builder's rework starts in the tick that plans it (SPEC §12); the judge, planned in the settle after that launch, starts on the next tick. The tests don't run again: their evidence at T1 (issue-1:12) is at the current versions (a check reads the tree). `pr` does go stale: `open-pr`'s implied version is the head commit (SPEC §5), and the head is now the merge commit, so once the review holds at D2 it pushes the merge commit (`pushed T1 to PR #1`: the receipt names the pushed commit's tree). Then `update-branch` finds the branch containing C1 and the remote at the local head.
+
+Facts: `ready-approved` is asked again at D2, and the earlier wait at D1 is no longer in `waiting.md`; one PR; one `evidence tests` entry; the remote's `story/issue-1` is at the merge commit, which contains C1.
 
 ---
 
@@ -535,14 +554,22 @@ Steps: as story-happy up to `waiting ready-approved` · `world: comment 1 "pleas
 $ flaiwheel tick
 issue-1:26 world observed pr-comments #1 · 1 open (c1)
 issue-1:27 runtime run.planned issue-1-r4 builder for comments: failed (1 open: c1), rework 1 of 2
-
-$ flaiwheel tick
 issue-1:28 runtime run.started issue-1-r4 builder (scripted, worktree at T1)
-…  commit; code D2 T2; tests at T2
+  | …
+issue-1:29 agent:issue-1-r4 run.ended ok
+issue-1:30 world observed branch story/issue-1 · D2 T2
+issue-1:31 runtime evidence code ok · D2 T2 (issue-1-r4)
+issue-1:32 runtime evidence tests ok · tree T2
 issue-1:33 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-…  judge ok at D2; open-pr pushes T2 to PR #1; update-branch already contains C0
+issue-1:34 runtime run.started issue-1-r5 judge (scripted, snapshot at T2)
+issue-1:35 agent:issue-1-r5 run.ended ok
+issue-1:36 runtime evidence review ok · diff D2, 0 open findings (issue-1-r5)
+issue-1:37 runtime door.requested open-pr issue-1/pr/2
+issue-1:38 runtime door.finished open-pr issue-1/pr/2 ok · pushed T2 to PR #1
+issue-1:39 runtime door.requested update-branch issue-1/up-to-date/2
+issue-1:40 runtime door.finished update-branch issue-1/up-to-date/2 ok · already contains C0
 issue-1:41 runtime waiting comments for world · c1 open
 issue-1:42 runtime waiting ready-approved for owner · diff D2
 
@@ -555,7 +582,9 @@ $ flaiwheel tick
 issue-1:43 world observed pr-comments #1 · 0 open
 ```
 
-Facts: exactly one builder rework for c1, though the comment stayed open for three ticks after it (one rework per failure); the rework brief quotes the comment as data; the last tick plans nothing.
+The builder's rework starts in the tick that plans it (SPEC §12); the judge, planned in the settle after that launch, starts on the next tick.
+
+Facts: exactly one builder rework for c1, though the comment stayed open for two more ticks after it (one rework per failure); the rework brief quotes the comment as data; the last tick plans nothing.
 
 ---
 

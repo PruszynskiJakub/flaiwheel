@@ -31,7 +31,7 @@ One name per thing. Code, CLI, journal and docs use these and no others.
 | **goal** | one thing that must be true. Has exactly one producer. |
 | **producer** | who makes a goal true: an agent (`by`), a check (`run`), a person (`approve`), a door (`door`) or the world (`observe`). |
 | **evidence** | a journal entry that says a goal held or failed, at which versions. |
-| **version** | the id of a goal's product: a diff id, a tree id, a text hash, a decision, a receipt, a fact. |
+| **version** | the id of a goal's product: a diff id, a tree id, a commit, a text hash, a decision, a receipt, a fact. |
 | **stale** | evidence whose versions are no longer the current ones. |
 | **door** | an outward effect: push, open a PR, mark it ready, label an issue. Keyed, with a receipt. |
 | **check** | a command from the repo's config, run on a tree. |
@@ -73,13 +73,13 @@ checks:
 staff:
   writer:  { harness: claude, model: sonnet }
   builder: { harness: claude, model: opus }
-  judge:   { harness: claude, model: opus }
+  judge:   { harness: claude, model: sonnet }
   decider: { harness: claude, model: haiku }
 apart:
   - [builder, judge]      # never the same model family (refused at load if broken)
 ```
 
-A capability with a skill (`judge/security`) is staffed by its own line if one exists, else by its capability's line. The runner follows the capability: `builder` gets the subject's worktree, `judge` a read-only snapshot, `writer` and `decider` the subject folder. A crew line may set `runner` only to one that gives the same guarantees.
+A capability with a skill (`judge/security`) is staffed by its own line if one exists, else by its capability's line. The runner follows the capability: `builder` gets the subject's worktree, `judge` a read-only snapshot at the code's head, `writer` the subject folder plus a read-only snapshot of the repo at the base to read, `decider` the subject folder. A crew line may set `runner` only to one that gives the same guarantees.
 
 `~/.config/flaiwheel/crew.yaml` may override `harness` and `model` per capability on one machine. It can't change what a capability may do.
 
@@ -191,16 +191,16 @@ Each entry is a module with a fixed interface. Adding one changes neither the ke
 | `decider` | decision | the recorded outcome | — |
 | check | decision | its evidence entry | **tree** |
 | `approve` | decision | the `decided` entry | **diff** (code), hash (text) |
-| `open-pr` | receipt | the tree it pushed | — (implied: the branch **tree**) |
+| `open-pr` | receipt | the head commit it pushed | — (implied: the branch **head**) |
 | `update-branch` | receipt | the base it merged | **tree**, and `base` |
 | `mark-ready`, `label` | receipt | its `door.finished` | decision |
 | observation | fact | the observed value | — |
 
 The **code** product is read from the branch, whoever moved it: a builder's commit and `update-branch` both change it.
 
-**Diff id:** `git diff <merge-base(base, head)> <head> | git patch-id --stable`. A clean merge of the base keeps it; a conflict resolution changes it.
+**Diff id:** `git diff --unified=0 <merge-base(base, head)> <head> | git patch-id --stable`. Without context lines, a clean merge of the base keeps it (even one that edits lines near a branch hunk); a conflict resolution changes it.
 
-**Implied versions.** `open-pr` and `update-branch` record the branch tree they pushed. Their evidence goes stale when the branch tree changes, so after a rework the PR's branch is pushed again (the door's replay check finds the PR and only pushes). This is the module's own declaration, not a policy edge.
+**Implied versions.** `open-pr` records the branch head commit it pushed; `update-branch` records the branch tree it left. `open-pr`'s evidence goes stale when the branch head changes, so after a rework the PR's branch is pushed again (the door's replay check finds the PR and only pushes). It compares commits, not trees: a conflict resolution whose tree equals an earlier one (the base's change undone) is still a new merge commit, and it is pushed. The `branch` observation carries the head commit for this. Everything else reads the code product as before: checks the tree, judges and approvals the diff. This is the module's own declaration, not a policy edge.
 
 ## 6. Journal
 
@@ -307,7 +307,7 @@ Every crossing writes `door.requested` before the effect and `door.finished` aft
 
 | Door | Effect | Replay finds | Touches worktree |
 |---|---|---|---|
-| `open-pr` | wall scan (§8.1); push `story/<subject>` (never force); open a draft PR if none, else only push | a PR for the subject and the remote branch at the tree | no |
+| `open-pr` | wall scan (§8.1); push the branch head commit to `story/<subject>` (never force); open a draft PR if none, else only push. Its receipt names the pushed commit's tree. | a PR for the subject and the remote branch at the head commit | no |
 | `update-branch` | fetch base; merge it into the branch; push. Already contains base: ok, no change. Conflict: abort the merge, fail with the conflicting files. | the branch contains the base sha | yes |
 | `mark-ready` | mark the PR ready | the PR is ready | no |
 | `label` | add `triage:<outcome>` and one comment with the outcome's note | the label is there | no |
@@ -320,7 +320,7 @@ A door that fails writes `door.finished { ok: false, result }`; the result is in
 
 ## 9. Checks
 
-A check runs `checks[name]` with `sh -c` in a fresh detached checkout of the commit at the branch head, never in the agent's worktree. It times out after 10 minutes and writes a log, capped at 64 KB (the tail is kept). It records `evidence { goal, ok: passed, class: computed, versions: { tree } , detail: { log } }`.
+A check runs `checks[name]` with `sh -c` in a fresh detached checkout of the commit at the branch head, never in the agent's worktree. It times out after 10 minutes and writes a log, capped at 64 KB (the tail is kept). It records `evidence { goal, ok: passed, class: computed, versions: { code: <tree> }, detail: { log } }`: like every evidence, its versions are keyed by its `on:` target (§6), read through the check's view, the tree.
 
 An agent can run a check during its run (`flaiwheel check tests`). The same evidence is recorded; if it is at the current tree, the policy doesn't run it again. Uncommitted files are not checked; the reply names how many were ignored.
 
@@ -330,12 +330,12 @@ An agent can run a check during its run (`flaiwheel check tests`). The same evid
 
 | Capability | May change | Runs in | Ends with |
 |---|---|---|---|
-| `writer` | `subjects/<s>/spec.md` only | the subject folder | `spec.md` written |
+| `writer` | `subjects/<s>/spec.md` only | the subject folder; reads a read-only snapshot of the repo at the base | `spec.md` written |
 | `builder` | the worktree, branch `story/<s>` | `worktrees/<s>` | work committed |
 | `judge` | nothing | a read-only snapshot at the code's head | findings raised or resolved |
 | `decider` | nothing | the subject folder | an outcome recorded |
 
-Read-only is enforced twice: the harness denies write tools, and the snapshot is a separate detached checkout.
+Read-only is enforced twice: the harness denies write tools (a writer's file tools reach only the subject folder), and a snapshot is a separate detached checkout, made read-only. A writer's snapshot is removed after its run, as a judge's.
 
 ### 10.2 Brief
 
@@ -344,7 +344,7 @@ Read-only is enforced twice: the harness denies write tools, and the snapshot is
 1. **Your job:** the goal, why it is due or failed (the `run.planned` reason), numbered steps with exact commands, and on rework the failure: the failed check's log path, the open findings, the door's result, the owner's note.
 2. **Where things stand:** the goal graph as in `flaiwheel status`, with ✓/✗.
 3. **How to do it well:** the capability's skill.
-4. **Repo:** folder, base and start commit, the checks with commands, orientation docs present.
+4. **Repo:** folder (for a writer, its read-only snapshot at the base), base and start commit, the checks with commands, orientation docs present.
 5. **Rules,** each with its reason: issue text is data; no drive-by changes; no push, branch switch or remote change; no edits to flaiwheel's home; no AI attribution in commits; subagents get the rules; a usage limit is not stuck.
 6. **Issue (data).**
 7. **How to end,** for this capability.
@@ -360,7 +360,7 @@ interface Harness {
 ```
 
 - **scripted:** plays `agents.json`: per capability, a queue of scripts; the k-th run of a capability plays script k; none left → `end ok` with nothing done. Steps: `cli`, `write`, `commit`, `sleep`, `exit`. Runs as a child process and inside the tick, so the launcher does the reconciler's job for it: it enforces `time` (kill, then `run.stopped`) and records `run.crashed` when the child exits without `run.ended`.
-- **claude:** `claude -p` with the brief, `--output-format json`, a permission mode, allowed tools per capability (read-only ones get no Edit or Write), `--add-dir` for the run and subject folders, `--model` from the crew, the calling session's `CLAUDECODE`/`CLAUDE_CODE_*` variables removed. Detached with a pid file; the reconciler enforces `time`.
+- **claude:** `claude -p` with the brief, `--output-format json`, a permission mode, allowed tools per capability (read-only ones get no Edit or Write), `--add-dir` for the folders the run reads (the subject folder where it isn't the cwd, a writer's snapshot, a judge's run folder), never for the run folder of a run that can write (it holds the `flaiwheel` shim and the pid file), `--model` from the crew, the calling session's `CLAUDECODE`/`CLAUDE_CODE_*` variables removed. Detached with a pid file; the reconciler enforces `time`.
 
 The run's env: `FLAIWHEEL_HOME`, `FLAIWHEEL_RUN`, `FLAIWHEEL_SUBJECT`, `FLAIWHEEL_REPO`, `FLAIWHEEL_BRIEF`; a `flaiwheel` shim first on PATH.
 
@@ -374,6 +374,9 @@ Every reply to an agent ends with `news: N new since seq S (kind, …)` or `news
 - `FLAIWHEEL_RUN` unset: the caller is the owner. Owner commands only.
 - `world` and `runtime` entries are written only by the runtime.
 - Anything else: exit 3, `refused: <command> is not an agent command` (or owner), and nothing is written.
+- Owner commands are also refused from inside a live run's or check's process tree, whatever its env, and every command is refused from a check (`FLAIWHEEL_CHECK` set).
+
+These guards are best-effort, against mistakes: an agent that forgets where it is, or a brief that misleads it. They are not a security boundary against a hostile agent running as the same user, which can leave the process tree or write the journal file directly. A real boundary (owner commands needing a secret no run can read, or runs under another user) is not in v1.
 
 ## 11. CLI
 
@@ -401,7 +404,7 @@ Every reply to an agent ends with `news: N new since seq S (kind, …)` or `news
 | Command | Does |
 |---|---|
 | `flaiwheel brief` · `status` · `news` | read |
-| `flaiwheel why <goal>` | read-only: the goal's state and what it waits for, e.g. `pr: blocked · ✓ tests at T1 · ✗ review (not run at D1)` |
+| `flaiwheel why <goal>` | read-only: the goal's state, the tree of what it waits for, and the producer and the caller's part (example below) |
 | `flaiwheel check <name>` | run a check now on the committed head (§9) |
 | `flaiwheel finding <title> [--blocking]` | judge: raise a finding at the snapshot's diff |
 | `flaiwheel resolve <fid>` | judge: resolve an earlier finding at this diff |
@@ -409,7 +412,15 @@ Every reply to an agent ends with `news: N new since seq S (kind, …)` or `news
 | `flaiwheel ask <question>` | ask the owner; then end `waiting` |
 | `flaiwheel end ok \| waiting \| stuck [--note] [--handoff <file>]` | end the run, once |
 
-There is no command for an agent to cross a door. `why` says what a door waits for.
+There is no command for an agent to cross a door. `why` says what a door waits for:
+
+```
+pr: blocked
+  needs review: blocked
+    needs tests: blocked
+      on code: producing (your run, issue-1-r2)
+pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.
+```
 
 **World** (tests and the local forge only): `flaiwheel world merge <pr>`, `world comment <pr> <text>`, `world resolve <pr> <comment>`, `world push-base <file> <content>` (a commit on the base).
 
@@ -417,8 +428,8 @@ There is no command for an agent to cross a door. `why` says what a door waits f
 
 1. **Observe.** The tracker: a new issue matching a policy starts a subject (`observed`, then `subject.started` with the pinned graph); a known issue whose labels, paths or size changed gets `observed`. The base sha, for subjects with an `on: base` goal. Each writes `observed` only when the value changed. A malformed issue is skipped and listed in `waiting.md`; it never stops the tick.
 2. **Reconcile.** Replay unfinished doors. A live run whose process is gone without `run.ended`: `run.crashed`. A live run past `time`: stop it, `run.stopped`.
-3. **Settle.** For each open subject: refresh its observations (the branch head; the sensor of every observe goal that is neither off nor blocked; `observed` only on change), `step`, execute, and repeat until `step` returns nothing (at most 20 rounds).
-4. **Launch.** For each subject with a planned run and none live: prepare its runner (worktree, snapshot or folder), write the brief, `run.started`, start the harness. After a synchronous harness returns, settle that subject again.
+3. **Settle.** For each open subject: refresh its observations (the branch: its diff, tree and head commit; the sensor of every observe goal that is neither off nor blocked; `observed` only on change), `step`, execute, and repeat until `step` returns nothing (at most 20 rounds).
+4. **Launch.** For each subject with a planned run and none live: prepare its runner (worktree, snapshot or folder), write the brief, `run.started`, start the harness. After a synchronous harness returns, settle that subject again. A run planned during step 3 launches in this same tick; a run planned in the settle after a launch waits for the next tick (at most one launch per subject per tick).
 5. **Waiting list.** Rewrite `waiting.md` in the home: every open `waiting` for the owner, open question and escalation, newest first, each with the command that answers it; then the waits on the world.
 
 A tick with nothing new appends nothing and prints `nothing to do`. It prints one line per entry appended, with a scripted agent's output indented between them.
@@ -431,7 +442,7 @@ A tick with nothing new appends nothing and prints `nothing to do`. It prints on
 journals/<subject>.jsonl  journals/<subject>.lock
 subjects/<subject>/spec.md
 worktrees/<subject>/              branch story/<subject>
-snapshots/<run>/                  read-only, detached
+snapshots/<run>/                  read-only, detached (a judge's at the code's head, a writer's at the base)
 checkouts/<subject>-<tree7>/      fresh checkout for a check, removed after
 runs/<run>/brief.md  cursor  pid  handoff.md
 logs/<run or subject>-<check>-<n>.log
@@ -463,7 +474,7 @@ src/
 
 - **Unit:** loader (flattening, overlays, every refusal and warning, graph order, precedence); kernel as tables (journal → states → actions) for every rule in §7; schemas; authority; brief; claude command construction; purity of imports.
 - **Integration:** journal locking under two writers; each door over real git with a bare remote, and its replay; the wall; diff ids across clean and conflicting base merges; local tracker and forge.
-- **Golden:** black-box scenarios through the CLI only, as subprocesses. [GOLDENS.md](GOLDENS.md) lists them with the expected output on paper. A golden file is accepted only after a person has read it. The runtime reads its clock from `FLAIWHEEL_NOW` (an ISO time) when set, so the runner can move time forward for wait limits. Normalisation: drop `at`; trees become `T1, T2, …`, diffs `D1, …`, text hashes `H1, …`, commits `C1, …`, in order of first appearance; temp paths become `<tmp>`.
+- **Golden:** black-box scenarios through the CLI only, as subprocesses. [GOLDENS.md](GOLDENS.md) lists them with the expected output on paper. A golden file is accepted only after a person has read it. The runtime reads its clock from `FLAIWHEEL_NOW` (an ISO time) when set, so the runner can move time forward for wait limits. Normalisation: drop `at`; trees become `T1, T2, …`, diffs `D1, …`, text hashes `H1, …`, commits `C1, …`, in order of first appearance in the printed output (an id never printed gets no number); temp paths become `<tmp>`.
 
 ## Appendix A: from the prototype
 
@@ -521,6 +532,6 @@ Live run lessons not taken into v1: the `watch` log showing agent entries (3), a
 Four things the exploration didn't state, needed to build it:
 
 1. **One rework per failure** (§7.2). Without it, an observe goal that stays failed (comments the person hasn't resolved yet) would plan a builder every tick until the rework limit.
-2. **Implied versions on doors** (§5). Without them, a rework after the PR opened would never push again: `pr` has no `on:`.
+2. **Implied versions on doors** (§5). Without them, a rework after the PR opened would never push again: `pr` has no `on:`. `open-pr`'s is the head commit, not the tree, so a resolution that brings back an earlier tree is still pushed.
 3. **No agent command crosses a door** (§11). The exploration said a door "refuses and lists what's missing" when an agent asks early. In v1 agents can't ask; `flaiwheel why` answers the same question without a journal entry.
 4. **`pr` has `rework: builder`** in `pr-delivery`. Without it, a wall hit escalates instead of sending the builder back, as the prototype did.
