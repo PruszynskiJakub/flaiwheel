@@ -109,7 +109,8 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(a).toContain("--restricted");
     expect(a).toContain("--strict-mcp-config");
     expect(a).not.toContain("--dangerously-skip-permissions");
-    expect(a).not.toContain("--add-dir"); // the subject folder is its cwd; the run folder is out of reach
+    // the subject folder is its cwd; it reads the repo in its snapshot at the base (R3); the run folder is out of reach
+    expect(a.filter((l, i) => a[i - 1] === "--add-dir")).toEqual([join(w.home, "snapshots", "issue-1-r1")]);
     expect(a[a.indexOf("--model") + 1]).toBe("sonnet");
     expect(a).toContain("FLAIWHEEL_RUN=issue-1-r1");
     expect(a).toContain(`cwd=${join(w.home, "subjects", "issue-1")}`);
@@ -123,6 +124,7 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(t2[0]).toBe("issue-1:7 runtime run.cost issue-1-r1 125 tokens"); // the stderr line doesn't hide the usage
     expect(t2.some((l) => / runtime evidence spec ok · text /.test(l))).toBe(true);
     expect(w.entries().filter((e) => e.kind === "run.cost")).toHaveLength(1);
+    expect(existsSync(join(w.home, "snapshots", "issue-1-r1"))).toBe(false); // dropped once the run is over
     expect(w.tick(env)).toEqual(["nothing to do"]);
   }, 60_000);
 

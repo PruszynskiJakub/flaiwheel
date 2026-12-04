@@ -4,6 +4,7 @@ export const writer: CapabilityModule = {
   name: "writer",
   mayChange: "subjects/<s>/spec.md only",
   runner: "subject-folder",
+  readsRepoAt: "base",
   readOnly: false,
   product: "text",
   productIds: ["text"],

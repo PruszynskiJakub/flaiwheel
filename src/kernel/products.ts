@@ -52,6 +52,8 @@ export interface Product {
 export interface Branch {
   diff: string | null;
   tree: string;
+  /** The head commit (R1: open-pr's implied version); absent in an observation written before it was recorded. */
+  head?: string;
   paths?: string[];
   size?: number;
 }
@@ -63,6 +65,7 @@ export function branchValue(h: History): Branch | undefined {
   const o = v as Record<string, unknown>;
   if (typeof o.tree !== "string") return undefined;
   const b: Branch = { diff: typeof o.diff === "string" ? o.diff : null, tree: o.tree };
+  if (typeof o.head === "string") b.head = o.head;
   if (Array.isArray(o.paths) && o.paths.every((p) => typeof p === "string")) b.paths = o.paths as string[];
   if (typeof o.size === "number") b.size = o.size;
   return b;
@@ -107,8 +110,8 @@ export function productOf(
     case "receipt": {
       if (!held) return undefined;
       const door = goal.producer.name;
-      // open-pr: the tree it pushed; update-branch: the base it merged; the others: their door.finished
-      const id = door === "open-pr" ? held.versions?.tree : door === "update-branch" ? held.versions?.base : undefined;
+      // open-pr: the head commit it pushed; update-branch: the base it merged; the others: their door.finished
+      const id = door === "open-pr" ? held.versions?.head : door === "update-branch" ? held.versions?.base : undefined;
       return { kind, whole: id ?? held.id };
     }
     case "fact": {
@@ -140,7 +143,7 @@ export function consumerView(consumer: FlatGoal, kind: ProductKind): View | unde
 
 /**
  * A goal's current versions: for each `on:` target the id through the consumer's view, `base` the
- * observed base sha, and the producer's implied `tree` (SPEC §5). `missing` lists what has no id yet.
+ * observed base sha, and the producer's implied branch `tree` or `head` (SPEC §5). `missing` lists what has no id yet.
  */
 export function currentVersions(
   goal: FlatGoal,
@@ -163,9 +166,9 @@ export function currentVersions(
     else versions[t] = id;
   }
   for (const imp of rulesOf(goal).implied ?? []) {
-    const b = branchValue(h);
-    if (!b) missing.push(imp);
-    else versions[imp] = b.tree;
+    const id = branchValue(h)?.[imp];
+    if (id === undefined) missing.push(imp);
+    else versions[imp] = id;
   }
   return { versions, missing };
 }

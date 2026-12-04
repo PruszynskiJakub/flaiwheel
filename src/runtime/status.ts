@@ -74,10 +74,10 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       return `owner${Object.keys(s.versions).length > 0 ? ` · ${versionsText(entries, graph, g.name, s.versions)}` : ""}`;
     case "door": {
       const fin = e?.kind === "door.finished" ? (e as EntryOf<"door.finished">) : undefined;
-      const result = (fin?.data.result ?? {}) as { summary?: string; pr?: number };
+      const result = (fin?.data.result ?? {}) as { summary?: string; pr?: number; tree?: string };
       if (g.producer.name === "open-pr" && typeof result.pr === "number") {
         const pr = new LocalForge(rt.paths.home).read(result.pr);
-        return `PR #${result.pr}${pr?.draft ? " (draft)" : ""} at ${fin?.data.versions.tree ?? "?"}`;
+        return `PR #${result.pr}${pr?.draft ? " (draft)" : ""} at ${result.tree ?? "?"}`;
       }
       if (g.producer.name === "update-branch") return `contains ${rt.config.base} ${fin?.data.versions.base ?? "?"}`;
       return result.summary ?? "done";

@@ -259,7 +259,7 @@ class Tick {
       const marker = join(ctx.paths.runDir(r.run), "done");
       if (existsSync(marker)) continue;
       if (runAlive(ctx.paths.home, r.run)) continue;
-      if (r.started.data.runner === "snapshot") dropSnapshot(ctx, r.run);
+      dropSnapshot(ctx, r.run); // a judge's or a writer's, if it has one
       const tokens = runTokens(ctx.paths.home, r.run);
       // the journal says whether it was recorded: a crash before the marker doesn't record it twice
       const recorded = h.entries.some((e) => e.kind === "run.cost" && e.data.run === r.run);

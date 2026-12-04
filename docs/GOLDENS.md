@@ -639,7 +639,7 @@ story (12 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml
  3  code                by builder                    on spec-approved                 code       story
  4  tests               run tests                     on code (tree)                   decision   pr-delivery    rework builder
  5  review              by judge                      on code (diff), needs tests      decision   pr-delivery    rework builder
- 6  pr                  door open-pr                  needs review; implied: tree      receipt    pr-delivery    rework builder
+ 6  pr                  door open-pr                  needs review; implied: head      receipt    pr-delivery    rework builder
  7  up-to-date          door update-branch            on base, needs pr; implied: tree receipt    pr-delivery    rework builder
  8  comments            observe pr-comments-resolved  needs pr                         fact       pr-delivery    rework builder
  9  ready-approved      approve owner                 on code (diff), needs pr         decision   pr-delivery    people last: after tests, review

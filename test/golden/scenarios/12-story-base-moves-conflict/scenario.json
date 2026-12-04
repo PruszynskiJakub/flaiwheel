@@ -78,6 +78,21 @@
         "open"
       ],
       "note": "one PR"
+    },
+    {
+      "fact": "journal",
+      "kind": "evidence",
+      "goal": "tests",
+      "count": 1,
+      "note": "the tests don't run again: their evidence at T1 (issue-1:12) is current, the resolution's tree being T1"
+    },
+    {
+      "fact": "remote",
+      "branch": "story/issue-1",
+      "atLocal": true,
+      "merge": true,
+      "containsBase": true,
+      "note": "the remote's story/issue-1 is at the merge commit, which contains C1 (R1: open-pr pushed it)"
     }
   ]
 }

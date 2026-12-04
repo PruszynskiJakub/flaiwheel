@@ -1,6 +1,7 @@
 /**
  * Launch (SPEC §12 step 4) for one subject: the planned run, if none is live: prepare its runner (the subject's
- * worktree for a builder, a read-only snapshot for a judge, the subject folder for a writer or decider), write the
+ * worktree for a builder, a read-only snapshot for a judge, the subject folder for a writer or decider, and for a
+ * writer a read-only snapshot of the repo at the base to read), write the
  * brief, `run.started` with the versions it sees, start the harness. A synchronous harness (scripted) runs inside
  * the tick, so the launcher does the reconciler's job for it: `run.stopped` at the time limit, `run.crashed` when
  * the process exits without `run.ended`.
@@ -88,20 +89,26 @@ function setWritable(dir: string, writable: boolean): void {
   walk(dir);
 }
 
-/** A detached, read-only checkout of the code's head (SPEC §10.1 judge). */
-function makeSnapshot(ctx: SubjectContext, run: string): string {
+/** The code's head: the story branch, or the base before it exists (a judge's snapshot, SPEC §10.1). */
+function codeHead(ctx: SubjectContext): string {
+  const branch = `refs/heads/${storyBranch(ctx.subject)}`;
+  return gitRaw(["rev-parse", "--verify", "-q", `${branch}^{commit}`], { cwd: ctx.repo }).code === 0 ? branch : baseRef(ctx);
+}
+
+/** A detached, read-only checkout of `commit`: a judge's at the code's head, a writer's at the base (SPEC §10.1, §13). */
+function makeSnapshot(ctx: SubjectContext, run: string, commit: string): string {
   const dir = ctx.paths.snapshot(run);
   dropSnapshot(ctx, run);
-  const branch = `refs/heads/${storyBranch(ctx.subject)}`;
-  const head = gitRaw(["rev-parse", "--verify", "-q", `${branch}^{commit}`], { cwd: ctx.repo }).code === 0 ? branch : baseRef(ctx);
   ensureDir(join(dir, ".."));
-  git(["worktree", "add", "-q", "--detach", dir, head], { cwd: ctx.repo });
+  git(["worktree", "add", "-q", "--detach", dir, commit], { cwd: ctx.repo });
   setWritable(dir, false);
   return dir;
 }
 
+/** Remove a run's snapshot, if it has one (a judge's or a writer's). */
 export function dropSnapshot(ctx: SubjectContext, run: string): void {
   const dir = ctx.paths.snapshot(run);
+  if (!existsSync(dir)) return;
   setWritable(dir, true);
   dropWorktree(ctx.repo, dir);
 }
@@ -149,13 +156,15 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
       cwd = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), storyBranch(ctx.subject), baseRef(ctx));
       break;
     case "snapshot":
-      cwd = makeSnapshot(ctx, r.run);
+      cwd = makeSnapshot(ctx, r.run, codeHead(ctx));
       break;
     case "subject-folder":
       cwd = ctx.paths.subjectDir(ctx.subject);
       ensureDir(cwd);
       break;
   }
+  // R3: a writer reads the repo in a read-only snapshot at the base (the observed sha, else the remote's ref)
+  if (cap.readsRepoAt === "base") makeSnapshot(ctx, r.run, baseValue(h) ?? baseRef(ctx));
 
   const goal = producedGoalOf(r, graph);
   const versions = goal ? (goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {}) : {};
@@ -174,7 +183,7 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   } catch (err) {
     // an owner command wrote since the reload: decide again from the journal as it is now
     if (!(err instanceof JournalConflict) || attempt >= 2) throw err;
-    if (cap.runner === "snapshot") dropSnapshot(ctx, r.run);
+    dropSnapshot(ctx, r.run);
     return launchSubject(rt, ctx, io, attempt + 1);
   }
   writeFileAtomic(ctx.paths.cursor(r.run), `${started.seq}\n`);
@@ -198,7 +207,7 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
     result = { exitCode: null, detached: false };
   }
   // a detached run (claude) still reads its snapshot: the reconciler drops it once the run is over
-  if (cap.runner === "snapshot" && !result.detached) dropSnapshot(ctx, r.run);
+  if (!result.detached) dropSnapshot(ctx, r.run);
   ctx.journal.reload();
   const ended = readHistory(ctx.journal.entries).runById.get(r.run)?.end !== undefined;
   // the timer may fire just after the run wrote `run.ended`: then it ended, and nothing says it was stopped

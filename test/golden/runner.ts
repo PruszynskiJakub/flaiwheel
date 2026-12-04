@@ -10,7 +10,7 @@ import { AgentsFile } from "../../src/adapters/harness-scripted.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { readJournal } from "../../src/journal/index.ts";
 import { homePaths } from "../../src/util/fs.ts";
-import { git } from "../../src/util/git.ts";
+import { git, gitRaw } from "../../src/util/git.ts";
 import { CREW, REPO } from "../helpers/load.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 import { Normalizer } from "./normalize.ts";
@@ -33,7 +33,12 @@ const Step = z.union([
   z.strictObject({ advance: z.string().regex(/^[1-9][0-9]*[smhd]$/) }),
   z.strictObject({ snapshot: z.literal("waiting.md"), as: z.string().min(1) }),
   z.strictObject({
-    fact: z.enum(["waiting-md", "prs", "runs", "journal", "path", "issue"]),
+    fact: z.enum(["waiting-md", "prs", "runs", "journal", "path", "issue", "remote"]),
+    goal: z.string().optional(),
+    branch: z.string().optional(),
+    atLocal: z.boolean().optional(),
+    merge: z.boolean().optional(),
+    containsBase: z.boolean().optional(),
     number: z.number().int().min(1).optional(),
     labels: z.array(z.string()).optional(),
     comments: z.number().int().min(0).optional(),
@@ -217,8 +222,10 @@ export function runScenario(dir: string): GoldenResult {
           if (step.exists !== undefined && exists !== step.exists) fail(`journal of ${subject} ${exists ? "exists" : "is missing"}`);
           if (step.count !== undefined) {
             const entries = exists ? readJournal(homePaths(home), subject) : [];
-            const n = step.kind ? entries.filter((e) => e.kind === step.kind).length : entries.length;
-            if (n !== step.count) fail(`${n} ${step.kind ?? "entries"} in ${subject}, expected ${step.count}`);
+            const ofGoal = (e: (typeof entries)[number]) => step.goal === undefined || (e.data as { goal?: unknown }).goal === step.goal;
+            const n = step.kind ? entries.filter((e) => e.kind === step.kind && ofGoal(e)).length : entries.length;
+            const what = `${step.kind ?? "entries"}${step.goal !== undefined ? ` for ${step.goal}` : ""}`;
+            if (n !== step.count) fail(`${n} ${what} in ${subject}, expected ${step.count}`);
           }
           break;
         }
@@ -230,6 +237,30 @@ export function runScenario(dir: string): GoldenResult {
           }
           if (step.labels && JSON.stringify(r.issue.labels) !== JSON.stringify(step.labels)) fail(`labels ${JSON.stringify(r.issue.labels)}, expected ${JSON.stringify(step.labels)}`);
           if (step.comments !== undefined && r.issue.comments.length !== step.comments) fail(`${r.issue.comments.length} comments, expected ${step.comments}`);
+          break;
+        }
+        case "remote": {
+          // a branch on the bare remote: at the local branch's head, a merge commit, containing the remote's base
+          const branch = step.branch ?? `story/${subject}`;
+          const at = gitRaw(["rev-parse", "--verify", "-q", `refs/heads/${branch}^{commit}`], { cwd: remote });
+          if (at.code !== 0) {
+            fail(`no ${branch} on the remote`);
+            break;
+          }
+          const sha = at.stdout.trim();
+          if (step.atLocal !== undefined) {
+            const local = git(["rev-parse", `refs/heads/${branch}`], { cwd: repo });
+            if ((local === sha) !== step.atLocal) fail(`the remote's ${branch} is ${norm.text(sha)}, the local one ${norm.text(local)}`);
+          }
+          if (step.merge !== undefined) {
+            const parents = git(["rev-list", "--parents", "-n", "1", sha], { cwd: remote }).split(" ").length - 1;
+            if ((parents > 1) !== step.merge) fail(`the remote's ${branch} (${norm.text(sha)}) has ${parents} parent(s)`);
+          }
+          if (step.containsBase !== undefined) {
+            const base = git(["rev-parse", "refs/heads/main"], { cwd: remote });
+            const has = gitRaw(["merge-base", "--is-ancestor", base, sha], { cwd: remote }).code === 0;
+            if (has !== step.containsBase) fail(`the remote's ${branch} ${has ? "contains" : "lacks"} the base ${norm.text(base)}`);
+          }
           break;
         }
         case "path": {

@@ -17,15 +17,19 @@ issue-1:14 runtime run.started issue-1-r3 builder (scripted, worktree at T0)
 issue-1:19 runtime run.planned issue-1-r4 judge for review: due, never produced
 
 $ FLAIWHEEL_FAULT=open-pr.after_effect flaiwheel tick
+issue-1:20 runtime run.started issue-1-r4 judge (scripted, snapshot at T1)
+  | …
+issue-1:21 agent:issue-1-r4 run.ended ok
+issue-1:22 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
 [exit 137]
 
 $ flaiwheel journal issue-1
 …
-issue-1:23 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
-issue-1:24 runtime door.requested open-pr issue-1/pr/1
+issue-1:22 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
+issue-1:23 runtime door.requested open-pr issue-1/pr/1
 
 $ flaiwheel tick
-issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)
+issue-1:24 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)
 issue-1:… world observed pr-comments #1 · 0 open
 issue-1:… runtime door.requested update-branch issue-1/up-to-date/1
 issue-1:… runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0

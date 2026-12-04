@@ -15,6 +15,6 @@
     { "tick": 1 },
     { "fact": "prs", "count": 1, "states": ["merged"], "note": "one forge PR, merged" },
     { "fact": "waiting-md", "empty": true, "note": "waiting.md is empty at the end" },
-    { "fact": "runs", "capabilities": ["writer", "builder", "judge"], "note": "the agent runs: writer, builder, judge, nothing else (the paper says four; see known-differences.md)" }
+    { "fact": "runs", "capabilities": ["writer", "builder", "judge"], "note": "three agent runs: writer, builder, judge, nothing else" }
   ]
 }

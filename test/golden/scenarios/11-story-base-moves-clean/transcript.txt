@@ -57,24 +57,24 @@ issue-1:25 runtime waiting ready-approved for owner · diff D1
 $ world: push-base other.txt
 
 $ flaiwheel tick
-issue-1:26 world observed base main C2
+issue-1:26 world observed base main C1
 issue-1:27 runtime door.requested update-branch issue-1/up-to-date/2
-issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 ok · merged C2, branch at T3
-issue-1:29 world observed branch story/issue-1 · D1 T3
-issue-1:30 runtime evidence tests ok · tree T3
+issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 ok · merged C1, branch at T2
+issue-1:29 world observed branch story/issue-1 · D1 T2
+issue-1:30 runtime evidence tests ok · tree T2
 issue-1:31 runtime door.requested open-pr issue-1/pr/2
-issue-1:32 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T3
+issue-1:32 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T2
 
 $ flaiwheel status issue-1
 story issue-1  "Add ok file"  overlays: none
 
   spec            ✓ writer issue-1-r1 · text H1
   spec-approved   ✓ owner · spec H1
-  code            ✓ builder issue-1-r2 · D1 T3 (branch updated)
-  tests           ✓ tests at T3
+  code            ✓ builder issue-1-r2 · D1 T2 (branch updated)
+  tests           ✓ tests at T2
   review          ✓ judge issue-1-r3 · D1 · 0 open findings
-  pr              ✓ PR #1 (draft) at T3
-  up-to-date      ✓ contains main C2
+  pr              ✓ PR #1 (draft) at T2
+  up-to-date      ✓ contains main C1
   comments        ✓ 0 open
   ready-approved  ⏸ waiting for you · diff D1 -> flaiwheel approve issue-1 ready-approved
   ready           ○ needs ready-approved

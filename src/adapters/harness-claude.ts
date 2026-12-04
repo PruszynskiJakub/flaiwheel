@@ -14,8 +14,9 @@
  * the file tools are confined to the working folders, and `--tools` names the only built-in tools there are;
  * `--strict-mcp-config` loads no MCP server. Within that:
  * - a writer works in the subject folder (which holds only spec.md) with Read, Glob, Grep, Edit, Write and Bash for
- *   `flaiwheel` only, and no other folder: the run folder, with the `flaiwheel` shim on PATH and the pid file the
- *   reconciler kills by, is never one it can write;
+ *   `flaiwheel` only; it reads the repo in its snapshot at the base (`--add-dir`, R3), where Edit, Write and
+ *   NotebookEdit are denied by path (`//<abs>/**`) and the files are read-only. The run folder, with the `flaiwheel`
+ *   shim on PATH and the pid file the reconciler kills by, is never one it can reach;
  * - a judge and a decider have no Edit, Write or NotebookEdit at all and Bash for `flaiwheel` only. The judge has
  *   no git (`git diff --output=<file>` and `git log --format` write files); the launcher writes the diff it reviews
  *   to `runs/<run>/diff.patch`, so the judge reads its run folder and the subject folder and can write neither.
@@ -75,8 +76,9 @@ export const ALLOWED_TOOLS: Record<Capability, string[]> = {
 
 /**
  * The folders besides its cwd a run may read (`--add-dir`). A builder reads spec.md; a judge reads spec.md and its
- * run folder (brief, diff.patch, handoffs) with no tool that writes; a writer and a decider work in the subject
- * folder itself and get nothing else.
+ * run folder (brief, diff.patch, handoffs) with no tool that writes; a writer works in the subject folder and reads
+ * the repo in its read-only snapshot at the base (R3); a decider works in the subject folder and gets nothing else.
+ * No run that can write gets its run folder (the shim and the pid file).
  */
 export function addDirsFor(capability: string, home: string, run: string, subject: string): string[] {
   const p = homePaths(home);
@@ -86,6 +88,7 @@ export function addDirsFor(capability: string, home: string, run: string, subjec
     case "judge":
       return [p.runDir(run), p.subjectDir(subject)];
     case "writer":
+      return [p.snapshot(run)];
     case "decider":
       return [];
   }
@@ -126,7 +129,9 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
     cmd.push("--tools", TOOLS[cap].join(","));
     // each tool its own argument: `Bash(flaiwheel:*)` never depends on how claude splits a joined list
     cmd.push("--allowedTools", ...ALLOWED_TOOLS[cap]);
-    cmd.push("--disallowedTools", ...(cap === "writer" ? [] : READ_ONLY_DENIED), ...BASH_DENIED);
+    // a writer's other folders are read only (its snapshot, R3): its write tools reach the subject folder alone
+    const denied = cap === "writer" ? i.addDirs.flatMap((d) => READ_ONLY_DENIED.map((t) => `${t}(/${d}/**)`)) : READ_ONLY_DENIED;
+    cmd.push("--disallowedTools", ...denied, ...BASH_DENIED);
     // Bash for flaiwheel only, whatever claude would run unasked as read-only
     cmd.push("--settings", i.settings ?? guardSettings());
   }

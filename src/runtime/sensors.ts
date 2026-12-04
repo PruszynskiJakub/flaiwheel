@@ -1,11 +1,11 @@
 /**
  * The kernel's own sensors (NOTES.md, chunk 3): `base` (key the base name, value its sha) and `branch`
- * (key `story/<subject>`, value `{ diff | null, tree, paths, size }`), and writing an observation only when
+ * (key `story/<subject>`, value `{ diff | null, tree, head, paths, size }`), and writing an observation only when
  * its value changed (SPEC §6).
  */
 import { SENSOR } from "../kernel/index.ts";
 import type { Entry, EntryOf } from "../schema/index.ts";
-import { changedLines, changedPaths, diffId, treeOf } from "../util/git.ts";
+import { changedLines, changedPaths, diffId, revParse, treeOf } from "../util/git.ts";
 import { canonical } from "../util/hash.ts";
 import { branchExists } from "../util/worktree.ts";
 import { baseRef, remote, storyBranch, type SubjectContext } from "./context.ts";
@@ -17,7 +17,7 @@ export const baseSensor: Sensor = (ctx) => {
   return { sensor: SENSOR.base, key: ctx.config.base, value: sha };
 };
 
-/** The story branch against the base: diff id (null when empty), tree, changed paths, changed lines. */
+/** The story branch against the base: diff id (null when empty), tree, head commit, changed paths, changed lines. */
 export const branchSensor: Sensor = (ctx) => branchSensorAt(ctx);
 
 /** The story branch as it was at `commit` (default its head): a builder's evidence is for its head at its end. */
@@ -32,6 +32,7 @@ export function branchSensorAt(ctx: Parameters<Sensor>[0], commit?: string): Ret
     value: {
       diff: diffId(ctx.repo, base, head),
       tree: treeOf(ctx.repo, head),
+      head: revParse(ctx.repo, head),
       paths: changedPaths(ctx.repo, base, head),
       size: changedLines(ctx.repo, base, head),
     },

@@ -57,32 +57,37 @@ issue-1:25 runtime waiting ready-approved for owner · diff D1
 $ world: push-base ok.txt
 
 $ flaiwheel tick
-issue-1:26 world observed base main C2
+issue-1:26 world observed base main C1
 issue-1:27 runtime door.requested update-branch issue-1/up-to-date/2
 issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt
 issue-1:29 runtime run.planned issue-1-r4 builder for up-to-date: failed (merge conflict: ok.txt), rework 1 of 2
-
-$ flaiwheel tick
 issue-1:30 runtime run.started issue-1-r4 builder (scripted, worktree at T1)
-  | git merge origin/main → conflict in ok.txt, resolved to "ok"
+  | $ git merge -q origin/main
+  |   Auto-merging ok.txt
+  |   CONFLICT (add/add): Merge conflict in ok.txt
+  |   Automatic merge failed; fix conflicts and then commit the result.
+  |   [exit 1]
+  | write ok.txt (3 bytes)
   | commit "merge main"
   | …
 issue-1:31 agent:issue-1-r4 run.ended ok
-issue-1:32 world observed branch story/issue-1 · D2 T3
-issue-1:33 runtime evidence code ok · D2 T3 (issue-1-r4)
-issue-1:34 runtime evidence tests ok · tree T3
-issue-1:35 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
+issue-1:32 world observed branch story/issue-1 · D2 T1
+issue-1:33 runtime evidence code ok · D2 T1 (issue-1-r4)
+issue-1:34 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:36 runtime run.started issue-1-r5 judge (scripted, snapshot at T3)
+issue-1:35 runtime run.started issue-1-r5 judge (scripted, snapshot at T1)
   | …
-issue-1:37 agent:issue-1-r5 run.ended ok
-issue-1:38 runtime evidence review ok · diff D2, 0 open findings (issue-1-r5)
-issue-1:39 runtime door.requested open-pr issue-1/pr/2
-issue-1:40 runtime door.finished open-pr issue-1/pr/2 ok · pushed T3 to PR #1
-issue-1:41 runtime door.requested update-branch issue-1/up-to-date/3
-issue-1:42 runtime door.finished update-branch issue-1/up-to-date/3 ok · already contains C2
-issue-1:43 runtime waiting ready-approved for owner · diff D2
+issue-1:36 agent:issue-1-r5 run.ended ok
+issue-1:37 runtime evidence review ok · diff D2, 0 open findings (issue-1-r5)
+issue-1:38 runtime door.requested open-pr issue-1/pr/2
+issue-1:39 runtime door.finished open-pr issue-1/pr/2 ok · pushed T1 to PR #1
+issue-1:40 runtime door.requested update-branch issue-1/up-to-date/3
+issue-1:41 runtime door.finished update-branch issue-1/up-to-date/3 ok · already contains C1
+issue-1:42 runtime waiting ready-approved for owner · diff D2
+
+$ flaiwheel tick
+nothing to do
 
 $ flaiwheel status issue-1
 …

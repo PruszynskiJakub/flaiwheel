@@ -22,8 +22,8 @@ export interface ProducerRules {
   reads: Partial<Record<ProductKind, View>>;
   /** Whether it may be `on: base`. */
   readsBase?: boolean;
-  /** Implied versions it records without a policy edge (SPEC §5): the branch tree. */
-  implied?: readonly "tree"[];
+  /** Implied versions it records without a policy edge (SPEC §5): the branch tree, or its head commit. */
+  implied?: readonly ("tree" | "head")[];
 }
 
 export type Runner = "worktree" | "snapshot" | "subject-folder";
@@ -33,6 +33,8 @@ export interface CapabilityModule extends ProducerRules {
   /** What a run of it may change (SPEC §10.1). */
   mayChange: string;
   runner: Runner;
+  /** A read-only snapshot of the repo at the base it reads besides its runner (SPEC §10.1, R3: the writer). */
+  readsRepoAt?: "base";
   /** Read-only is a guarantee the harness and the runner must both give. */
   readOnly: boolean;
   /** The ids its product is made of. */

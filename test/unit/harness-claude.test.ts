@@ -19,14 +19,14 @@ const ENV = {
   HOME: "/Users/me",
 };
 
-function build(capability: string, model?: string) {
+function build(capability: string, model?: string, addDirs = ["/home/runs/issue-1-r2", "/home/subjects/issue-1"]) {
   return claudeCommand({
     run: "issue-1-r2",
     capability,
     cwd: "/home/worktrees/issue-1",
     env: ENV,
     brief: "# Brief: issue-1-r2\n",
-    addDirs: ["/home/runs/issue-1-r2", "/home/subjects/issue-1"],
+    addDirs,
     ...(model ? { model } : {}),
   });
 }
@@ -104,12 +104,19 @@ describe("claudeCommand", () => {
   });
 
   test("a writer may edit (its spec.md) but runs Bash only for flaiwheel", () => {
-    const { cmd } = build("writer", "sonnet");
+    const { cmd } = build("writer", "sonnet", []);
     expect(cmd).not.toContain("--dangerously-skip-permissions");
     expect(listAfter(cmd, "--disallowedTools")).toEqual(["Bash(git:*)"]);
     expect(cmd[cmd.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Edit,Write,Bash");
     expect(listAfter(cmd, "--allowedTools")).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"]);
     expect(cmd.slice(-2)).toEqual(["--model", "sonnet"]);
+  });
+
+  test("a writer reads its snapshot but its file tools can't write there (R3: they reach only the subject folder)", () => {
+    const snap = "/home/snapshots/issue-1-r1";
+    const { cmd } = build("writer", undefined, [snap]);
+    expect(listAfter(cmd, "--add-dir")).toEqual([snap]);
+    expect(listAfter(cmd, "--disallowedTools")).toEqual([`Edit(/${snap}/**)`, `Write(/${snap}/**)`, `NotebookEdit(/${snap}/**)`, "Bash(git:*)"]);
   });
 
   test("every non-builder run gets the Bash guard hook through --settings (live run 1, B2: read-only commands ran unasked)", () => {
@@ -132,8 +139,8 @@ describe("claudeCommand", () => {
 });
 
 describe("addDirsFor: no run that can write gets the run folder (the shim on PATH, the pid file)", () => {
-  test("writer and decider work in the subject folder and get nothing else; a judge reads its run folder; a builder spec.md", () => {
-    expect(addDirsFor("writer", "/home", "issue-1-r1", "issue-1")).toEqual([]);
+  test("writer and decider work in the subject folder; a writer also reads its snapshot (R3); a judge reads its run folder; a builder spec.md", () => {
+    expect(addDirsFor("writer", "/home", "issue-1-r1", "issue-1")).toEqual(["/home/snapshots/issue-1-r1"]);
     expect(addDirsFor("decider", "/home", "issue-1-r1", "issue-1")).toEqual([]);
     expect(addDirsFor("judge/security", "/home", "issue-1-r3", "issue-1")).toEqual(["/home/runs/issue-1-r3", "/home/subjects/issue-1"]);
     expect(addDirsFor("builder", "/home", "issue-1-r2", "issue-1")).toEqual(["/home/subjects/issue-1"]);

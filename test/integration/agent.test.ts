@@ -278,16 +278,47 @@ describe("the brief (SPEC §10.2)", () => {
 
 describe("the brief after live run 1", () => {
   const read = (cw: CliWorld, run: string) => readFileSync(join(cw.home, "runs", run, "brief.md"), "utf8");
-  test("a rework sent back by an approval names the goal the run produces; the writer is told it can't read the repo", () => {
+  test("a rework sent back by an approval names the goal the run produces", () => {
     w = new CliWorld({ agents: { ...HAPPY, writer: [HAPPY.writer![0]!, HAPPY.writer![0]!] } });
     w.tick();
     w.ok(["reject", "issue-1", "spec-approved", "--note", "name the layout"]);
     w.tick(); // the writer's rework, planned for spec-approved
     const b = read(w, "issue-1-r2");
     expect(b).toContain("You are the writer for goal `spec` of issue-1, sent back by `spec-approved`. Why now: rejected (");
-    expect(b).toContain("You can't read the repo from the subject folder: write from the issue and the owner's notes");
-    expect(b).toContain("Orientation docs (the builder reads them; you can't): none");
     expect(b).toContain("Bash runs `flaiwheel` commands only: no git, cat, ls or cd, no redirection but `2>&1` and `>&2`. Read files with the Read, Glob and Grep tools.");
+  }, 60_000);
+  test("R3: a writer reads a read-only snapshot of the repo at the base, named in its brief, removed after its run", () => {
+    const snap = (cw: CliWorld) => join(cw.home, "snapshots", "issue-1-r1");
+    const writer: ScriptStep[] = [
+      { sh: 'cat "$FLAIWHEEL_HOME/snapshots/$FLAIWHEEL_RUN/test.sh"; git -C "$FLAIWHEEL_HOME/snapshots/$FLAIWHEEL_RUN" rev-parse HEAD' },
+      { sh: 'touch "$FLAIWHEEL_HOME/snapshots/$FLAIWHEEL_RUN/new.txt"' },
+      ...HAPPY.writer![0]!,
+    ];
+    w = new CliWorld({ agents: { ...HAPPY, writer: [writer] } });
+    const base = git(["rev-parse", "main"], { cwd: w.repo });
+    const t = w.tick();
+    const i = t.findIndex((l) => l.startsWith("  | $ cat "));
+    expect(t[i + 1]).toBe("  |   grep -qx ok ok.txt");
+    expect(t[i + 2]).toBe(`  |   ${base}`);
+    const j = t.findIndex((l) => l.startsWith("  | $ touch "));
+    expect(t[j + 2]).toBe("  |   [exit 1]");
+    expect(existsSync(snap(w))).toBe(false); // removed after the run
+    const b = read(w, "issue-1-r1");
+    expect(b).toContain(`You work in ${join(w.home, "subjects", "issue-1")}.`);
+    expect(b).toContain(`Read the repo where the spec depends on it: ${snap(w)} (a read-only snapshot at the base ${base}; change nothing there)`);
+    expect(b).toContain(`Folder: ${snap(w)}, read-only, at the base (repo ${w.repo}); you write only in ${join(w.home, "subjects", "issue-1")}`);
+    expect(b).not.toContain("can't read the repo");
+    expect(b).toContain("Orientation docs (in the snapshot): none");
+  }, 60_000);
+  test("a decider still works in the subject folder and can't read the repo", () => {
+    w = new CliWorld({
+      issues: { 1: { title: "Crash on start", labels: [], assignee: null } },
+      agents: { decider: [[{ cli: ["outcome", "accept", "--note", "fine"] }, { cli: ["end", "ok"] }]] },
+    });
+    w.tick();
+    const b = read(w, "issue-1-r1");
+    expect(b).toContain("You can't read the repo from the subject folder");
+    expect(existsSync(join(w.home, "snapshots", "issue-1-r1"))).toBe(false);
   }, 60_000);
   test("a builder keeps every file in its worktree; a judge doesn't run again the checks that already hold", () => {
     w = new CliWorld({ agents: HAPPY });

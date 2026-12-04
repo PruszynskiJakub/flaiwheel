@@ -13,7 +13,8 @@
     { "fact": "runs", "capabilities": ["writer", "builder", "judge"], "note": "no agent ran after the base moved" },
     { "fact": "journal", "kind": "waiting", "count": 2, "note": "ready-approved was not asked again: the only waits are spec-approved and the one ready-approved at D1" },
     { "fact": "waiting-md", "contains": ["ready-approved"], "note": "still the one wait for ready-approved" },
-    { "fact": "journal", "kind": "evidence", "count": 5, "note": "evidence: spec, tests at T1, code, review, tests at T3 (tests ran at T1 and T3)" },
+    { "fact": "journal", "kind": "evidence", "goal": "tests", "count": 2, "note": "tests ran twice: at T1 and at the merged tree T2" },
+    { "fact": "journal", "kind": "evidence", "count": 5, "note": "evidence: spec, tests at T1, code, review, tests at T2 (tests ran at T1 and T2)" },
     { "fact": "prs", "count": 1, "states": ["open"], "note": "one PR" }
   ]
 }

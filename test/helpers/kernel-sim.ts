@@ -34,7 +34,8 @@ export class Sim {
   graph: FlatGraph;
   subject = "issue-1";
   issue = { labels: ["flaiwheel"], assignee: "you" };
-  branch: { diff: string | null; tree: string; paths?: string[] } | null = null;
+  /** The story branch; `head` is its commit, given a fresh id on the next observation when unset (every assignment is a new commit). */
+  branch: { diff: string | null; tree: string; paths?: string[]; head?: string } | null = null;
   base = "C0";
   branchBase = "C0";
   pr: Pr | null = null;
@@ -46,7 +47,7 @@ export class Sim {
   checkOk: (tree: string) => boolean = () => true;
   agents: Partial<Record<Capability, Agent[]>> = {};
   private played: Partial<Record<Capability, number>> = {};
-  private n = { tree: 0, diff: 0, text: 0, commit: 1 };
+  private n = { tree: 0, diff: 0, text: 0, commit: 1, head: 0 };
 
   constructor(graph: FlatGraph) {
     this.graph = graph;
@@ -121,7 +122,8 @@ export class Sim {
   observe(): void {
     if (this.graph.goals.some((g) => g.on.includes("base"))) this.observeIfChanged("base", "main", this.base);
     if (this.branch) {
-      const v: Record<string, Json> = { diff: this.branch.diff, tree: this.branch.tree };
+      this.branch.head ??= `K${++this.n.head}`;
+      const v: Record<string, Json> = { diff: this.branch.diff, tree: this.branch.tree, head: this.branch.head };
       if (this.branch.paths) v.paths = this.branch.paths;
       this.observeIfChanged("branch", `story/${this.subject}`, v);
     }
@@ -323,10 +325,10 @@ export class Sim {
     }
     switch (a.door) {
       case "open-pr": {
-        const tree = this.branch!.tree;
+        const { tree, head } = this.branch!;
         if (!this.pr) this.pr = { number: 1, state: "open", ready: false, comments: [], tree };
         this.pr.tree = tree;
-        return void finish(true, { pr: 1, tree }, { tree });
+        return void finish(true, { pr: 1, tree }, { ...a.versions, ...(head !== undefined ? { head } : {}) });
       }
       case "update-branch": {
         if (this.branchBase === this.base) return void finish(true, { summary: `already contains ${this.base}` });
@@ -335,7 +337,8 @@ export class Sim {
           return void finish(false, { error });
         }
         const tree = this.tree();
-        this.branch = { ...this.branch!, tree };
+        const { head: _merged, ...rest } = this.branch!; // the merge is a new commit
+        this.branch = { ...rest, tree };
         this.branchBase = this.base;
         return void finish(true, { summary: `merged ${this.base}` }, { code: tree, base: this.base, tree });
       }
@@ -348,9 +351,9 @@ export class Sim {
     throw new Error(`unknown door ${a.door}`);
   }
 
-  /** A builder resolving the conflict: merges the base with a new diff. */
-  agentMergeBase(): void {
-    this.branch = { diff: this.diff(), tree: this.tree() };
+  /** A builder resolving the conflict: merges the base with a new diff (and a new tree, unless `tree` names the one it comes back to). */
+  agentMergeBase(tree?: string): void {
+    this.branch = { diff: this.diff(), tree: tree ?? this.tree() };
     this.branchBase = this.base;
     this.conflict = null;
   }
@@ -376,8 +379,13 @@ const DEFAULT_AGENTS: Record<Capability, Agent> = {
 /** One short line per entry: `<kind> <summary>`. */
 export function summary(e: Entry): string {
   switch (e.kind) {
-    case "observed":
-      return `observed ${e.data.sensor} ${typeof e.data.value === "string" ? e.data.value : JSON.stringify(e.data.value)}`;
+    case "observed": {
+      // a branch's head is a commit id the goldens don't print
+      const v = e.data.sensor === "branch" && e.data.value !== null && typeof e.data.value === "object" && !Array.isArray(e.data.value)
+        ? Object.fromEntries(Object.entries(e.data.value).filter(([k]) => k !== "head"))
+        : e.data.value;
+      return `observed ${e.data.sensor} ${typeof v === "string" ? v : JSON.stringify(v)}`;
+    }
     case "subject.started":
       return `subject.started ${e.data.policy}`;
     case "subject.closed":

@@ -51,16 +51,23 @@ describe("base", () => {
 });
 
 describe("branch", () => {
-  test("no branch: nothing; an empty diff has a null id; then diff id, tree, changed paths and size", () => {
+  test("no branch: nothing; an empty diff has a null id; then diff id, tree, head commit, changed paths and size", () => {
     expect(branchSensor(w.ctx)).toBeUndefined();
     w.worktree();
     const empty = branchSensor(w.ctx)!;
     expect(empty.key).toBe("story/issue-1");
-    expect(empty.value).toEqual({ diff: null, tree: git(["rev-parse", "main^{tree}"], { cwd: w.repo }), paths: [], size: 0 });
+    expect(empty.value).toEqual({
+      diff: null,
+      tree: git(["rev-parse", "main^{tree}"], { cwd: w.repo }),
+      head: revParse(w.repo, "main"),
+      paths: [],
+      size: 0,
+    });
     const tree = w.build({ "ok.txt": "ok\n", "migrations/001.sql": "create table x;\nselect 1;\n" });
     const v = branchSensor(w.ctx)!.value as Record<string, unknown>;
     expect(v.diff).toMatch(/^[0-9a-f]{40}$/);
     expect(v.tree).toBe(tree);
+    expect(v.head).toBe(w.branchHead());
     expect(v.paths).toEqual(["migrations/001.sql", "ok.txt"]);
     expect(v.size).toBe(3);
   });
@@ -75,6 +82,16 @@ describe("branch", () => {
     expect(after.diff).toBe(before.diff);
     expect(after.paths).toEqual(["ok.txt"]);
     expect(after.tree).not.toBe(before.tree);
+  });
+
+  test("the head commit tells a new commit at an earlier tree apart (R1)", () => {
+    w.build({ "ok.txt": "ok\n" });
+    const before = branchSensor(w.ctx)!.value as Record<string, unknown>;
+    git(["commit", "-q", "--allow-empty", "-m", "same tree"], { cwd: w.worktree() });
+    const after = branchSensor(w.ctx)!.value as Record<string, unknown>;
+    expect(after.tree).toBe(before.tree);
+    expect(after.diff).toBe(before.diff);
+    expect(after.head).not.toBe(before.head);
   });
 });
 
@@ -108,7 +125,7 @@ describe("observed only on change (SPEC §6)", () => {
     const b = branchSensor(w.ctx)!;
     recordObservation(w.ctx, b);
     const v = b.value as Record<string, unknown>;
-    const reordered = { size: v.size, paths: v.paths, tree: v.tree, diff: v.diff };
+    const reordered = { size: v.size, paths: v.paths, head: v.head, tree: v.tree, diff: v.diff };
     expect(recordObservation(w.ctx, { ...b, value: reordered as never })).toBeUndefined();
     expect(w.ctx.journal.entries.length - head).toBe(3);
     expect(w.ctx.journal.entries.at(-1)!.author).toBe("world");

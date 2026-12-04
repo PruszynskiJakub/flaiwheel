@@ -233,27 +233,26 @@ describe("golden 12: story-base-moves-conflict", () => {
         sim.agentEnd(run);
       },
       ({ sim, run }) => {
-        sim.agentMergeBase();
+        sim.agentMergeBase("T1"); // resolved back to "ok": the merge commit's tree is T1 again (GOLDENS 12)
         sim.agentEnd(run);
       },
     ];
     upToReadyApproved(s);
     s.pushBase(["ok.txt"]);
-    // the goldens start issue-1-r4 on the next tick; the simulator launches in the same tick (see NOTES.md)
-    expect(s.tick().slice(0, 4)).toEqual([
+    // the builder's rework starts in the tick that plans it (SPEC §12 step 4)
+    expect(s.tick()).toEqual([
       "26 observed base C2",
       "27 door.requested issue-1/up-to-date/2",
       "28 door.finished issue-1/up-to-date/2 failed",
       "29 run.planned issue-1-r4 builder for up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
+      "30 run.started issue-1-r4",
+      "31 run.ended ok",
+      "32 observed branch {\"diff\":\"D2\",\"tree\":\"T1\"}",
+      "33 evidence code ok {\"spec-approved\":\"issue-1:9\"}",
+      "34 run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)",
     ]);
-    s.tick();
-    expect(bare(s.log.slice(29))).toEqual([
-      "run.started issue-1-r4",
-      "run.ended ok",
-      "observed branch {\"diff\":\"D2\",\"tree\":\"T2\"}",
-      "evidence code ok {\"spec-approved\":\"issue-1:9\"}",
-      "evidence tests ok {\"code\":\"T2\"}",
-      "run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)",
+    // the tests don't run again (their evidence at T1 is current); pr does, for the new head commit (R1)
+    expect(bare(s.tick())).toEqual([
       "run.started issue-1-r5",
       "run.ended ok",
       "evidence review ok {\"code\":\"D2\"}",
@@ -263,8 +262,10 @@ describe("golden 12: story-base-moves-conflict", () => {
       "door.finished issue-1/up-to-date/3 ok",
       "waiting ready-approved for owner",
     ]);
-    expect(s.log.at(-1)).toMatch(/^43 /);
+    expect(s.log.at(-1)).toMatch(/^42 /);
+    expect(s.entries.filter((e) => e.kind === "evidence" && e.data.goal === "tests").length).toBe(1);
     expect(s.entries.at(-1)!.data).toEqual({ goal: "ready-approved", who: "owner", versions: { code: "D2" } });
+    expect(s.tick()).toEqual([]);
   });
 });
 

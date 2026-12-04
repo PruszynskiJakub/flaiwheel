@@ -8,7 +8,8 @@
  *    door's result, the owner's note, the open PR comments' text (quoted as data).
  * 2. Where things stand: the goal graph as `flaiwheel status` shows it to a run (no owner hints).
  * 3. How to do it well: the capability's skill.
- * 4. Repo: folder, base and start commit, the checks with their commands, orientation docs present.
+ * 4. Repo: folder (for a writer, its read-only snapshot at the base, R3), base and start commit, the checks with
+ *    their commands, orientation docs present.
  * 5. Rules, each with its reason.
  * 6. Issue (data).
  * 7. How to end, for this capability, and the commands it may use.
@@ -109,7 +110,12 @@ function steps(cap: Capability, ctx: SubjectContext, run: string, cwd: string, b
   const out: string[] = [];
   switch (cap) {
     case "writer":
-      out.push("Read the issue below (data).", `Write ${spec}: what must be true when this is done, and how to check it.`, "`flaiwheel end ok`");
+      out.push(
+        "Read the issue below (data).",
+        `Read the repo where the spec depends on it: ${ctx.paths.snapshot(run)} (a read-only snapshot at the base ${base}; change nothing there)`,
+        `Write ${spec}: what must be true when this is done, and how to check it.`,
+        "`flaiwheel end ok`",
+      );
       break;
     case "builder":
       out.push(hasSpec ? `Read the spec: ${spec}` : "Read the issue below (data).");
@@ -242,8 +248,9 @@ export function buildBrief(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
   // a run planned for another goal (an approval that rejected, an observation that failed) produces its own goal
   const produced = graph ? (producedGoalOf(run, graph)?.name ?? run.goal) : run.goal;
   const sentBack = produced === run.goal ? "" : `, sent back by \`${run.goal}\``;
-  // a writer or decider works in the subject folder and can't read the repo (SPEC §10.1; NOTES, Spec questions)
-  const inSubjectFolder = mod.runner === "subject-folder";
+  // a writer reads the repo in its snapshot at the base (R3); a decider works in the subject folder and can't read it
+  const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
+  const blind = mod.runner === "subject-folder" && snapshot === undefined;
   let status: string;
   try {
     status = renderStatus(rt, ctx.subject, { forAgent: true });
@@ -271,16 +278,16 @@ export function buildBrief(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
       ...(skill ? [`- Your focus: ${skill}. Judge only what that skill covers.`] : []),
       "",
       "## Repo",
-      `Folder: ${cwd} (repo ${rt.repo})`,
+      snapshot ? `Folder: ${snapshot}, read-only, at the base (repo ${rt.repo}); you write only in ${cwd}` : `Folder: ${cwd} (repo ${rt.repo})`,
       `Base: ${rt.config.base} at ${base}${start ? `; you start at commit ${start}` : ""}`,
       "Checks (they run on the committed tree, in a fresh checkout):",
       ...(Object.keys(rt.config.checks).length > 0 ? Object.entries(rt.config.checks).map(([k, v]) => `  ${k}: ${v}`) : ["  none"]),
-      ...(inSubjectFolder
+      ...(blind
         ? [
-            "You can't read the repo from the subject folder: write from the issue and the owner's notes, and where a repo convention matters, tell the builder to follow it rather than guessing it.",
-            `Orientation docs (the builder reads them; you can't): ${orientation.length > 0 ? orientation.join(", ") : "none"}`,
+            "You can't read the repo from the subject folder: decide from the issue and the owner's notes.",
+            `Orientation docs (others read them; you can't): ${orientation.length > 0 ? orientation.join(", ") : "none"}`,
           ]
-        : [`Orientation docs: ${orientation.length > 0 ? orientation.join(", ") : "none"}`]),
+        : [`Orientation docs${snapshot ? " (in the snapshot)" : ""}: ${orientation.length > 0 ? orientation.join(", ") : "none"}`]),
       "",
       "## Rules",
       ...RULES,

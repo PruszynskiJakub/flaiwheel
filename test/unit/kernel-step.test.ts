@@ -245,9 +245,9 @@ describe("§5 products, views and staleness", () => {
     expect(s.log.at(-1)).toBe(`${s.entries.length} subject.closed labelled`);
   });
 
-  test("receipts: open-pr is stale when the branch tree changes (implied), up-to-date when the base or tree does", () => {
+  test("receipts: open-pr is stale when the branch head changes (implied), up-to-date when the base or tree does", () => {
     const s = atReadyApproved();
-    expect(s.states().get("pr")!.versions).toEqual({ tree: "T1" });
+    expect(s.states().get("pr")!.versions).toEqual({ head: s.branch!.head! });
     expect(s.states().get("up-to-date")!.versions).toEqual({ base: "C0", tree: "T1" });
     s.base = "C7";
     s.observe();
@@ -255,13 +255,30 @@ describe("§5 products, views and staleness", () => {
     expect(s.state("pr")).toBe("holds");
   });
 
+  test("receipts: open-pr's implied version is the head commit, so a new commit at an earlier tree is pushed again (R1, GOLDENS 12)", () => {
+    const s = atReadyApproved();
+    const head = s.branch!.head!;
+    expect(s.states().get("pr")!.versions).toEqual({ head });
+    // a new commit with the same diff and tree (a resolution that brings the tree back): checks and the judge hold
+    s.branch = { diff: s.branch!.diff, tree: s.branch!.tree };
+    s.observe();
+    expect(s.state("tests")).toBe("holds");
+    expect(s.state("review")).toBe("holds");
+    expect(s.state("pr")).toBe("due");
+    s.settle();
+    const fin = s.entries.findLast((e) => e.kind === "door.finished" && e.data.goal === "pr")!;
+    expect(fin.data).toMatchObject({ key: "issue-1/pr/2", ok: true, versions: { head: s.branch!.head } });
+    expect(s.state("pr")).toBe("holds");
+  });
+
   test("the latest evidence at the current versions counts: a revert makes older evidence current again", () => {
     const s = atReadyApproved();
+    const head = s.branch!.head;
     s.branch = { diff: "D4", tree: "T4" };
     s.observe();
     s.add("evidence", "runtime", { goal: "tests", ok: true, class: "computed", versions: { code: "T4" }, product: {}, detail: {} });
     expect(s.state("review")).toBe("due");
-    s.branch = { diff: "D1", tree: "T1" };
+    s.branch = { diff: "D1", tree: "T1", head }; // the branch reset to the earlier commit
     s.observe();
     expect(s.state("review")).toBe("holds");
     expect(s.step()).toEqual([]);

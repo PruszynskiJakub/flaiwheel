@@ -1,6 +1,7 @@
 /**
- * open-pr, IO half (SPEC §8): wall scan; push `story/<subject>` (never forced); open a draft PR if none, else only push.
- * Replay finds a PR for the subject and the remote branch at the branch's tree.
+ * open-pr, IO half (SPEC §8): wall scan; push the branch head commit to `story/<subject>` (never forced); open a draft PR
+ * if none, else only push. Its versions record the head commit it pushed (R1); its receipt names that commit's tree.
+ * Replay finds a PR for the subject and the remote branch at the head commit.
  */
 import type { Json } from "../../schema/index.ts";
 import { baseRef, forge, issueNumber, remote, storyBranch, type SubjectContext } from "../../runtime/context.ts";
@@ -41,12 +42,12 @@ function wallHits(ctx: SubjectContext, req: DoorRequest, head: string) {
   ]);
 }
 
-function outcome(req: DoorRequest, tree: string, pr: number, summary: string, extra: Record<string, Json> = {}): DoorOutcome {
-  return { ok: true, result: { summary, pr, tree, ...extra }, versions: { ...req.versions, tree } };
+function outcome(req: DoorRequest, head: string, tree: string, pr: number, summary: string, extra: Record<string, Json> = {}): DoorOutcome {
+  return { ok: true, result: { summary, pr, tree, ...extra }, versions: { ...req.versions, head } };
 }
 
 /**
- * The effect at one resolved commit: scan it, push it (by sha, never the branch by name) and record its tree.
+ * The effect at one resolved commit: scan it, push it (by sha, never the branch by name) and record it (its tree in the receipt).
  * A commit a live builder makes meanwhile is neither pushed nor recorded; the next crossing scans it.
  */
 export function openPrAt(ctx: SubjectContext, req: DoorRequest, head: string): DoorOutcome {
@@ -63,13 +64,13 @@ export function openPrAt(ctx: SubjectContext, req: DoorRequest, head: string): D
     // the key goes on the PR before the push, so a replay after a crash can tell its own push
     f.addKey(pr.number, req.key);
     r.pushCommit(head, branch);
-    return outcome(req, tree, pr.number, `pushed ${tree} to PR #${pr.number}`);
+    return outcome(req, head, tree, pr.number, `pushed ${tree} to PR #${pr.number}`);
   }
   // push first: a crash before the PR exists leaves only a pushed branch, and the retry opens the PR
   r.pushCommit(head, branch);
   const { title, body } = prText(ctx);
   const made = f.open({ subject: ctx.subject, branch, base: ctx.config.base, title, body, key: req.key });
-  return outcome(req, tree, made.number, `PR #${made.number} (draft) at ${tree}`, { opened: true });
+  return outcome(req, head, tree, made.number, `PR #${made.number} (draft) at ${tree}`, { opened: true });
 }
 
 export const openPrEffect: DoorEffect = {
@@ -79,15 +80,16 @@ export const openPrEffect: DoorEffect = {
     const pr = forge(ctx).forSubject(ctx.subject);
     if (!pr || pr.state !== "open") return undefined;
     const head = revParse(ctx.repo, `refs/heads/${branch}`);
+    // commits, not trees: a new merge commit at an earlier tree is not on the remote yet (R1)
+    if (remote(ctx).head(branch) !== head) return undefined;
     const tree = treeOf(ctx.repo, head);
-    if (remote(ctx).tree(branch) !== tree) return undefined;
     // what is on the remote passes the wall, whoever pushed it; else the effect runs and fails on the wall
     remote(ctx).fetchBase(ctx.config.base);
     if (wallHits(ctx, req, head).length > 0) return undefined;
     const draft = pr.draft ? "draft" : "ready";
-    if (pr.keys[0] === req.key) return outcome(req, tree, pr.number, `PR #${pr.number} (${draft}) at ${tree}`, { opened: true });
-    if (pr.keys.includes(req.key)) return outcome(req, tree, pr.number, `pushed ${tree} to PR #${pr.number}`);
-    return outcome(req, tree, pr.number, `PR #${pr.number} already at ${tree}`);
+    if (pr.keys[0] === req.key) return outcome(req, head, tree, pr.number, `PR #${pr.number} (${draft}) at ${tree}`, { opened: true });
+    if (pr.keys.includes(req.key)) return outcome(req, head, tree, pr.number, `pushed ${tree} to PR #${pr.number}`);
+    return outcome(req, head, tree, pr.number, `PR #${pr.number} already at ${tree}`);
   },
 
   effect(ctx, req) {

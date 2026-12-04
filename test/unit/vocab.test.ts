@@ -56,7 +56,7 @@ describe("doors", () => {
   });
 
   test("implied versions, worktree and products", () => {
-    expect(DOORS["open-pr"]).toMatchObject({ implied: ["tree"], touchesWorktree: false, product: "receipt" });
+    expect(DOORS["open-pr"]).toMatchObject({ implied: ["head"], touchesWorktree: false, product: "receipt" });
     expect(DOORS["update-branch"]).toMatchObject({ implied: ["tree"], touchesWorktree: true, readsBase: true, reads: { code: "tree" } });
     expect(DOORS["mark-ready"]!.implied).toBeUndefined();
     expect(DOORS.label!.reads).toEqual({ decision: "whole" });

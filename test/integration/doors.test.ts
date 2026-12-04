@@ -23,7 +23,7 @@ function observe(ctx: SubjectContext): void {
 }
 
 function openPr(n: number, params: Record<string, Json> = {}): DoorRequest {
-  return { door: "open-pr", goal: "pr", key: `issue-1/pr/${n}`, params, versions: { tree: w.branchTree() } };
+  return { door: "open-pr", goal: "pr", key: `issue-1/pr/${n}`, params, versions: { head: w.branchHead() } };
 }
 
 function updateBranch(n: number, base: string): DoorRequest {
@@ -38,8 +38,9 @@ function kinds(ctx: SubjectContext): string[] {
 describe("open-pr (SPEC §8)", () => {
   beforeEach(() => (w = makeWorld()));
 
-  test("pushes the story branch and opens one draft PR; the receipt is the tree", () => {
+  test("pushes the story branch and opens one draft PR; the receipt names the tree, the versions the head commit (R1)", () => {
     const tree = w.build({ "ok.txt": "ok\n" });
+    const head = w.branchHead();
     const [req, fin] = crossDoor(w.ctx, openPr(1));
     expect(req.kind).toBe("door.requested");
     expect(fin.data).toEqual({
@@ -49,7 +50,7 @@ describe("open-pr (SPEC §8)", () => {
       ok: true,
       result: { summary: `PR #1 (draft) at ${tree}`, pr: 1, tree, opened: true },
       replayed: false,
-      versions: { tree },
+      versions: { head },
     });
     expect(fin.cause).toBe(req.seq);
     expect(w.remote.tree("story/issue-1")).toBe(tree);
@@ -73,15 +74,31 @@ describe("open-pr (SPEC §8)", () => {
 
   test("replay after a crash between the effect and the journal: one PR, door.finished from what is there (GOLDENS 5)", () => {
     const tree = w.build({ "ok.txt": "ok\n" });
+    const head = w.branchHead();
     expect(() => crossDoor(w.ctx, openPr(1), { afterEffect: crash })).toThrow("killed");
     const next = w.reopen();
     expect(kinds(next).at(-1)).toBe("door.requested");
     expect(unfinishedDoors(next.journal.entries).map((e) => e.data.key)).toEqual(["issue-1/pr/1"]);
     const [fin] = replayDoors(next);
-    expect(fin!.data).toMatchObject({ key: "issue-1/pr/1", ok: true, replayed: true, versions: { tree } });
+    expect(fin!.data).toMatchObject({ key: "issue-1/pr/1", ok: true, replayed: true, versions: { head } });
     expect(fin!.data.result).toMatchObject({ summary: `PR #1 (draft) at ${tree}`, pr: 1 });
     expect(w.forge.list()).toHaveLength(1);
     expect(replayDoors(w.reopen())).toEqual([]);
+  });
+
+  test("a new commit at the tree already pushed is pushed: the lookup compares head commits, not trees (R1, GOLDENS 12)", () => {
+    const t1 = w.build({ "ok.txt": "ok\n" });
+    crossDoor(w.ctx, openPr(1));
+    const c1 = w.branchHead();
+    // a commit that brings the same tree back (as a conflict resolution undoing the base's change does)
+    git(["commit", "-q", "--allow-empty", "-m", "same tree"], { cwd: w.worktree() });
+    const c2 = w.branchHead();
+    expect(c2).not.toBe(c1);
+    expect(w.branchTree()).toBe(t1);
+    const [, fin] = crossDoor(w.ctx, openPr(2));
+    expect(fin.data).toMatchObject({ ok: true, replayed: false, versions: { head: c2 } });
+    expect(fin.data.result).toEqual({ summary: `pushed ${t1} to PR #1`, pr: 1, tree: t1 });
+    expect(w.remote.head("story/issue-1")).toBe(c2);
   });
 
   test("replay of a push to an existing PR is told apart from someone else's push", () => {
@@ -97,7 +114,7 @@ describe("open-pr (SPEC §8)", () => {
     w.ctx.journal.append("runtime", { kind: "door.requested", data: { door: "open-pr", goal: "pr", key: "issue-1/pr/3", params: {} } });
     git(["push", "-q", "origin", "story/issue-1"], { cwd: w.repo });
     const [other] = replayDoors(w.reopen());
-    expect(other!.data).toMatchObject({ key: "issue-1/pr/3", ok: true, replayed: true, versions: { tree: t3 } });
+    expect(other!.data).toMatchObject({ key: "issue-1/pr/3", ok: true, replayed: true, versions: { head: w.branchHead() } });
     expect(other!.data.result).toEqual({ summary: `PR #1 already at ${t3}`, pr: 1, tree: t3 });
     expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1", "issue-1/pr/2"]);
   });
@@ -109,7 +126,7 @@ describe("open-pr (SPEC §8)", () => {
     // a live builder commits between the effect reading the head and the push
     const t2 = w.build({ "notes.txt": "internal-only\n" }, "late commit");
     const out = openPrAt(w.ctx, openPr(1, { wall: ["internal-only"] }), c1);
-    expect(out).toMatchObject({ ok: true, versions: { tree: t1 }, result: { summary: `PR #1 (draft) at ${t1}` } });
+    expect(out).toMatchObject({ ok: true, versions: { head: c1 }, result: { summary: `PR #1 (draft) at ${t1}` } });
     expect(w.remote.head("story/issue-1")).toBe(c1);
     expect(t2).not.toBe(t1);
     // the next crossing sees the remote behind the branch and scans the late commit: the wall holds
@@ -145,19 +162,19 @@ describe("open-pr (SPEC §8)", () => {
   });
 
   test("replay when the effect never happened does it now", () => {
-    const tree = w.build({ "ok.txt": "ok\n" });
+    w.build({ "ok.txt": "ok\n" });
     w.ctx.journal.append("runtime", { kind: "door.requested", data: { door: "open-pr", goal: "pr", key: "issue-1/pr/1", params: {} } });
     const [fin] = replayDoors(w.reopen());
-    expect(fin!.data).toMatchObject({ ok: true, replayed: true, versions: { tree } });
+    expect(fin!.data).toMatchObject({ ok: true, replayed: true, versions: { head: w.branchHead() } });
     expect(w.forge.list()).toHaveLength(1);
   });
 
   test("the wall: a term in an added line fails the door before anything is pushed (§8.1)", () => {
-    const tree = w.build({ "ok.txt": "ok\n", "notes.txt": "internal-only: do not ship\n" });
+    w.build({ "ok.txt": "ok\n", "notes.txt": "internal-only: do not ship\n" });
     const [, fin] = crossDoor(w.ctx, openPr(1, { wall: ["INTERNAL-ONLY", "secret"] }));
     expect(fin.data.ok).toBe(false);
     expect(fin.data.result).toEqual({ error: 'wall: "INTERNAL-ONLY" in notes.txt', hits: [{ term: "INTERNAL-ONLY", file: "notes.txt" }] });
-    expect(fin.data.versions).toEqual({ tree });
+    expect(fin.data.versions).toEqual({ head: w.branchHead() });
     expect(w.remote.head("story/issue-1")).toBeUndefined();
     expect(w.forge.list()).toEqual([]);
     // the builder removes it; the next attempt opens a clean PR
