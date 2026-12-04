@@ -33,7 +33,10 @@ const Step = z.union([
   z.strictObject({ advance: z.string().regex(/^[1-9][0-9]*[smhd]$/) }),
   z.strictObject({ snapshot: z.literal("waiting.md"), as: z.string().min(1) }),
   z.strictObject({
-    fact: z.enum(["waiting-md", "prs", "runs", "journal", "path"]),
+    fact: z.enum(["waiting-md", "prs", "runs", "journal", "path", "issue"]),
+    number: z.number().int().min(1).optional(),
+    labels: z.array(z.string()).optional(),
+    comments: z.number().int().min(0).optional(),
     subject: z.string().optional(),
     contains: z.array(z.string()).optional(),
     lacks: z.array(z.string()).optional(),
@@ -214,6 +217,16 @@ export function runScenario(dir: string): GoldenResult {
             const n = step.kind ? entries.filter((e) => e.kind === step.kind).length : entries.length;
             if (n !== step.count) fail(`${n} ${step.kind ?? "entries"} in ${subject}, expected ${step.count}`);
           }
+          break;
+        }
+        case "issue": {
+          const r = tracker.read(step.number ?? 1);
+          if (!r?.ok) {
+            fail(`issue #${step.number ?? 1} can't be read`);
+            break;
+          }
+          if (step.labels && JSON.stringify(r.issue.labels) !== JSON.stringify(step.labels)) fail(`labels ${JSON.stringify(r.issue.labels)}, expected ${JSON.stringify(step.labels)}`);
+          if (step.comments !== undefined && r.issue.comments.length !== step.comments) fail(`${r.issue.comments.length} comments, expected ${step.comments}`);
           break;
         }
         case "path": {

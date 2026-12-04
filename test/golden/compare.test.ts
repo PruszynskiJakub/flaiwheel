@@ -25,6 +25,25 @@ describe("alignLines", () => {
     ]);
     expect(ops(["  |   …", "x"], ["issue-1:5 runtime y", "x"])).toEqual(["+issue-1:5 runtime y", " x"]);
   });
+  test("a paper command line is an anchor: a … never swallows the program's copy of it", () => {
+    // GOLDENS 5's shape: the paper leaves out lines the program prints in the next block, without a `…` there.
+    const e = ["…  builder", "p1", "", "$ cmd", "[exit 137]"];
+    const a = ["b1", "b2", "p1", "", "$ cmd", "x1", "x2", "x3", "x4", "x5", "[exit 137]"];
+    expect(ops(e, a)).toEqual([" b1", " b2", " p1", " ", " $ cmd", "+x1", "+x2", "+x3", "+x4", "+x5", " [exit 137]"]);
+    // GOLDENS 4's shape: an extra block in the program, before a block whose first paper line is a `…`.
+    expect(ops(["w", "", "$ status", "…", "r"], ["w", "", "$ tick", "idle", "", "$ status", "h", "r"])).toEqual([
+      " w",
+      " ",
+      "+$ tick",
+      "+idle",
+      "+",
+      " $ status",
+      " h",
+      " r",
+    ]);
+    // a … may still stand for whole blocks the paper leaves out
+    expect(ops(["$ a", "…  as before", "z"], ["$ a", "1", "", "$ a", "2", "z"])).toEqual([" $ a", " 1", " ", " $ a", " 2", " z"]);
+  });
   test("an inline … stands for any text within the line", () => {
     expect(ops(["  |   tests passed at T1 (…)"], ["  |   tests passed at T1 (log: <tmp>/x.log)"])).toEqual(["   |   tests passed at T1 (log: <tmp>/x.log)"]);
     expect(ops(["tests passed at T1 (…)"], ["tests passed at T2 (log)"])).toEqual(["-tests passed at T1 (…)", "+tests passed at T2 (log)"]);

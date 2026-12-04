@@ -75,6 +75,7 @@ Facts (each may carry `"note"`, shown on failure; `subject` defaults to `issue-1
 | `{"fact": "runs", "subject": "issue-1", "capabilities": ["writer", "builder", "judge"]}` | the `run.started` capabilities, in order |
 | `{"fact": "journal", "subject": "issue-3", "exists": false}` · `{"fact": "journal", "count": 9}` · `{"fact": "journal", "kind": "escalated", "count": 1}` | the journal's existence, length, or count of one kind |
 | `{"fact": "path", "path": "<home>/checkouts", "exists": true, "empty": true}` | a path (`<home>`, `<repo>` substituted) exists / is missing / is an empty dir |
+| `{"fact": "issue", "number": 1, "labels": ["triage:accept"], "comments": 1}` | the local tracker's issue: its labels (in order) and how many comments it has |
 
 ## Expected files
 
@@ -92,7 +93,12 @@ prints (a base commit's tree, say) shifts later numbers; write the paper's numbe
 - a `…` inside a line stands for any text in that line (`tests passed at T1 (…)`).
 
 Where the paper shows only part of a run, the scenario still plays every step; put `…` where the paper leaves lines
-out. Where the paper writes prose instead of output (`$ flaiwheel tick       (4 days later)`), write the closest
+out. Agent output is the exception the paper states ("most of it is left out here"): where the paper leaves agent
+lines out without a marker, write `  | …` there; the agent lines it does show must still appear, in order.
+
+Lines are aligned with the fewest unmatched lines, but a paper command line (`$ …`) is an anchor: it is matched to
+the program's copy of that command whenever one is there, so a `…` never swallows the next block, and the diff shows
+the lines that really differ, block by block. Where the paper writes prose instead of output (`$ flaiwheel tick       (4 days later)`), write the closest
 literal reading and list the difference.
 
 ## known-differences.md

@@ -8,7 +8,10 @@
  * - a `…` inside a line stands for any text within that line (`tests passed at T1 (…)`).
  *
  * The comparison aligns expected and actual lines with the fewest unmatched lines and reports the unmatched ones as
- * a unified diff: `-` a paper line the program didn't print, `+` a program line the paper doesn't have.
+ * a unified diff: `-` a paper line the program didn't print, `+` a program line the paper doesn't have. A paper
+ * command line (`$ …`, a block's first line) is an anchor: leaving one unmatched costs more than any number of other
+ * lines, so a `…` never swallows the program's copy of a command the paper shows (with the paper's lines after it),
+ * and the diff names the lines that really differ instead of the ones a long gap happened to cover.
  */
 
 export interface DiffLine {
@@ -26,6 +29,10 @@ interface Pattern {
 }
 
 const ELLIPSIS = "…";
+/** The cost of leaving a paper command line unmatched (every other unmatched line costs 1). */
+const ANCHOR = 100_000;
+
+const isCommand = (line: string) => line.startsWith("$ ");
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -53,11 +60,12 @@ export function toLines(text: string): string[] {
 /** Align expected (with `…`) and actual lines; the edit script with the fewest unmatched lines. */
 export function alignLines(expected: string[], actual: string[]): DiffLine[] {
   const pats = expected.map(parsePattern);
+  const missCost = expected.map((l) => (isCommand(l) ? ANCHOR : 1));
   const E = expected.length;
   const A = actual.length;
   const W = A + 1;
-  // cost[i][j]: fewest unmatched lines aligning expected[i..] with actual[j..]
-  const cost = new Int32Array((E + 1) * W);
+  // cost[i][j]: fewest unmatched lines (a paper command line counting ANCHOR) aligning expected[i..] with actual[j..]
+  const cost = new Float64Array((E + 1) * W);
   for (let j = A; j >= 0; j--) cost[E * W + j] = A - j;
   for (let i = E - 1; i >= 0; i--) {
     const p = pats[i]!;
@@ -68,7 +76,7 @@ export function alignLines(expected: string[], actual: string[]): DiffLine[] {
         if (j < A && actual[j]!.startsWith(p.gapPrefix)) best = Math.min(best, cost[i * W + j + 1]!);
         if (j < A) best = Math.min(best, 1 + cost[i * W + j + 1]!);
       } else {
-        best = 1 + cost[(i + 1) * W + j]!;
+        best = missCost[i]! + cost[(i + 1) * W + j]!;
         if (j < A) {
           best = Math.min(best, 1 + cost[i * W + j + 1]!);
           if (p.test(actual[j]!)) best = Math.min(best, cost[(i + 1) * W + j + 1]!);
@@ -100,7 +108,7 @@ export function alignLines(expected: string[], actual: string[]): DiffLine[] {
         j++;
         continue;
       }
-      if (!p.gap && cost[(i + 1) * W + j]! + 1 === here) {
+      if (!p.gap && cost[(i + 1) * W + j]! + missCost[i]! === here) {
         out.push({ op: "-", text: expected[i]! });
         i++;
         continue;
