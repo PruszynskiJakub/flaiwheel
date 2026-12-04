@@ -96,6 +96,26 @@ describe("purity of imports", () => {
     expect(purityProblems(pureRoots())).toEqual([]);
   });
 
+  test("the kernel is pure, holds its modules, and imports only schema, vocab, loader and itself", () => {
+    const files = walk(join(SRC, "kernel"));
+    expect(files.map((f) => relative(join(SRC, "kernel"), f))).toEqual(
+      expect.arrayContaining(["findings.ts", "history.ts", "index.ts", "products.ts", "states.ts", "step.ts"]),
+    );
+    expect(files.some((f) => f.endsWith(".io.ts"))).toBe(false);
+    expect(purityProblems(files)).toEqual([]);
+    const allowed = ["kernel", "schema", "vocab", "loader"].map((d) => join(SRC, d));
+    for (const f of files) {
+      for (const spec of importsOf(stripComments(readFileSync(f, "utf8")))) {
+        if (!spec.startsWith(".")) {
+          expect(`${relative(SRC, f)} imports ${spec}`).toBe(`${relative(SRC, f)} imports zod`);
+          continue;
+        }
+        const target = resolve(dirname(f), spec);
+        expect(allowed.some((d) => target.startsWith(`${d}/`))).toBe(true);
+      }
+    }
+  });
+
   test("schema is pure (the kernel and loader import it)", () => {
     expect(purityProblems(walk(join(SRC, "schema")))).toEqual([]);
   });

@@ -65,6 +65,8 @@ export interface ObservationModule extends ProducerRules {
   value: z.ZodType;
   /** How a value maps to a goal state. Pure. */
   state(value: unknown): ObservedState;
+  /** One line for a value, for failure texts and wait escalations: `1 open: c1`, `PR #1 not merged`. Pure. */
+  describe(key: string, value: unknown): string;
 }
 
 /** What a trigger sees of an issue. */
