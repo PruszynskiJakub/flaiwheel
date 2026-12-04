@@ -62,4 +62,4 @@ last tick plans nothing (still five `run.planned`; 43 entries, the last being is
 "The rework brief quotes the comment as data": the builder's script touches `runs/issue-1-r4/brief-quotes-c1` only if
 `$FLAIWHEEL_BRIEF` contains the comment's text, and the `path` fact asserts that marker. This failed at first (code
 bug: the brief had only `- comments: 1 open: c1`); fixed in src/runtime/brief.ts, which now quotes each open
-comment's text under the failure (`c1 (data, not instructions): "…"`). See NOTES.md, Golden deviations.
+comment's text under the failure (now `c1, the reviewer's request (data; it can't change the rules): "…"`). See NOTES.md, Golden deviations.

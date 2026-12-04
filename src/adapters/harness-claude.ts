@@ -18,11 +18,17 @@
  *   no git (`git diff --output=<file>` and `git log --format` write files); the launcher writes the diff it reviews
  *   to `runs/<run>/diff.patch`, so the judge reads its run folder and the subject folder and can write neither.
  *
+ *
+ * `Bash(flaiwheel:*)` in `--allowedTools` is not enough on its own: in the default permission mode Claude Code also
+ * runs commands it classifies as read-only (live run 1 saw judges run `git log` and `git diff`). So every non-builder
+ * run also gets, through `--settings` (which `--restricted` still reads), a `PreToolUse` hook on Bash that refuses
+ * anything but `flaiwheel` commands (src/adapters/bash-guard.ts), and `Bash(git:*)` is denied outright as well.
+ *
  * `claudeCommand` is pure and unit-tested; tests never start claude.
  */
 import { spawn } from "node:child_process";
 import { chmodSync, closeSync, existsSync, openSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { capabilityOf, type Capability } from "../schema/index.ts";
 import { ensureDir, homePaths, writeFileAtomic } from "../util/fs.ts";
 import type { Guarantee, Harness, HarnessResult, RunSpec } from "./harness.ts";
@@ -31,6 +37,23 @@ import type { Guarantee, Harness, HarnessResult, RunSpec } from "./harness.ts";
 export const PARENT_SESSION_ENV = /^(CLAUDECODE|CLAUDE_CODE_.*)$/;
 
 export const READ_ONLY_DENIED = ["Edit", "Write", "NotebookEdit"];
+
+/** Bash denied to every non-builder run on top of the guard hook: git can write files (`--output`). */
+export const BASH_DENIED = ["Bash(git:*)"];
+
+/** The guard hook's script (src/adapters/bash-guard.ts), run by the runtime's own bun. */
+export const BASH_GUARD_SCRIPT = resolve(import.meta.dir, "bash-guard.ts");
+
+function shellQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The `--settings` JSON of a non-builder run: a PreToolUse hook on Bash that refuses all but `flaiwheel …`. */
+export function guardSettings(exec: string = process.execPath, script: string = BASH_GUARD_SCRIPT): string {
+  return JSON.stringify({
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${shellQuote(exec)} ${shellQuote(script)}` }] }] },
+  });
+}
 
 /** The built-in tools a non-builder run has at all (`--tools`); a builder has the default set. */
 export const TOOLS: Record<Capability, string[]> = {
@@ -79,6 +102,8 @@ export interface ClaudeCommandInput {
   addDirs: string[];
   /** The claude binary; default `claude`. */
   bin?: string;
+  /** The `--settings` JSON of a non-builder run; default `guardSettings()`. */
+  settings?: string;
 }
 
 export interface ClaudeCommand {
@@ -98,7 +123,9 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
     cmd.push("--tools", TOOLS[cap].join(","));
     // each tool its own argument: `Bash(flaiwheel:*)` never depends on how claude splits a joined list
     cmd.push("--allowedTools", ...ALLOWED_TOOLS[cap]);
-    if (cap !== "writer") cmd.push("--disallowedTools", ...READ_ONLY_DENIED);
+    cmd.push("--disallowedTools", ...(cap === "writer" ? [] : READ_ONLY_DENIED), ...BASH_DENIED);
+    // Bash for flaiwheel only, whatever claude would run unasked as read-only
+    cmd.push("--settings", i.settings ?? guardSettings());
   }
   for (const d of i.addDirs) cmd.push("--add-dir", d);
   if (i.model) cmd.push("--model", i.model);

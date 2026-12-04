@@ -1,6 +1,8 @@
 /** The claude harness's command line (SPEC §10.3) and cost parsing; `policy migrate`'s graph diff. No claude call. */
 import { describe, expect, test } from "bun:test";
-import { ALLOWED_TOOLS, addDirsFor, claudeCommand, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { existsSync } from "node:fs";
+import { flaiwheelOnly, guardHook } from "../../src/adapters/bash-guard.ts";
+import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, guardSettings, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
 import { graphDiff } from "../../src/runtime/migrate.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
@@ -78,7 +80,7 @@ describe("claudeCommand", () => {
       expect(allowed).toEqual(["Read", "Glob", "Grep", "Bash(flaiwheel:*)"]);
       // git diff/log/show write files with --output (and git log --format writes chosen text): no git at all
       expect(allowed.some((t) => t.includes("git"))).toBe(false);
-      expect(listAfter(cmd, "--disallowedTools")).toEqual(["Edit", "Write", "NotebookEdit"]);
+      expect(listAfter(cmd, "--disallowedTools")).toEqual(["Edit", "Write", "NotebookEdit", "Bash(git:*)"]);
     }
   });
 
@@ -103,10 +105,24 @@ describe("claudeCommand", () => {
   test("a writer may edit (its spec.md) but runs Bash only for flaiwheel", () => {
     const { cmd } = build("writer", "sonnet");
     expect(cmd).not.toContain("--dangerously-skip-permissions");
-    expect(cmd).not.toContain("--disallowedTools");
+    expect(listAfter(cmd, "--disallowedTools")).toEqual(["Bash(git:*)"]);
     expect(cmd[cmd.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Edit,Write,Bash");
     expect(listAfter(cmd, "--allowedTools")).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"]);
     expect(cmd.slice(-2)).toEqual(["--model", "sonnet"]);
+  });
+
+  test("every non-builder run gets the Bash guard hook through --settings (live run 1, B2: read-only commands ran unasked)", () => {
+    for (const cap of ["writer", "judge", "judge/security", "decider"]) {
+      const { cmd } = build(cap);
+      const settings = JSON.parse(cmd[cmd.indexOf("--settings") + 1]!);
+      const hook = settings.hooks.PreToolUse[0];
+      expect(hook.matcher).toBe("Bash");
+      expect(hook.hooks[0].type).toBe("command");
+      expect(hook.hooks[0].command).toBe(`'${process.execPath}' '${BASH_GUARD_SCRIPT}'`);
+    }
+    expect(existsSync(BASH_GUARD_SCRIPT)).toBe(true);
+    expect(build("builder").cmd).not.toContain("--settings");
+    expect(JSON.parse(guardSettings("/a b/bun", "/it's/guard.ts")).hooks.PreToolUse[0].hooks[0].command).toBe(`'/a b/bun' '/it'\\''s/guard.ts'`);
   });
 
   test("no model in the crew line: no --model", () => {
@@ -130,6 +146,52 @@ describe("addDirsFor: no run that can write gets the run folder (the shim on PAT
         expect(ALLOWED_TOOLS[cap].filter((t) => t.startsWith("Bash("))).toEqual(["Bash(flaiwheel:*)"]);
       }
     }
+  });
+});
+
+describe("the Bash guard: flaiwheel commands only (live run 1, B2)", () => {
+  test("plain flaiwheel commands pass, also chained, piped into flaiwheel, and with quoted notes holding shell characters", () => {
+    for (const c of [
+      "flaiwheel status",
+      "flaiwheel check tests",
+      "flaiwheel status; flaiwheel why review",
+      "flaiwheel finding \"x > y; git log\" --blocking && flaiwheel end ok",
+      "flaiwheel end ok --note 'uses $(rm) and `x` literally'",
+      "flaiwheel end ok --note \"a \\\"quoted\\\" word\"",
+      "  flaiwheel news\n",
+    ]) {
+      expect([c, flaiwheelOnly(c)]).toEqual([c, { ok: true }]);
+    }
+  });
+  test("anything else is refused: other programs, redirection, substitution, subshells, assignments, unclosed quotes", () => {
+    const refused: Record<string, string> = {
+      "git log --oneline -3": "`git` is not flaiwheel",
+      "cat package.json test.sh; git log --oneline -3; flaiwheel check tests": "`cat` is not flaiwheel",
+      "flaiwheel status && git diff --output=/tmp/x": "`git` is not flaiwheel",
+      "flaiwheel status > /tmp/x": "a redirection",
+      "flaiwheel status 2>&1": "a redirection",
+      "flaiwheel end ok --note $(git log)": "command substitution",
+      'flaiwheel end ok --note "$(cat x)"': "command substitution",
+      "flaiwheel end ok --note `id`": "command substitution",
+      "(git log)": "a subshell",
+      "FLAIWHEEL_RUN= flaiwheel status": "`FLAIWHEEL_RUN=` is not flaiwheel",
+      "cd /repo && flaiwheel status": "`cd` is not flaiwheel",
+      "flaiwheel status | head": "`head` is not flaiwheel",
+      "flaiwheel status\ngit log": "`git` is not flaiwheel",
+      "/bin/flaiwheel status": "`/bin/flaiwheel` is not flaiwheel",
+      "flaiwheel end ok --note 'open": "an unclosed quote",
+      "": "an empty command",
+    };
+    for (const [c, reason] of Object.entries(refused)) expect([c, flaiwheelOnly(c)]).toEqual([c, { ok: false, reason }]);
+  });
+  test("the hook: other tools pass; a refused or unreadable Bash call exits 2 with the reason (exit 1 would let it through)", () => {
+    expect(guardHook(JSON.stringify({ tool_name: "Read", tool_input: { file_path: "/x" } }))).toEqual({ code: 0, stderr: "" });
+    expect(guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: "flaiwheel status" } }))).toEqual({ code: 0, stderr: "" });
+    const r = guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: "git log" } }));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toStartWith("refused: `git` is not flaiwheel. Bash runs `flaiwheel` commands only");
+    expect(guardHook("not json").code).toBe(2);
+    expect(guardHook(JSON.stringify({ tool_name: "Bash", tool_input: {} })).code).toBe(2);
   });
 });
 

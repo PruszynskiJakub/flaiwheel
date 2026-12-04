@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { groupAlive, runPid } from "../../src/adapters/harness-claude.ts";
+import { groupAlive, guardSettings, runPid } from "../../src/adapters/harness-claude.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 
 let w: CliWorld | undefined;
@@ -25,7 +25,9 @@ afterEach(() => {
 /**
  * A fake claude: records its argv (one per line), its env's FLAIWHEEL_* and CLAUDE* lines and its cwd to
  * `<root>/claude-<run>.args`, then acts by FAKE_MODE: `writer` writes spec.md and ends ok; `judge` records what it
- * sees and ends ok; `crash` exits without ending; `sleep` sleeps; `linger` ends ok, then keeps running.
+ * sees and ends ok; `crash` exits without ending; `sleep` sleeps; `linger` ends ok, then keeps running;
+ * `build-finish` (a builder) commits ok.txt, ends ok, and takes 2 s to print its result, as claude does after its
+ * last tool call.
  */
 function fakeClaude(cw: CliWorld): string {
   const fake = join(cw.root, "fake-claude");
@@ -47,6 +49,10 @@ case "$FAKE_MODE" in
   crash) exit 0 ;;
   sleep) sleep 30 ;;
   linger) printf 'spec\\n' > spec.md; flaiwheel end ok >/dev/null; sleep 30 ;;
+  build-finish)
+    printf 'ok\\n' > ok.txt; git add ok.txt; git -c user.name=b -c user.email=b@example.com commit -qm 'add ok.txt'
+    flaiwheel end ok >/dev/null
+    sleep 2 ;;
 esac
 echo '{"type":"result","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}'
 echo 'a warning on stderr' >&2
@@ -69,6 +75,23 @@ async function until(cond: () => boolean, ms = 10_000): Promise<void> {
   for (let i = 0; i < ms / 50 && !cond(); i++) await Bun.sleep(50);
   expect(cond()).toBe(true);
 }
+
+describe("the Bash guard hook as claude runs it (live run 1, B2)", () => {
+  function hook(command: string): { code: number; stderr: string } {
+    const settings = JSON.parse(guardSettings());
+    const p = Bun.spawnSync(["sh", "-c", settings.hooks.PreToolUse[0].hooks[0].command], {
+      stdin: Buffer.from(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } })),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { code: p.exitCode ?? -1, stderr: p.stderr.toString() };
+  }
+  test("the hook command from --settings refuses git and cat with exit 2, lets flaiwheel through", () => {
+    expect(hook("git log --oneline -3; git status --short")).toEqual({ code: 2, stderr: expect.stringContaining("refused: `git` is not flaiwheel") });
+    expect(hook("ls -a && cat README.md").code).toBe(2);
+    expect(hook("flaiwheel status; flaiwheel end ok --note 'done'")).toEqual({ code: 0, stderr: "" });
+  });
+});
 
 describe("the claude harness end to end, with a fake claude", () => {
   test("a writer: restricted, no run folder to write, the shim read-only; FLAIWHEEL_CLAUDE not passed on; run.cost once", async () => {
@@ -111,11 +134,14 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(t.some((l) => / runtime run\.started issue-1-r3 judge \(claude sonnet, snapshot at [0-9a-f]{40}\)$/.test(l))).toBe(true);
     const snapshot = join(w.home, "snapshots", "issue-1-r3");
     expect(existsSync(snapshot)).toBe(true); // the launcher returned; the run still reads it
-    await until(() => w!.kinds().includes("run.ended") && existsSync(join(w!.root, "claude-issue-1-r3.args")));
+    // the writer's (scripted) run.ended is already there: wait for the judge's own
+    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r3"));
     const a = args(w, "issue-1-r3");
     expect(a).toContain("--restricted");
     expect(a[a.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Bash");
-    expect(a.some((l) => l.includes("git"))).toBe(false);
+    const allowed = a.slice(a.indexOf("--allowedTools") + 1, a.indexOf("--disallowedTools"));
+    expect(allowed).toEqual(["Read", "Glob", "Grep", "Bash(flaiwheel:*)"]);
+    expect(a).toContain("Bash(git:*)");
     expect(a).toContain("snapshot-exists=yes");
     expect(a).toContain("diff-file=1"); // the builder's `+ok` line
     expect(a).toContain(`cwd=${snapshot}`);
@@ -153,7 +179,22 @@ describe("the claude harness end to end, with a fake claude", () => {
     await until(() => !groupAlive(pid));
   }, 60_000);
 
-  test("an ended run whose process is still there is killed before the next run launches", async () => {
+  test("an ended run still finishing is waited for, not killed, when the next run launches: its result and run.cost are kept (live run 1, B1)", async () => {
+    w = new CliWorld({ agents: HAPPY });
+    crew(w, ["builder"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "build-finish" };
+    w.tick(env);
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick(env); // the builder starts, detached
+    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r2"));
+    const t = w.tick(env); // code, tests, the judge planned and launched: the builder is still printing its result
+    expect(t.some((l) => / runtime run\.started issue-1-r3 judge /.test(l))).toBe(true);
+    expect(readFileSync(join(w.home, "runs", "issue-1-r2", "output.json"), "utf8")).toContain('"usage"');
+    w.tick(env);
+    expect(w.entries().filter((e) => e.kind === "run.cost").map((e) => e.data.run)).toContain("issue-1-r2");
+  }, 60_000);
+
+  test("an ended run whose process is still there past the grace is killed before the next run launches", async () => {
     w = new CliWorld({ agents: HAPPY });
     crew(w, ["writer"]);
     const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "linger" };
@@ -163,8 +204,14 @@ describe("the claude harness end to end, with a fake claude", () => {
     w.tick(env); // evidence, waiting spec-approved; nothing to launch: the lingering process is left alone
     expect(groupAlive(pid)).toBe(true);
     w.ok(["approve", "issue-1", "spec-approved"]);
-    const t = w.tick(env); // the builder is planned: the writer's process goes first
+    // the builder is planned; the writer ended moments ago: it may still be printing, so the launch waits
+    const t1 = w.tick(env);
+    expect(groupAlive(pid)).toBe(true);
+    expect(t1.some((l) => / runtime run\.started issue-1-r2 /.test(l))).toBe(false);
+    expect(t1).toContain("cannot launch issue-1-r2: issue-1-r1 ended and its process is still finishing; it launches once that exits");
+    w.now = new Date(Date.now() + 5 * 60_000).toISOString(); // past the grace
+    const t2 = w.tick(env); // the writer's process goes first
     expect(groupAlive(pid)).toBe(false);
-    expect(t.some((l) => / runtime run\.started issue-1-r2 builder /.test(l))).toBe(true);
+    expect(t2.some((l) => / runtime run\.started issue-1-r2 builder /.test(l))).toBe(true);
   }, 60_000);
 });

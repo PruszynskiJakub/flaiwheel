@@ -74,28 +74,42 @@ function writeDiff(ctx: SubjectContext, h: History, run: string, snapshot: strin
   chmodSync(file, 0o444);
 }
 
+/** How long a launch waits, inside the tick, for an ended run's process to exit by itself. */
+export const ENDED_RUN_WAIT_MS = 5_000;
+/** How long after its `run.ended` an ended run's process may go on before the next launch kills it. */
+export const ENDED_RUN_GRACE_MS = 60_000;
+
 /**
- * A detached run that has ended but whose process is still there (claude still printing, or a tool it started
- * still going) must not share a runner with the next run: its group is killed before the next launch. Only runs
- * the reconciler hasn't seen gone yet (no `done` marker), so a pid number reused since is never killed. Returns
- * whether every such group is gone.
+ * A detached run that has ended but whose process is still there must not share a runner with the next run. After
+ * `flaiwheel end ok` claude still takes a model turn to write its result (output.json, the run's cost), so its
+ * process is first given time to exit by itself: up to ENDED_RUN_WAIT_MS inside the tick, then, while its
+ * `run.ended` is younger than ENDED_RUN_GRACE_MS, the launch waits for a later tick. Past the grace (a tool it
+ * started still going) its group is killed. Only runs the reconciler hasn't seen gone yet (no `done` marker), so a
+ * pid number reused since is never killed. Returns undefined when the runner is free, else why the launch waits.
  */
-async function stopEndedRuns(ctx: SubjectContext, h: History): Promise<boolean> {
-  const pids: number[] = [];
+async function stopEndedRuns(ctx: SubjectContext, h: History, now: () => number): Promise<string | undefined> {
+  const lingering: { run: string; pid: number; endedAt: number }[] = [];
   for (const r of h.runs) {
     if (!r.started || !r.end || r.started.data.harness !== "claude") continue;
     if (existsSync(join(ctx.paths.runDir(r.run), "done"))) continue;
     const pid = runPid(ctx.paths.home, r.run);
     if (pid === undefined || !groupAlive(pid)) continue;
+    lingering.push({ run: r.run, pid, endedAt: Date.parse(h.entries[r.end.seq - 1]!.at) });
+  }
+  if (lingering.length === 0) return undefined;
+  for (let waited = 0; waited < ENDED_RUN_WAIT_MS && lingering.some((l) => groupAlive(l.pid)); waited += 50) await Bun.sleep(50);
+  const left = lingering.filter((l) => groupAlive(l.pid));
+  const finishing = left.find((l) => !(now() - l.endedAt >= ENDED_RUN_GRACE_MS));
+  if (finishing) return `${finishing.run} ended and its process is still finishing; it launches once that exits`;
+  for (const l of left) {
     try {
-      process.kill(-pid, "SIGKILL");
+      process.kill(-l.pid, "SIGKILL");
     } catch {
       // gone meanwhile
     }
-    pids.push(pid);
   }
-  for (let i = 0; i < 40 && pids.some(groupAlive); i++) await Bun.sleep(25);
-  return !pids.some(groupAlive);
+  for (let i = 0; i < 40 && left.some((l) => groupAlive(l.pid)); i++) await Bun.sleep(25);
+  return left.some((l) => groupAlive(l.pid)) ? "an ended run's process is still there" : undefined;
 }
 
 function setWritable(dir: string, writable: boolean): void {
@@ -158,8 +172,9 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
     io.note(`cannot launch ${r.run}: the ${line.harness} harness is not available`);
     return false;
   }
-  if (!(await stopEndedRuns(ctx, h))) {
-    io.note(`cannot launch ${r.run}: an ended run's process is still there`);
+  const busy = await stopEndedRuns(ctx, h, () => rt.clock().getTime());
+  if (busy !== undefined) {
+    io.note(`cannot launch ${r.run}: ${busy}`);
     return false;
   }
 
