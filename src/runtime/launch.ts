@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Harness } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { ScriptedHarness } from "../adapters/harness-scripted.ts";
+import { ClaudeHarness } from "../adapters/harness-claude.ts";
 import { goalStates, openEscalation, producedGoalOf, readHistory } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
 import { staffLine } from "../loader/index.ts";
@@ -27,12 +28,14 @@ export function agentsPath(rt: Runtime): string {
   return rt.env.FLAIWHEEL_AGENTS || join(rt.repo, ".flaiwheel", "agents.json");
 }
 
-export function harnessFor(rt: Runtime, name: string): Harness | undefined {
+/** The harness a crew line names. `FLAIWHEEL_CLAUDE` names the claude binary (default `claude` on PATH). */
+export function harnessFor(rt: Runtime, name: string, model?: string): Harness | undefined {
   if (name === "scripted") return new ScriptedHarness(agentsPath(rt));
-  return undefined; // the claude harness comes with its own chunk
+  if (name === "claude") return new ClaudeHarness(model, rt.env.FLAIWHEEL_CLAUDE || "claude");
+  return undefined;
 }
 
-const DROPPED = /^(FLAIWHEEL_(RUN|SUBJECT|BRIEF|CHECK|REPO|HOME)|CLAUDECODE|CLAUDE_CODE_.*)$/;
+const DROPPED = /^(FLAIWHEEL_(RUN|SUBJECT|BRIEF|CHECK|REPO|HOME|CLAUDE)|CLAUDECODE|CLAUDE_CODE_.*)$/;
 
 /** The run's env (SPEC §10.3): the runtime's env without another identity, `FLAIWHEEL_*`, the shim first on PATH. */
 export function runEnv(rt: Runtime, ctx: SubjectContext, run: string, binDir: string): Record<string, string> {
@@ -82,7 +85,7 @@ function makeSnapshot(ctx: SubjectContext, run: string): string {
   return dir;
 }
 
-function dropSnapshot(ctx: SubjectContext, run: string): void {
+export function dropSnapshot(ctx: SubjectContext, run: string): void {
   const dir = ctx.paths.snapshot(run);
   setWritable(dir, true);
   dropWorktree(ctx.repo, dir);
@@ -112,7 +115,7 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
     io.note(`cannot launch ${r.run}: no crew line staffs ${r.capability}`);
     return false;
   }
-  const harness = harnessFor(rt, line.harness);
+  const harness = harnessFor(rt, line.harness, line.model);
   if (!harness) {
     io.note(`cannot launch ${r.run}: the ${line.harness} harness is not available`);
     return false;
@@ -138,7 +141,7 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   const runDir = ctx.paths.runDir(r.run);
   const binDir = join(runDir, "bin");
   writeShim(binDir);
-  writeFileAtomic(ctx.paths.brief(r.run), buildBrief(ctx, r, cwd));
+  writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd));
 
   let started;
   try {
@@ -171,9 +174,9 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   } catch (err) {
     io.print(`  | [agent ${r.run} failed to start: ${err instanceof Error ? err.message : String(err)}]`);
     result = { exitCode: null, detached: false };
-  } finally {
-    if (cap.runner === "snapshot") dropSnapshot(ctx, r.run);
   }
+  // a detached run (claude) still reads its snapshot: the reconciler drops it once the run is over
+  if (cap.runner === "snapshot" && !result.detached) dropSnapshot(ctx, r.run);
   ctx.journal.reload();
   const ended = readHistory(ctx.journal.entries).runById.get(r.run)?.end !== undefined;
   // the timer may fire just after the run wrote `run.ended`: then it ended, and nothing says it was stopped

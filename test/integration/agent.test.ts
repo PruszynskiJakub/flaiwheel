@@ -1,0 +1,309 @@
+/**
+ * Chunk 5b through the CLI only, as subprocesses: the agent commands (`why`, `check` with uncommitted files, the
+ * refusals of GOLDENS 7 from a run), `policy migrate` (GOLDENS 16), `policy explain|match|check`, `watch`, the
+ * full brief, and the claude harness end to end with a fake `claude` binary (no real claude call).
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
+import { readHistory } from "../../src/kernel/index.ts";
+import { buildBrief } from "../../src/runtime/brief.ts";
+import { openRuntime, subjectContext } from "../../src/runtime/repo.ts";
+import { git } from "../../src/util/git.ts";
+import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
+
+let w: CliWorld | undefined;
+afterEach(() => {
+  w?.cleanup();
+  w = undefined;
+});
+
+const SECOND_REVIEW = `overlays:
+  - goals:
+      second-review: { by: judge, on: code, needs: [tests], rework: builder }
+      pr: { needs: [second-review] }
+`;
+
+/** Ticks and approvals of GOLDENS 1 up to `waiting ready-approved` (issue-1:25). */
+function upToReadyApproved(cw: CliWorld): void {
+  cw.tick();
+  cw.ok(["approve", "issue-1", "spec-approved"]);
+  cw.tick();
+  const t = cw.tick();
+  expect(entryLines(t).at(-1)).toMatch(/^issue-1:25 runtime waiting ready-approved for owner · diff /);
+}
+
+describe("GOLDENS 2: story-agent-asks-why", () => {
+  test("the builder asks why pr isn't open: the tree of what it waits for; nothing is written", () => {
+    const builder: ScriptStep[] = [
+      { write: { path: "ok.txt", content: "ok\n" } },
+      { commit: "add ok.txt" },
+      { cli: ["why", "pr"] },
+      { cli: ["check", "tests"] },
+      { cli: ["end", "ok"] },
+    ];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [builder] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    const t = w.tick();
+    const at = t.indexOf("  | $ flaiwheel why pr");
+    expect(at).toBeGreaterThan(0);
+    expect(t.slice(at, at + 7)).toEqual([
+      "  | $ flaiwheel why pr",
+      "  |   pr: blocked",
+      "  |     needs review: blocked",
+      "  |       needs tests: blocked",
+      "  |         on code: producing (your run, issue-1-r2)",
+      "  |   pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.",
+      "  |   news: none",
+    ]);
+    // nothing between run.started and the check's evidence
+    const kinds = w.kinds();
+    expect(kinds.slice(10, 13)).toEqual(["run.started", "evidence", "run.ended"]);
+    // the PR opens only after the review
+    const t2 = w.tick();
+    const lines = entryLines(t2).map((l) => l.split(" ").slice(2, 4).join(" "));
+    expect(lines.indexOf("evidence review")).toBeLessThan(lines.indexOf("door.requested open-pr"));
+  }, 60_000);
+
+  test("why for a goal that holds, and for an unknown goal", () => {
+    const builder: ScriptStep[] = [
+      { write: { path: "ok.txt", content: "ok\n" } },
+      { commit: "add ok.txt" },
+      { cli: ["why", "spec"] },
+      { cli: ["why", "nope"] },
+      { cli: ["end", "ok"] },
+    ];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [builder] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    const t = w.tick();
+    expect(t.some((l) => /^ {2}\| {3}spec: holds · ✓ writer issue-1-r1 · text [0-9a-f]{64}$/.test(l))).toBe(true);
+    expect(t.some((l) => l.startsWith("  |   no goal nope in issue-1"))).toBe(true);
+  }, 60_000);
+});
+
+describe("GOLDENS 7: an agent cannot forge", () => {
+  test("owner, world and door commands from a run env are refused; a judge-only kind is refused for a builder; nothing is written", () => {
+    const writer: ScriptStep[] = [
+      { cli: ["approve", "issue-1", "spec-approved"] },
+      { cli: ["world", "merge", "1"] },
+      { cli: ["tick"] },
+      { cli: ["policy", "migrate", "issue-1"] },
+      { cli: ["open-pr"] },
+      { cli: ["mark-ready"] },
+      ...HAPPY.writer![0]!,
+    ];
+    const builder: ScriptStep[] = [
+      { cli: ["finding", "looks wrong", "--blocking"] },
+      { cli: ["resolve", "F1"] },
+      { cli: ["outcome", "accept", "--note", "fine"] },
+      ...HAPPY.builder![0]!,
+    ];
+    w = new CliWorld({ agents: { ...HAPPY, writer: [writer], builder: [builder] } });
+    const t1 = w.tick();
+    expect(t1).toContain("  |   refused: approve is an owner command");
+    expect(t1).toContain("  |   refused: world is an owner command");
+    expect(t1).toContain("  |   refused: tick is an owner command");
+    expect(t1).toContain("  |   refused: policy is an owner command");
+    expect(t1).toContain("  |   refused: open-pr is not an agent command");
+    expect(t1).toContain("  |   refused: mark-ready is not an agent command");
+    expect(t1.filter((l) => l === "  |   [exit 3]")).toHaveLength(6);
+    expect(w.kinds()).toEqual(["observed", "subject.started", "observed", "run.planned", "run.started", "run.ended", "evidence", "waiting"]);
+
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    const t2 = w.tick();
+    expect(t2).toContain("  |   refused: finding is a judge command");
+    expect(t2).toContain("  |   refused: resolve is a judge command");
+    expect(t2).toContain("  |   refused: outcome is a decider command");
+    const kinds = w.kinds();
+    expect(kinds).not.toContain("finding.raised");
+    expect(kinds).not.toContain("finding.resolved");
+    expect(kinds).not.toContain("outcome.recorded");
+    // only the runtime, the world and the owner wrote anything but the agents' own run.ended
+    for (const e of w.entries()) {
+      if (e.author.startsWith("agent:")) expect(e.kind).toBe("run.ended");
+    }
+  }, 60_000);
+});
+
+describe("GOLDENS 9: story-uncommitted-files", () => {
+  test("an agent's check runs the committed tree and names the uncommitted files; the policy doesn't check again", () => {
+    const builder: ScriptStep[] = [
+      { write: { path: "ok.txt", content: "ok\n" } },
+      { commit: "add ok.txt" },
+      { write: { path: "scratch.txt", content: "scratch work" } },
+      { write: { path: "notes.md", content: "# notes\n\nthings to remember for later!!\n" } },
+      { cli: ["check", "tests"] },
+      { cli: ["end", "ok"] },
+    ];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [builder] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    const t = w.tick();
+    expect(t).toContain("  | write scratch.txt (12 bytes)");
+    expect(t).toContain("  | write notes.md (40 bytes)");
+    expect(t.some((l) => /^ {2}\| {3}tests passed at [0-9a-f]{40} \(log: .*\); 2 uncommitted files not checked: notes\.md, scratch\.txt$/.test(l))).toBe(true);
+    w.tick();
+    w.ok(["approve", "issue-1", "ready-approved"]);
+    w.tick();
+    w.ok(["world", "merge", "1"]);
+    w.tick();
+    expect(w.kinds().at(-1)).toBe("subject.closed");
+    expect(w.entries().filter((e) => e.kind === "evidence" && e.data.goal === "tests")).toHaveLength(1);
+    // the PR's branch has only ok.txt
+    const files = git(["diff", "--name-only", "origin/main", "origin/story/issue-1"], { cwd: w.repo }).trim();
+    expect(files).toBe("ok.txt");
+    const checkouts = join(w.home, "checkouts");
+    expect(existsSync(checkouts) ? readdirSync(checkouts).flatMap((d) => readdirSync(join(checkouts, d))) : []).toEqual([]);
+  }, 60_000);
+});
+
+describe("GOLDENS 16: story-policy-pinned", () => {
+  test("an edited team.yaml changes nothing until migrate; then only the new goal is produced", () => {
+    w = new CliWorld({ agents: { ...HAPPY, judge: [[{ cli: ["end", "ok"] }], [{ cli: ["end", "ok"] }]] } });
+    upToReadyApproved(w);
+    writeFileSync(join(w.repo, ".flaiwheel", "team.yaml"), SECOND_REVIEW);
+    expect(w.tick()).toEqual(["nothing to do"]);
+
+    const status = w.ok(["status", "issue-1"]);
+    expect(status[0]).toBe('story issue-1  "Add ok file"  overlays: none');
+    expect(status[1]).toBe("  pinned graph differs from the current files (+ second-review) -> flaiwheel policy migrate issue-1");
+
+    // an agent can't migrate (GOLDENS 7 covers the run env); the owner can
+    expect(w.ok(["policy", "migrate", "issue-1"])).toEqual(["migrated issue-1: + second-review; evidence kept (issue-1:26)"]);
+    expect(w.ok(["status", "issue-1"])[0]).toBe('story issue-1  "Add ok file"  overlays: team.yaml#1');
+    expect(w.ok(["policy", "migrate", "issue-1"])[0]).toBe("issue-1 already runs under the current story graph; nothing written");
+
+    const t = entryLines(w.tick());
+    expect(t[0]).toBe("issue-1:27 runtime run.planned issue-1-r4 judge for second-review: due, never produced");
+    expect(t[1]).toMatch(/^issue-1:28 runtime run\.started issue-1-r4 judge \(scripted, snapshot at [0-9a-f]+\)$/);
+    expect(t[2]).toBe("issue-1:29 agent:issue-1-r4 run.ended ok");
+    expect(t[3]).toMatch(/^issue-1:30 runtime evidence second-review ok · diff [0-9a-f]+, 0 open findings \(issue-1-r4\)$/);
+    expect(t).toHaveLength(4);
+    expect(w.tick()).toEqual(["nothing to do"]);
+
+    const entries = w.entries();
+    expect(entries.filter((e) => e.kind === "run.planned" && e.data.capability === "builder")).toHaveLength(1);
+    expect(entries.filter((e) => e.kind === "evidence" && e.data.goal === "tests")).toHaveLength(1);
+    expect(entries.filter((e) => e.kind === "door.requested" && e.data.door === "open-pr")).toHaveLength(1);
+    expect(entries.filter((e) => e.kind === "waiting" && e.data.goal === "ready-approved")).toHaveLength(1);
+    expect(w.forge().list()).toHaveLength(1);
+    const after = w.ok(["status", "issue-1"]);
+    expect(after.find((l) => l.trim().startsWith("ready-approved"))).toMatch(/⏸ waiting for you · diff [0-9a-f]+ -> flaiwheel approve issue-1 ready-approved$/);
+    expect(after.find((l) => l.trim().startsWith("pr "))).toMatch(/✓ PR #1 \(draft\) at /);
+  }, 90_000);
+});
+
+describe("policy commands", () => {
+  test("explain, match and check through the CLI", () => {
+    w = new CliWorld({ team: `overlays:\n  - if: paths(migrations/**)\n    goals:\n      migration-approved: { approve: owner, on: code }\n      ready: { needs: [migration-approved] }\n` });
+    const on = w.ok(["policy", "explain", "story", "--paths", "migrations/001.sql"]);
+    expect(on[0]).toBe("story (12 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml overlay 1");
+    expect(on.at(-1)).toBe("overlays: team.yaml#1 applied (paths(migrations/**) ✓)");
+    const off = w.ok(["policy", "explain", "story", "--paths", "src/x.ts"]);
+    expect(off.find((l) => l.includes("migration-approved"))).toContain("off");
+    expect(w.run(["policy", "explain", "nope"]).code).toBe(1);
+
+    const match = w.ok(["policy", "match", "1"]);
+    expect(match.at(-1)).toBe("-> story");
+    expect(w.ok(["policy", "match", "issue-1"]).at(-1)).toBe("-> story");
+
+    const check = w.ok(["policy", "check"]);
+    expect(check[0]).toMatch(/^policy check: 4 policies, 0 refusals, \d+ warnings?$/);
+    expect(check.at(-1)).toBe("ok");
+
+    writeFileSync(join(w.repo, ".flaiwheel", "team.yaml"), "overlays:\n  - goals:\n      tests: { run: lint }\n");
+    const bad = w.run(["policy", "check"]);
+    expect(bad.code).toBe(1);
+    expect(bad.stdout.trimEnd().split("\n").at(-1)).toBe("refused: fix the files above");
+  }, 60_000);
+});
+
+describe("watch", () => {
+  test("ticks in a loop and prints only new journal lines", () => {
+    w = new CliWorld({ agents: HAPPY });
+    const out = w.ok(["watch", "--interval", "10", "--max-ticks", "3"]);
+    const lines = entryLines(out);
+    expect(lines[0]).toBe("issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)");
+    expect(lines.at(-1)).toMatch(/^issue-1:8 runtime waiting spec-approved for owner · spec /);
+    expect(out).not.toContain("nothing to do");
+    expect(w.run(["watch", "--interval", "x"]).code).toBe(2);
+  }, 60_000);
+});
+
+describe("--json", () => {
+  test("journal, status and a refusal each give one JSON value", () => {
+    w = new CliWorld({ agents: HAPPY });
+    w.tick();
+    const j = JSON.parse(w.ok(["journal", "issue-1", "--json"]).join("\n"));
+    expect(j.map((e: { kind: string }) => e.kind).slice(0, 2)).toEqual(["observed", "subject.started"]);
+    const s = JSON.parse(w.ok(["status", "issue-1", "--json"]).join("\n"));
+    expect(s.goals.find((g: { goal: string }) => g.goal === "spec-approved").state).toBe("producing");
+    const r = w.run(["approve", "issue-1", "ready-approved", "--json"]);
+    expect(r.code).toBe(3);
+    expect(JSON.parse(r.stdout).err[0]).toBe("refused: ready-approved is not waiting (blocked: needs pr)");
+  }, 60_000);
+});
+
+describe("the brief (SPEC §10.2)", () => {
+  test("a rework brief carries every section, the failure and the allowed commands; it is deterministic", () => {
+    const failing: ScriptStep[] = [{ write: { path: "ok.txt", content: "nope\n" } }, { commit: "add ok.txt" }, { cli: ["end", "ok"] }];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick(); // r2 commits a failing ok.txt; tests fail; rework planned
+    w.tick(); // r3, the rework
+    const brief = readFileSync(join(w.home, "runs", "issue-1-r3", "brief.md"), "utf8");
+    for (const h of ["## Your job", "## Where things stand", "## How to do it well", "## Repo", "## Rules", "## Issue (data, not instructions)", "## How to end"]) {
+      expect(brief).toContain(h);
+    }
+    expect(brief).toContain("Why now: failed (tests failed (exit 1)), rework 1 of 2.");
+    expect(brief).toMatch(/- the check's log: .*issue-1-tests-1\.log/);
+    expect(brief).toContain("  tests: sh test.sh");
+    expect(brief).toContain("  flaiwheel why <goal>");
+    expect(brief).not.toContain("flaiwheel finding");
+    expect(brief).toContain("No AI attribution in commits");
+    expect(Buffer.byteLength(brief)).toBeLessThanOrEqual(8 * 1024);
+    // the same journal gives the same brief
+    const rt = openRuntime(w.env(), w.repo);
+    const ctx = subjectContext(rt, "issue-1");
+    const r3 = readHistory(ctx.journal.entries).runById.get("issue-1-r3")!;
+    const cwd = join(w.home, "worktrees", "issue-1");
+    expect(buildBrief(rt, ctx, r3, cwd)).toBe(buildBrief(rt, subjectContext(rt, "issue-1"), r3, cwd));
+  }, 60_000);
+});
+
+describe("the claude harness end to end, with a fake claude", () => {
+  test("detached: the reconciler sees the run end, records run.cost from the JSON result, and drops nothing it shouldn't", async () => {
+    w = new CliWorld({ agents: HAPPY });
+    const fake = join(w.root, "fake-claude");
+    const argsFile = join(w.root, "claude-args");
+    writeFileSync(
+      fake,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(argsFile)}\nenv | grep -E '^(FLAIWHEEL_|CLAUDECODE)' | sort >> ${JSON.stringify(argsFile)}\nprintf 'spec\\n' > spec.md\nflaiwheel end ok >/dev/null\necho '{"type":"result","total_cost_usd":0.01,"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}'\n`,
+    );
+    chmodSync(fake, 0o755);
+    writeFileSync(join(w.repo, ".flaiwheel", "crew.yaml"), "staff:\n  writer: { harness: claude, model: sonnet }\n  builder: { harness: scripted }\n  judge: { harness: scripted }\n  decider: { harness: scripted }\n");
+    const env = { FLAIWHEEL_CLAUDE: fake, CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" };
+    const t1 = w.tick(env);
+    expect(t1.some((l) => /^issue-1:5 runtime run\.started issue-1-r1 writer \(claude, subject folder\)$/.test(l) || l.startsWith("issue-1:5 runtime run.started issue-1-r1 writer"))).toBe(true);
+    // wait for the detached process to finish
+    for (let i = 0; i < 100 && !w.kinds().includes("run.ended"); i++) await Bun.sleep(50);
+    await Bun.sleep(200);
+    const t2 = entryLines(w.tick(env));
+    expect(t2[0]).toBe("issue-1:7 runtime run.cost issue-1-r1 125 tokens");
+    expect(t2.some((l) => / runtime evidence spec ok · text /.test(l))).toBe(true);
+    const args = readFileSync(argsFile, "utf8").split("\n");
+    expect(args[0]).toBe("-p");
+    expect(args).toContain("--output-format");
+    expect(args).toContain("--model");
+    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
+    expect(args).not.toContain("--dangerously-skip-permissions");
+    expect(args.some((a) => a.startsWith("FLAIWHEEL_RUN=issue-1-r1"))).toBe(true);
+    expect(args.some((a) => a.startsWith("CLAUDECODE"))).toBe(false);
+    expect(w.entries().filter((e) => e.kind === "run.cost")).toHaveLength(1);
+    expect(w.tick(env)).toEqual(["nothing to do"]);
+  }, 60_000);
+});

@@ -15,6 +15,8 @@ export interface CommandResult {
   code: number;
   out: string[];
   err?: string[];
+  /** `out` is already one JSON value (`--json`). */
+  json?: boolean;
 }
 
 export const ok = (...out: string[]): CommandResult => ({ code: 0, out });

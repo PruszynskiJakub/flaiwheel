@@ -14,6 +14,7 @@ import { storyBranch, type SubjectContext } from "./context.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
+import { explainWhy } from "./why.ts";
 
 export const AGENT_COMMANDS = ["brief", "status", "news", "why", "check", "finding", "resolve", "outcome", "ask", "end"] as const;
 const ONLY: Partial<Record<string, Capability>> = { finding: "judge", resolve: "judge", outcome: "decider" };
@@ -70,8 +71,11 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       return ok();
     case "status":
       return ok(renderStatus(rt, ctx.subject));
-    case "why":
-      return failed("why: not in this build yet");
+    case "why": {
+      if (!first || rest.length > 0) return failed("usage: flaiwheel why <goal>", 2);
+      const r = explainWhy(rt, ctx, run, first);
+      return r.ok ? ok(...r.lines) : failed(r.error);
+    }
     case "end": {
       const status = first;
       if (status !== "ok" && status !== "waiting" && status !== "stuck") return failed("usage: flaiwheel end ok|waiting|stuck [--note <text>] [--handoff <file>]", 2);

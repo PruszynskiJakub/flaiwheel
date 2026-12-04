@@ -16,6 +16,7 @@ import { readJournal } from "../journal/index.ts";
 import { capabilityOf, type Entry, type EntryOf, type FlatGraph } from "../schema/index.ts";
 import { OBSERVATIONS } from "../vocab/index.ts";
 import { knownSubjects, type Runtime } from "./repo.ts";
+import { pinDiffLine } from "./migrate.ts";
 import { versionsText } from "./summary.ts";
 import { openQuestion } from "./waiting.ts";
 
@@ -144,7 +145,8 @@ function wentRound(h: History): boolean {
   return h.runs.some((r) => !r.reason.startsWith("due"));
 }
 
-function goalLine(rt: Runtime, subject: string, entries: readonly Entry[], h: History, graph: FlatGraph, s: GoalState): string {
+/** One goal's state and what it rests on, as `status` shows it after the name. */
+export function goalDetail(rt: Runtime, subject: string, entries: readonly Entry[], h: History, graph: FlatGraph, s: GoalState): string {
   const name = s.goal.name;
   switch (s.state) {
     case "holds":
@@ -185,9 +187,12 @@ export function renderStatus(rt: Runtime, subject: string): string {
   if (!graph || !h.started) throw new Error(`no subject ${subject}`);
   const overlays = graph.overlays.length > 0 ? graph.overlays.join(", ") : "none";
   const rework = wentRound(h) ? `  ${reworkText(h, graph)}` : "";
-  const out = [`${graph.policy} ${subject}  ${JSON.stringify(h.started.data.title)}  overlays: ${overlays}${rework}${h.closed ? `  closed ${h.closed.data.reason}` : ""}`, ""];
+  const out = [`${graph.policy} ${subject}  ${JSON.stringify(h.started.data.title)}  overlays: ${overlays}${rework}${h.closed ? `  closed ${h.closed.data.reason}` : ""}`];
+  const differs = h.closed ? undefined : pinDiffLine(rt, subject, graph);
+  if (differs) out.push(`  ${differs}`);
+  out.push("");
   const w = Math.max(16, ...graph.goals.map((g) => g.name.length + 2));
-  for (const [name, s] of goalStates(entries, graph)) out.push(`  ${name.padEnd(w)}${goalLine(rt, subject, entries, h, graph, s)}`);
+  for (const [name, s] of goalStates(entries, graph)) out.push(`  ${name.padEnd(w)}${goalDetail(rt, subject, entries, h, graph, s)}`);
   const esc = openEscalation(h);
   if (esc) {
     const reason = esc.data.reason.split(": ")[0];

@@ -1,4 +1,4 @@
-/** The harness interface (SPEC §10.3), shared by the scripted and (later) claude adapters. */
+/** The harness interface (SPEC §10.3), shared by the scripted and claude adapters. */
 
 export type Guarantee = "read-only";
 

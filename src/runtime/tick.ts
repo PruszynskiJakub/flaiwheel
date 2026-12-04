@@ -7,7 +7,9 @@
  * Every entry appended is printed as one line (src/runtime/summary.ts), a scripted agent's output indented
  * between them; entries an agent's own CLI calls append are printed once its run is over.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runTokens } from "../adapters/harness-claude.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
 import { goalStates, pinnedGraph, readHistory, step, type Action } from "../kernel/index.ts";
@@ -19,7 +21,7 @@ import { sha256 } from "../util/hash.ts";
 import { gitRaw } from "../util/git.ts";
 import type { SubjectContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
-import { launchSubject } from "./launch.ts";
+import { dropSnapshot, launchSubject } from "./launch.ts";
 import { knownSubjects, subjectContext, type Runtime } from "./repo.ts";
 import { baseSensor, branchSensor, lastObserved, recordObservation } from "./sensors.ts";
 import { pidAlive, takeSubjectLock } from "./subject-lock.ts";
@@ -44,6 +46,7 @@ class Printer {
   constructor(
     private readonly write: (line: string) => void,
     private readonly sctx: SummaryContext,
+    private readonly writeNote: (line: string) => void = write,
   ) {}
 
   mark(ctx: SubjectContext): void {
@@ -57,7 +60,7 @@ class Printer {
 
   /** A line about the tick, not about anything it did (a refusal it repeats every tick): it doesn't count. */
   note(line: string): void {
-    this.write(line);
+    this.writeNote(line);
   }
 
   flush(ctx: SubjectContext): void {
@@ -77,8 +80,9 @@ class Tick {
   constructor(
     readonly rt: Runtime,
     write: (line: string) => void,
+    note?: (line: string) => void,
   ) {
-    this.out = new Printer(write, summaryContext(rt.repo));
+    this.out = new Printer(write, summaryContext(rt.repo), note);
   }
 
   /** The subject's context, under the subject lock for the rest of the tick; undefined while another tick holds it. */
@@ -230,6 +234,28 @@ class Tick {
       }
       this.out.flush(ctx);
     }
+    this.afterDetached(ctx);
+  }
+
+  /**
+   * A detached run (claude) that is over and whose process group is gone: its snapshot is dropped, and its
+   * `run.cost` recorded once if the CLI reported usage. `runs/<run>/done` marks it handled.
+   */
+  private afterDetached(ctx: SubjectContext): void {
+    const h = readHistory(ctx.journal.entries);
+    for (const r of h.runs) {
+      if (!r.started || !r.end || r.started.data.harness !== "claude") continue;
+      const marker = join(ctx.paths.runDir(r.run), "done");
+      if (existsSync(marker)) continue;
+      const pidFile = ctx.paths.pid(r.run);
+      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
+      if (Number.isInteger(pid) && pid > 0 && pidAlive(-pid)) continue;
+      if (r.started.data.runner === "snapshot") dropSnapshot(ctx, r.run);
+      const tokens = runTokens(ctx.paths.home, r.run);
+      if (tokens !== undefined) ctx.journal.append("runtime", { kind: "run.cost", data: { run: r.run, tokens } });
+      writeFileSync(marker, "");
+      this.out.flush(ctx);
+    }
   }
 
   // 3. Settle
@@ -339,9 +365,12 @@ class Tick {
   }
 }
 
-/** One tick. `write` gets each line as it happens; returns how many lines were printed. */
-export async function tick(rt: Runtime, write: (line: string) => void): Promise<number> {
-  const t = new Tick(rt, write);
+/**
+ * One tick. `write` gets each line as it happens; `note` (default `write`) gets the lines the tick says again
+ * every time until someone acts. Returns how many lines were printed, notes not counted.
+ */
+export async function tick(rt: Runtime, write: (line: string) => void, note?: (line: string) => void): Promise<number> {
+  const t = new Tick(rt, write, note);
   try {
     const skipped = t.observe();
     for (const ctx of t.open()) t.retrying(ctx, () => t.reconcile(ctx));
