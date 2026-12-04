@@ -14,6 +14,7 @@ import { branchExists } from "../util/worktree.ts";
 import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
+import { recordHeadAtEnd, stopOwnRun } from "./ended.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
 import { renderStatus, statusJson } from "./status.ts";
 import { explainWhy } from "./why.ts";
@@ -66,7 +67,10 @@ export function agentCommand(rt: Runtime, run: string, command: string, args: Ag
   const cap = capabilityOf(info.capability);
   const only = ONLY[command];
   if (only && only !== cap) return refused(`refused: ${command} is a ${only} command`);
-  return withNews(ctx, run, withRetry(ctx, () => dispatch(rt, ctx, info, cap, command, args)));
+  const r = withNews(ctx, run, withRetry(ctx, () => dispatch(rt, ctx, info, cap, command, args)));
+  // the run's work stops at its end (NOTES, Live run 2, N1): a claude run's group is killed, this process with it
+  if (command === "end" && readHistory(ctx.journal.entries).runById.get(run)?.end !== undefined) stopOwnRun(ctx, info);
+  return r;
 }
 
 function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capability, command: string, a: AgentArgs): CommandResult {
@@ -98,6 +102,7 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
         handoff = ctx.paths.handoff(run);
         copyFileSync(a.handoff, handoff);
       }
+      recordHeadAtEnd(ctx, info);
       const e = ctx.journal.append(author, {
         kind: "run.ended",
         data: { status, ...(handoff ? { handoff } : {}) },

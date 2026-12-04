@@ -5,8 +5,9 @@
  * `--allowedTools Bash(flaiwheel:*)` alone is not a boundary: in the default permission mode Claude Code also runs,
  * unasked, commands it classifies as read-only (`git log`, `git diff`, `cat`), and `git diff --output=<file>` writes
  * a file. The hook sees every Bash call before it runs and refuses (exit 2, the reason on stderr, which Claude reads)
- * anything but one or more plain `flaiwheel` commands: no other program, no redirection, no command substitution,
- * no subshell, no variable assignment in front.
+ * anything but one or more plain `flaiwheel` commands: no other program, no redirection (but `2>&1` and `>&2`,
+ * which only join the command's own output streams), no command substitution, no subshell, no variable assignment
+ * in front.
  *
  * `flaiwheelOnly` is pure and unit-tested; run as a script (`bun bash-guard.ts`) it reads the hook's JSON on stdin.
  * Any error while deciding refuses: a hook that exits 1 would let the command through.
@@ -18,26 +19,29 @@ export type Verdict = { ok: true } | { ok: false; reason: string };
 export function flaiwheelOnly(command: string): Verdict {
   const segments: string[][] = [[]];
   let word: string | undefined;
+  let wordQuoted = false; // the word has a quoted or escaped part (`"2">&1` is not the fd 2)
   const endWord = () => {
     if (word !== undefined) segments[segments.length - 1]!.push(word);
     word = undefined;
+    wordQuoted = false;
   };
-  const add = (c: string) => {
+  const add = (c: string, quoted = false) => {
     word = (word ?? "") + c;
+    if (quoted) wordQuoted = true;
   };
   let i = 0;
   const n = command.length;
   while (i < n) {
     const c = command[i]!;
     if (c === "\\") {
-      if (i + 1 < n && command[i + 1] !== "\n") add(command[i + 1]!);
+      if (i + 1 < n && command[i + 1] !== "\n") add(command[i + 1]!, true);
       i += 2;
       continue;
     }
     if (c === "'") {
       const end = command.indexOf("'", i + 1);
       if (end < 0) return { ok: false, reason: "an unclosed quote" };
-      add(command.slice(i + 1, end));
+      add(command.slice(i + 1, end), true);
       i = end + 1;
       continue;
     }
@@ -55,12 +59,25 @@ export function flaiwheelOnly(command: string): Verdict {
         text += d;
       }
       if (j >= n) return { ok: false, reason: "an unclosed quote" };
-      add(text);
+      add(text, true);
       i = j + 1;
       continue;
     }
     if (c === "`" || (c === "$" && command[i + 1] === "(")) return { ok: false, reason: "command substitution" };
-    if (c === ">" || c === "<") return { ok: false, reason: "a redirection" };
+    if (c === ">" || c === "<") {
+      // `2>&1` and `>&2` only join or swap the command's own output streams (live run 2: agents add them by habit)
+      const delimited = (at: number) => at >= n || " \t\r\n;&|".includes(command[at]!);
+      if (word === "2" && !wordQuoted && command.startsWith(">&1", i) && delimited(i + 3)) {
+        word = undefined;
+        i += 3;
+        continue;
+      }
+      if (word === undefined && command.startsWith(">&2", i) && delimited(i + 3)) {
+        i += 3;
+        continue;
+      }
+      return { ok: false, reason: "a redirection" };
+    }
     if (c === "(" || c === ")") return { ok: false, reason: "a subshell" };
     if (c === ";" || c === "&" || c === "|" || c === "\n") {
       endWord();
@@ -100,7 +117,7 @@ export function guardHook(input: string): { code: 0 | 2; stderr: string } {
 function refuse(reason: string): { code: 2; stderr: string } {
   return {
     code: 2,
-    stderr: `refused: ${reason}. Bash runs \`flaiwheel\` commands only in this run (no git, cat, cd or other programs, no redirection); read files with the Read, Glob and Grep tools.\n`,
+    stderr: `refused: ${reason}. Bash runs \`flaiwheel\` commands only in this run (no git, cat, cd or other programs, no redirection but 2>&1 and >&2); read files with the Read, Glob and Grep tools.\n`,
   };
 }
 

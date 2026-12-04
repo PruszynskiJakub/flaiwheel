@@ -287,7 +287,7 @@ describe("the brief after live run 1", () => {
     expect(b).toContain("You are the writer for goal `spec` of issue-1, sent back by `spec-approved`. Why now: rejected (");
     expect(b).toContain("You can't read the repo from the subject folder: write from the issue and the owner's notes");
     expect(b).toContain("Orientation docs (the builder reads them; you can't): none");
-    expect(b).toContain("Bash runs `flaiwheel` commands only: no git, cat, ls or cd, no redirection. Read files with the Read, Glob and Grep tools.");
+    expect(b).toContain("Bash runs `flaiwheel` commands only: no git, cat, ls or cd, no redirection but `2>&1` and `>&2`. Read files with the Read, Glob and Grep tools.");
   }, 60_000);
   test("a builder keeps every file in its worktree; a judge doesn't run again the checks that already hold", () => {
     w = new CliWorld({ agents: HAPPY });
@@ -299,6 +299,11 @@ describe("the brief after live run 1", () => {
     expect(builder).toContain("- Write files only inside your worktree: no scratch files in /tmp or elsewhere; edit files in place.");
     expect(builder).not.toContain("Bash runs `flaiwheel` commands only");
     expect(builder).toContain("You are the builder for goal `code` of issue-1.");
+    // live run 2: `end` on its own, after the commit and the check succeeded, and nothing after it
+    expect(builder).toContain("4. Once the commit and the checks succeeded: `flaiwheel end ok`, on its own, and nothing after it");
+    expect(builder).toContain(
+      "Run `flaiwheel end` as a command of its own (not chained after git or a check), and only once the commit and the checks succeeded. Do nothing after it: the run stops there, and a commit after the end is not your run's work.",
+    );
     const judge = read(w, "issue-1-r3");
     expect(judge).toContain("- The checks have run on the committed tree: a ✓ under Where things stand holds at this diff; don't run it again.");
     expect(judge).toContain("Bash runs `flaiwheel` commands only");

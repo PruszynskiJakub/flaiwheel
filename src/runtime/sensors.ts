@@ -18,10 +18,13 @@ export const baseSensor: Sensor = (ctx) => {
 };
 
 /** The story branch against the base: diff id (null when empty), tree, changed paths, changed lines. */
-export const branchSensor: Sensor = (ctx) => {
+export const branchSensor: Sensor = (ctx) => branchSensorAt(ctx);
+
+/** The story branch as it was at `commit` (default its head): a builder's evidence is for its head at its end. */
+export function branchSensorAt(ctx: Parameters<Sensor>[0], commit?: string): ReturnType<Sensor> {
   const branch = storyBranch(ctx.subject);
   if (!branchExists(ctx.repo, branch)) return undefined;
-  const head = `refs/heads/${branch}`;
+  const head = commit ?? `refs/heads/${branch}`;
   const base = baseRef(ctx);
   return {
     sensor: SENSOR.branch,
@@ -33,7 +36,7 @@ export const branchSensor: Sensor = (ctx) => {
       size: changedLines(ctx.repo, base, head),
     },
   };
-};
+}
 
 /** The latest observed value of a sensor (any key). */
 export function lastObserved(entries: readonly Entry[], sensor: string): EntryOf<"observed"> | undefined {

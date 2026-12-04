@@ -24,10 +24,11 @@ afterEach(() => {
 
 /**
  * A fake claude: records its argv (one per line), its env's FLAIWHEEL_* and CLAUDE* lines and its cwd to
- * `<root>/claude-<run>.args`, then acts by FAKE_MODE: `writer` writes spec.md and ends ok; `judge` records what it
- * sees and ends ok; `crash` exits without ending; `sleep` sleeps; `linger` ends ok, then keeps running;
- * `build-finish` (a builder) commits ok.txt, ends ok, and takes 2 s to print its result, as claude does after its
- * last tool call.
+ * `<root>/claude-<run>.args`, prints one assistant message with its usage (stream-json), then acts by FAKE_MODE:
+ * `writer` writes spec.md and ends ok; `judge` records what it sees, takes a second, and ends ok; `crash` exits
+ * without ending; `sleep` sleeps; `build-late` (a builder) commits ok.txt, ends ok, then a second later writes and
+ * commits late.txt, as live run 2's builder did after `end ok`. `flaiwheel end` stops the run (NOTES, Live run
+ * 2, N1), so nothing after it should happen; the result line at the end is printed only by a run that never ends.
  */
 function fakeClaude(cw: CliWorld): string {
   const fake = join(cw.root, "fake-claude");
@@ -39,22 +40,24 @@ out=${root}/claude-$FLAIWHEEL_RUN.args
 printf '%s\\n' "$@" > "$out"
 env | grep -E '^(FLAIWHEEL_|CLAUDE)' | sort >> "$out"
 echo "cwd=$(pwd)" >> "$out"
+echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}}'
 case "$FAKE_MODE" in
   writer) printf 'spec\\n' > spec.md; flaiwheel end ok >/dev/null ;;
   judge)
     echo "snapshot-exists=$(test -d "$(pwd)" && echo yes)" >> "$out"
     echo "diff-file=$(cat "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/diff.patch" | grep -c '^+ok$')" >> "$out"
-    flaiwheel end ok >/dev/null
-    sleep 1 ;;
+    sleep 1
+    flaiwheel end ok >/dev/null ;;
   crash) exit 0 ;;
   sleep) sleep 30 ;;
-  linger) printf 'spec\\n' > spec.md; flaiwheel end ok >/dev/null; sleep 30 ;;
-  build-finish)
+  build-late)
     printf 'ok\\n' > ok.txt; git add ok.txt; git -c user.name=b -c user.email=b@example.com commit -qm 'add ok.txt'
     flaiwheel end ok >/dev/null
-    sleep 2 ;;
+    sleep 1
+    printf 'late\\n' > late.txt; git add late.txt; git -c user.name=b -c user.email=b@example.com commit -qm 'late'
+    echo late-commit-made >> "$out" ;;
 esac
-echo '{"type":"result","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}'
+echo '{"type":"result","usage":{"input_tokens":1000,"output_tokens":200}}'
 echo 'a warning on stderr' >&2
 `,
   );
@@ -146,9 +149,7 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(a).toContain("diff-file=1"); // the builder's `+ok` line
     expect(a).toContain(`cwd=${snapshot}`);
     expect(statSync(join(w.home, "runs", "issue-1-r3", "diff.patch")).mode & 0o222).toBe(0);
-    // still running (it sleeps after ending): the snapshot stays
-    w.tick(env);
-    await until(() => !groupAlive(runPid(w!.home, "issue-1-r3")!));
+    await until(() => !groupAlive(runPid(w!.home, "issue-1-r3")!)); // `end` stopped it
     w.tick(env);
     expect(existsSync(snapshot)).toBe(false);
     expect(existsSync(join(w.home, "runs", "issue-1-r3", "done"))).toBe(true);
@@ -162,7 +163,8 @@ describe("the claude harness end to end, with a fake claude", () => {
     await until(() => !groupAlive(runPid(w!.home, "issue-1-r1")!));
     const t = entryLines(w.tick(env));
     expect(t[0]).toBe("issue-1:6 runtime run.crashed issue-1-r1");
-    expect(t[1]).toBe("issue-1:7 runtime run.planned issue-1-r2 writer for spec: retry after crash of issue-1-r1");
+    expect(t[1]).toBe("issue-1:7 runtime run.cost issue-1-r1 125 tokens"); // what its transcript reported before it went
+    expect(t[2]).toBe("issue-1:8 runtime run.planned issue-1-r2 writer for spec: retry after crash of issue-1-r1");
   }, 60_000);
 
   test("a claude run past the time limit is stopped and its process group killed", async () => {
@@ -179,39 +181,67 @@ describe("the claude harness end to end, with a fake claude", () => {
     await until(() => !groupAlive(pid));
   }, 60_000);
 
-  test("an ended run still finishing is waited for, not killed, when the next run launches: its result and run.cost are kept (live run 1, B1)", async () => {
+  test("`flaiwheel end` stops a claude run: a builder's commit after `end ok` never lands, and run.cost comes from its transcript (live run 2, N1)", async () => {
     w = new CliWorld({ agents: HAPPY });
     crew(w, ["builder"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "build-finish" };
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "build-late" };
     w.tick(env);
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick(env); // the builder starts, detached
     await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r2"));
-    const t = w.tick(env); // code, tests, the judge planned and launched: the builder is still printing its result
-    expect(t.some((l) => / runtime run\.started issue-1-r3 judge /.test(l))).toBe(true);
-    expect(readFileSync(join(w.home, "runs", "issue-1-r2", "output.json"), "utf8")).toContain('"usage"');
-    w.tick(env);
-    expect(w.entries().filter((e) => e.kind === "run.cost").map((e) => e.data.run)).toContain("issue-1-r2");
+    const pid = runPid(w.home, "issue-1-r2")!;
+    await until(() => !groupAlive(pid), 1_000); // killed at its end, not a minute later
+    await Bun.sleep(1_500); // past the fake's `sleep 1`: had it lived, late.txt would be committed by now
+    expect(readFileSync(join(w.root, "claude-issue-1-r2.args"), "utf8")).not.toContain("late-commit-made");
+    expect(existsSync(join(w.home, "worktrees", "issue-1", "late.txt"))).toBe(false);
+    const log = Bun.spawnSync(["git", "log", "--format=%s", "story/issue-1"], { cwd: w.repo }).stdout.toString();
+    expect(log).not.toContain("late");
+    const transcript = readFileSync(join(w.home, "runs", "issue-1-r2", "transcript.jsonl"), "utf8");
+    expect(transcript).toContain('"type":"assistant"');
+    expect(transcript).not.toContain('"type":"result"'); // stopped before claude's last turn
+    const t = entryLines(w.tick(env));
+    expect(t).toContain("issue-1:13 runtime run.cost issue-1-r2 125 tokens");
+    expect(t.some((l) => / runtime evidence code ok /.test(l))).toBe(true);
   }, 60_000);
 
-  test("an ended run whose process is still there past the grace is killed before the next run launches", async () => {
+  // A process group the runtime can't kill (a root-owned group: kill says EPERM), standing in for an ended run
+  // whose process is still there after the kill (live run 2, N1: GOLDENS 12's update-branch must not touch the
+  // worktree while it is). Skipped as root, where the kill would work.
+  const rootGroup = (() => {
+    if (process.getuid?.() === 0) return undefined;
+    const ps = Bun.spawnSync(["ps", "-axo", "pid=,pgid=,uid="]).stdout.toString();
+    for (const line of ps.split("\n")) {
+      const [pid, pgid, uid] = line.trim().split(/\s+/).map(Number);
+      if (pid !== undefined && pid > 1 && pid === pgid && uid === 0) return pid;
+    }
+    return undefined;
+  })();
+
+  test.skipIf(rootGroup === undefined)("while an ended run's process is still there, no worktree door crosses and no run launches (live run 2, N1)", async () => {
     w = new CliWorld({ agents: HAPPY });
-    crew(w, ["writer"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "linger" };
+    crew(w, ["judge"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "judge" };
     w.tick(env);
-    await until(() => w!.kinds().includes("run.ended"));
-    const pid = runPid(w.home, "issue-1-r1")!;
-    w.tick(env); // evidence, waiting spec-approved; nothing to launch: the lingering process is left alone
-    expect(groupAlive(pid)).toBe(true);
     w.ok(["approve", "issue-1", "spec-approved"]);
-    // the builder is planned; the writer ended moments ago: it may still be printing, so the launch waits
-    const t1 = w.tick(env);
-    expect(groupAlive(pid)).toBe(true);
-    expect(t1.some((l) => / runtime run\.started issue-1-r2 /.test(l))).toBe(false);
-    expect(t1).toContain("cannot launch issue-1-r2: issue-1-r1 ended and its process is still finishing; it launches once that exits");
-    w.now = new Date(Date.now() + 5 * 60_000).toISOString(); // past the grace
-    const t2 = w.tick(env); // the writer's process goes first
-    expect(groupAlive(pid)).toBe(false);
-    expect(t2.some((l) => / runtime run\.started issue-1-r2 builder /.test(l))).toBe(true);
+    w.tick(env); // builder (scripted); the judge is planned
+    w.tick(env); // the judge starts, detached
+    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r3"));
+    const pidFile = join(w.home, "runs", "issue-1-r3", "pid");
+    const own = readFileSync(pidFile, "utf8");
+    await until(() => !groupAlive(Number(own)));
+    chmodSync(pidFile, 0o644);
+    writeFileSync(pidFile, `${rootGroup}\n`);
+    try {
+      const t = w.tick(env);
+      expect(t).toContain("issue-1: issue-1-r3 ended and its process is still there; its worktree is left alone");
+      expect(t.some((l) => / runtime evidence review ok /.test(l))).toBe(true);
+      expect(t.some((l) => /open-pr/.test(l))).toBe(true); // not a worktree door
+      expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(false);
+    } finally {
+      writeFileSync(pidFile, own);
+    }
+    const t2 = w.tick(env); // the process is gone: update-branch crosses
+    expect(t2.some((l) => /update-branch/.test(l))).toBe(true);
+    expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(true);
   }, 60_000);
 });

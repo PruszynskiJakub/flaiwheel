@@ -1,9 +1,11 @@
 /**
  * The claude harness (SPEC §10.3): `claude -p` (Claude Code, non-interactive) in the run's folder with the brief
- * as the prompt, `--output-format json`, a permission mode, the tools each capability may use, `--add-dir` for the
+ * as the prompt, `--output-format stream-json --verbose` (every message and tool call, one JSON line each, saved to
+ * `runs/<run>/transcript.jsonl`: the operator's record of what the agent ran, and the source of `run.cost`), a
+ * permission mode, the tools each capability may use, `--add-dir` for the
  * folders the run reads, `--model` from the crew, and the run's env without the calling session's `CLAUDECODE` /
  * `CLAUDE_CODE_*` variables. Detached in its own process group with a pid file; the reconciler enforces `time`
- * and sees a crash, and records `run.cost` from the JSON result once the process is gone.
+ * and sees a crash, and records `run.cost` from its transcript once the process is gone.
  *
  * Permissions (NOTES.md, Chunk 5b and its review): nobody is there to answer a prompt, so every tool a run needs is
  * granted up front and the rest are denied. Only a builder, which works in its own worktree, gets
@@ -115,7 +117,8 @@ export interface ClaudeCommand {
 /** The `claude -p` command line, env and cwd for a run. Pure. */
 export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
   const cap = capabilityOf(i.capability);
-  const cmd = [i.bin ?? "claude", "-p", i.brief, "--output-format", "json"];
+  // stream-json (which needs --verbose with -p): the transcript of every command the agent ran, kept in the run folder
+  const cmd = [i.bin ?? "claude", "-p", i.brief, "--output-format", "stream-json", "--verbose"];
   if (cap === "builder") cmd.push("--dangerously-skip-permissions");
   else {
     // no settings file (user, project, local) and no MCP server: nothing the agent wrote into a folder can widen this
@@ -134,23 +137,9 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
   return { cmd, env, cwd: i.cwd };
 }
 
-/** Tokens from `claude -p --output-format json`'s result, if it reports usage. */
-export function tokensOf(output: string): number | undefined {
-  // the result is one JSON line; anything printed after it (a warning) doesn't hide it
-  let usage: Record<string, unknown> | undefined;
-  for (const line of output.split("\n").reverse()) {
-    if (!line.trim().startsWith("{")) continue;
-    try {
-      const u = (JSON.parse(line) as { usage?: unknown } | null)?.usage;
-      if (u && typeof u === "object") {
-        usage = u as Record<string, unknown>;
-        break;
-      }
-    } catch {
-      // not JSON
-    }
-  }
-  if (!usage) return undefined;
+type Usage = Record<string, unknown>;
+
+function sumUsage(usage: Usage): number | undefined {
   const keys = ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
   let n = 0;
   let any = false;
@@ -164,9 +153,46 @@ export function tokensOf(output: string): number | undefined {
   return any ? n : undefined;
 }
 
-/** `runs/<run>/output.json`: what claude printed on stdout (the JSON result). */
+/**
+ * Tokens from a claude run's output: the `result` line's usage (the whole run) if claude printed one, else the sum
+ * of its assistant messages' usage in the stream (one per API call; a message split over several lines repeats its
+ * usage, so each message id counts once, its last line). A run stopped at `flaiwheel end` never prints a result, so
+ * its cost is what its messages reported up to then.
+ */
+export function tokensOf(output: string): number | undefined {
+  let result: Usage | undefined;
+  const messages = new Map<string, Usage>();
+  let anon = 0;
+  for (const line of output.split("\n")) {
+    if (!line.trim().startsWith("{")) continue;
+    let o: { type?: unknown; usage?: unknown; message?: { id?: unknown; usage?: unknown } } | null;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      continue; // not JSON
+    }
+    if (!o || typeof o !== "object") continue;
+    if (o.type === "assistant" && o.message && typeof o.message.usage === "object" && o.message.usage) {
+      const id = typeof o.message.id === "string" ? o.message.id : `#${anon++}`;
+      messages.set(id, o.message.usage as Usage);
+    } else if (o.usage && typeof o.usage === "object") result = o.usage as Usage;
+  }
+  if (result) return sumUsage(result);
+  let n = 0;
+  let any = false;
+  for (const u of messages.values()) {
+    const t = sumUsage(u);
+    if (t !== undefined) {
+      n += t;
+      any = true;
+    }
+  }
+  return any ? n : undefined;
+}
+
+/** `runs/<run>/transcript.jsonl`: what claude printed on stdout, the stream-json transcript of the run. */
 export function outputPath(home: string, run: string): string {
-  return join(homePaths(home).runDir(run), "output.json");
+  return join(homePaths(home).runDir(run), "transcript.jsonl");
 }
 
 /** `runs/<run>/stderr.log`: what claude printed on stderr, kept apart from the result. */
@@ -179,7 +205,7 @@ export function runPid(home: string, run: string): number | undefined {
   const f = homePaths(home).pid(run);
   if (!existsSync(f)) return undefined;
   const pid = Number(readFileSync(f, "utf8").trim());
-  return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  return Number.isInteger(pid) && pid > 1 ? pid : undefined; // never 1: kill(-1) is every process the user has
 }
 
 /** Whether a process group still has a member. */

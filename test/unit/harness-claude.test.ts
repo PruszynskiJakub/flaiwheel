@@ -41,14 +41,15 @@ function listAfter(cmd: string[], flag: string): string[] {
 }
 
 describe("claudeCommand", () => {
-  test("a builder: claude -p with the brief, json output, skip-permissions in its own worktree, add-dirs, the crew's model", () => {
+  test("a builder: claude -p with the brief, the stream-json transcript (live run 2), skip-permissions in its own worktree, add-dirs, the crew's model", () => {
     const c = build("builder", "opus");
     expect(c.cmd).toEqual([
       "claude",
       "-p",
       "# Brief: issue-1-r2\n",
       "--output-format",
-      "json",
+      "stream-json",
+      "--verbose",
       "--dangerously-skip-permissions",
       "--add-dir",
       "/home/runs/issue-1-r2",
@@ -163,13 +164,24 @@ describe("the Bash guard: flaiwheel commands only (live run 1, B2)", () => {
       expect([c, flaiwheelOnly(c)]).toEqual([c, { ok: true }]);
     }
   });
+  test("`2>&1` and `>&2` on flaiwheel commands pass (live run 2): they only join the command's own output", () => {
+    for (const c of ["flaiwheel check tests 2>&1", "flaiwheel status >&2", "flaiwheel check tests 2>&1; flaiwheel end ok", "flaiwheel news 2>&1 | flaiwheel status"]) {
+      expect([c, flaiwheelOnly(c)]).toEqual([c, { ok: true }]);
+    }
+  });
   test("anything else is refused: other programs, redirection, substitution, subshells, assignments, unclosed quotes", () => {
     const refused: Record<string, string> = {
       "git log --oneline -3": "`git` is not flaiwheel",
       "cat package.json test.sh; git log --oneline -3; flaiwheel check tests": "`cat` is not flaiwheel",
       "flaiwheel status && git diff --output=/tmp/x": "`git` is not flaiwheel",
       "flaiwheel status > /tmp/x": "a redirection",
-      "flaiwheel status 2>&1": "a redirection",
+      "flaiwheel status 2>&1 > /tmp/x": "a redirection",
+      "flaiwheel status 1>&2": "a redirection",
+      "flaiwheel status 2>&10": "a redirection",
+      "flaiwheel status 2>/dev/null": "a redirection",
+      'flaiwheel status "2">&1': "a redirection",
+      "flaiwheel status &>/tmp/x": "a redirection",
+      "flaiwheel status 2>&1 | tee /tmp/x": "`tee` is not flaiwheel",
       "flaiwheel end ok --note $(git log)": "command substitution",
       'flaiwheel end ok --note "$(cat x)"': "command substitution",
       "flaiwheel end ok --note `id`": "command substitution",
@@ -201,6 +213,14 @@ describe("tokensOf", () => {
   });
   test("a line printed after the result (stderr in the same file, a warning) doesn't hide the usage", () => {
     expect(tokensOf('{"type":"result","usage":{"input_tokens":10,"output_tokens":5}}\nwarning: something\n')).toBe(15);
+  });
+  test("a stream-json transcript without a result (the run was stopped at its end): each assistant message's usage once", () => {
+    const msg = (id: string, input: number, output: number) =>
+      JSON.stringify({ type: "assistant", message: { id, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 1 } } });
+    const stream = [JSON.stringify({ type: "system", subtype: "init" }), msg("m1", 10, 2), msg("m1", 10, 2), JSON.stringify({ type: "user" }), msg("m2", 20, 3), ""].join("\n");
+    expect(tokensOf(stream)).toBe(13 + 24);
+    // with a result line, the result's usage is the whole run
+    expect(tokensOf(`${stream}${JSON.stringify({ type: "result", usage: { input_tokens: 40, output_tokens: 7 } })}\n`)).toBe(47);
   });
   test("no usage or not JSON: nothing to record", () => {
     expect(tokensOf('{"type":"result"}')).toBeUndefined();

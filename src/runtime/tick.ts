@@ -19,11 +19,12 @@ import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
 import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/issue.io.ts";
 import { sha256 } from "../util/hash.ts";
 import { gitRaw } from "../util/git.ts";
-import type { SubjectContext } from "./context.ts";
+import { storyBranch, type SubjectContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
+import { branchHead, evidenceHead, stopEndedRuns } from "./ended.ts";
 import { dropSnapshot, launchSubject } from "./launch.ts";
 import { knownSubjects, subjectContext, type Runtime } from "./repo.ts";
-import { baseSensor, branchSensor, lastObserved, recordObservation } from "./sensors.ts";
+import { baseSensor, branchSensorAt, lastObserved, recordObservation } from "./sensors.ts";
 import { pidAlive, takeSubjectLock } from "./subject-lock.ts";
 import { entryLine, type SummaryContext } from "./summary.ts";
 import { writeWaiting } from "./waiting.ts";
@@ -75,6 +76,8 @@ class Tick {
   private readonly contexts = new Map<string, SubjectContext>();
   private readonly releases: (() => void)[] = [];
   private readonly busy = new Set<string>();
+  /** Subjects with an ended run whose process is still there: no worktree door crosses (NOTES, Live run 2, N1). */
+  private readonly lingering = new Set<string>();
   readonly out: Printer;
 
   constructor(
@@ -210,9 +213,17 @@ class Tick {
   reconcile(ctx: SubjectContext): void {
     ctx.journal.reload();
     this.out.flush(ctx);
-    const hook = faultHook(this.rt.env);
-    replayDoors(ctx, hook ? { afterEffect: hook } : {});
-    this.out.flush(ctx);
+    // an ended run's work is over: its group is killed before anything else touches the subject
+    const lingering = stopEndedRuns(ctx, readHistory(ctx.journal.entries));
+    if (lingering.length > 0) {
+      this.lingering.add(ctx.subject);
+      this.out.note(`${ctx.subject}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
+    } else {
+      this.lingering.delete(ctx.subject);
+      const hook = faultHook(this.rt.env);
+      replayDoors(ctx, hook ? { afterEffect: hook } : {});
+      this.out.flush(ctx);
+    }
     const h = readHistory(ctx.journal.entries);
     const time = h.pinned?.limits.time;
     for (const r of h.runs) {
@@ -220,7 +231,7 @@ class Tick {
       const pidFile = ctx.paths.pid(r.run);
       const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
       // the run's process group: the harness's process leads it, and whatever the agent started is in it
-      const alive = Number.isInteger(pid) && pid > 0 && pidAlive(-pid);
+      const alive = Number.isInteger(pid) && pid > 1 && pidAlive(-pid);
       if (!alive) {
         ctx.journal.append("runtime", { kind: "run.crashed", data: { run: r.run } });
       } else if (time !== undefined && this.now() - Date.parse(r.started.at) > time) {
@@ -263,7 +274,15 @@ class Tick {
   private refresh(ctx: SubjectContext, graph: FlatGraph): void {
     // a branch with nothing of its own yet (the worktree was just cut, the run committed nothing) is not news:
     // its first observation is the first diff; after that an empty diff (a revert) is recorded like any change
-    const branch = branchSensor(ctx);
+    // a builder's evidence is for the branch at its end; a commit after the end is observed once that is recorded
+    const at = evidenceHead(ctx, readHistory(ctx.journal.entries));
+    const head = at ? branchHead(ctx) : undefined;
+    if (at && head !== undefined && head !== at.head) {
+      this.out.print(
+        `${ctx.subject}: ${storyBranch(ctx.subject)} moved after ${at.run} ended (${at.head.slice(0, 7)} -> ${head.slice(0, 7)}): its evidence is for ${at.head.slice(0, 7)}, the later commits are checked and reviewed as a new change`,
+      );
+    }
+    const branch = branchSensorAt(ctx, at?.head);
     const empty = (branch?.value as { diff?: unknown } | undefined)?.diff === null;
     if (branch && !(empty && !lastObserved(ctx.journal.entries, branch.sensor))) recordObservation(ctx, branch);
     const states = goalStates(ctx.journal.entries, graph);
@@ -285,7 +304,9 @@ class Tick {
         if (!graph) return;
         this.refresh(ctx, graph);
         this.out.flush(ctx);
-        const actions = step(ctx.journal.entries, graph, this.now());
+        // the kernel gates worktree doors on the journal's live run; an ended run's process still there is the runtime's to know
+        const lingering = this.lingering.has(ctx.subject);
+        const actions = step(ctx.journal.entries, graph, this.now()).filter((a) => !(lingering && a.type === "cross_door" && a.touchesWorktree));
         if (actions.length === 0) return;
         for (const a of actions) {
           this.execute(ctx, graph, a);

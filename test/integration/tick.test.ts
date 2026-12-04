@@ -285,4 +285,28 @@ describe("reconcile (SPEC §12 step 2)", () => {
     expect(w.waitingMd()).toContain("issue #7");
     expect(w.waitingMd()).toContain("not JSON");
   });
+
+  test("a builder's commit after `end ok` is not its work: its evidence is for the head at its end, the later commit is a new change (live run 2, N1)", () => {
+    const builder = [...HAPPY.builder![0]!, { write: { path: "late.txt", content: "late\n" } }, { commit: "late" }];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [builder] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    const t = w.tick();
+    const atEnd = readFileSync(`${w.home}/runs/issue-1-r2/head-at-end`, "utf8").trim();
+    const head = git(["rev-parse", "story/issue-1"], { cwd: w.repo }).trim();
+    expect(atEnd).not.toBe(head);
+    expect(git(["log", "-1", "--format=%s", atEnd], { cwd: w.repo }).trim()).toBe("add ok.txt");
+    expect(t).toContain(
+      `issue-1: story/issue-1 moved after issue-1-r2 ended (${atEnd.slice(0, 7)} -> ${head.slice(0, 7)}): its evidence is for ${atEnd.slice(0, 7)}, the later commits are checked and reviewed as a new change`,
+    );
+    const entries = w.entries();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = (e: { data: unknown }) => e.data as Record<string, any>;
+    const code = entries.find((e) => e.kind === "evidence" && data(e).goal === "code")!;
+    const tree = (sha: string) => git(["rev-parse", `${sha}^{tree}`], { cwd: w!.repo }).trim();
+    expect(data(code).product.tree).toBe(tree(atEnd));
+    // the branch at the later commit is observed after the evidence: the code changed since the run's end
+    const later = entries.find((e) => e.kind === "observed" && data(e).sensor === "branch" && data(e).value.tree === tree(head))!;
+    expect(later.seq).toBeGreaterThan(code.seq);
+  });
 });

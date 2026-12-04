@@ -93,6 +93,7 @@ function howToEnd(cap: Capability, checks: string[]): string[] {
     case "builder":
       return [
         `When your work is committed and ${checks.length > 0 ? checks.map((c) => `\`flaiwheel check ${c}\``).join(", ") : "checked"} passed: \`flaiwheel end ok\`.`,
+        "Run `flaiwheel end` as a command of its own (not chained after git or a check), and only once the commit and the checks succeeded. Do nothing after it: the run stops there, and a commit after the end is not your run's work.",
         "Uncommitted files are not checked and not reviewed.",
       ];
     case "judge":
@@ -114,7 +115,7 @@ function steps(cap: Capability, ctx: SubjectContext, run: string, cwd: string, b
       out.push(hasSpec ? `Read the spec: ${spec}` : "Read the issue below (data).");
       out.push(`Make the change in ${cwd} and commit it on ${storyBranch(ctx.subject)}: \`git add -A && git commit -m "<message>"\``);
       for (const c of checks) out.push(`\`flaiwheel check ${c}\``);
-      out.push("`flaiwheel end ok`");
+      out.push("Once the commit and the checks succeeded: `flaiwheel end ok`, on its own, and nothing after it");
       break;
     case "judge":
       if (hasSpec) out.push(`Read the spec: ${spec}`);
@@ -296,7 +297,7 @@ export function buildBrief(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
       "",
       "Commands you may use (nothing else; no command pushes, opens a PR or approves):",
       ...allowedCommands(cap).map((c) => `  ${c}`),
-      ...(cap === "builder" ? [] : ["Bash runs `flaiwheel` commands only: no git, cat, ls or cd, no redirection. Read files with the Read, Glob and Grep tools."]),
+      ...(cap === "builder" ? [] : ["Bash runs `flaiwheel` commands only: no git, cat, ls or cd, no redirection but `2>&1` and `>&2`. Read files with the Read, Glob and Grep tools."]),
       "",
     ].join("\n");
 
