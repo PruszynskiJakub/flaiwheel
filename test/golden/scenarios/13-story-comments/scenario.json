@@ -1,0 +1,95 @@
+{
+  "description": "GOLDENS.md scenario 13, story-comments: a person's PR comment gets one rework, then flaiwheel waits for them.",
+  "steps": [
+    {
+      "tick": 1
+    },
+    {
+      "tick": 1
+    },
+    {
+      "owner": [
+        "approve",
+        "issue-1",
+        "spec-approved"
+      ]
+    },
+    {
+      "tick": 1
+    },
+    {
+      "tick": 1
+    },
+    {
+      "fact": "waiting-md",
+      "contains": [
+        "ready-approved"
+      ],
+      "note": "as story-happy up to waiting ready-approved"
+    },
+    {
+      "world": [
+        "comment",
+        "1",
+        "please also check for a trailing newline"
+      ],
+      "label": "comment on PR 1"
+    },
+    {
+      "tick": 4
+    },
+    {
+      "fact": "runs",
+      "capabilities": [
+        "writer",
+        "builder",
+        "judge",
+        "builder",
+        "judge"
+      ],
+      "note": "exactly one builder rework for c1, then the judge again"
+    },
+    {
+      "fact": "journal",
+      "kind": "run.planned",
+      "count": 5,
+      "note": "one rework per failure: c1 stayed open, and no second builder was planned"
+    },
+    {
+      "fact": "path",
+      "path": "<home>/runs/issue-1-r4/brief-quotes-c1",
+      "exists": true,
+      "note": "the rework brief quotes the comment as data (the builder's script touches this marker only when its brief contains the comment's text)"
+    },
+    {
+      "fact": "waiting-md",
+      "contains": [
+        "comments",
+        "ready-approved"
+      ],
+      "note": "waiting for the world on comments and for the owner on ready-approved"
+    },
+    {
+      "world": [
+        "resolve",
+        "1",
+        "c1"
+      ],
+      "label": "resolve comment c1 on PR 1"
+    },
+    {
+      "tick": 1
+    },
+    {
+      "fact": "journal",
+      "kind": "run.planned",
+      "count": 5,
+      "note": "the last tick plans nothing"
+    },
+    {
+      "fact": "journal",
+      "count": 43,
+      "note": "the last tick appends only the observation (issue-1:43)"
+    }
+  ]
+}

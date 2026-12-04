@@ -1,0 +1,21 @@
+{
+  "writer": [
+    [
+      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "sh": "grep -q 'also handle an empty file' \"$FLAIWHEEL_BRIEF\" && printf 'An empty ok.txt must fail test.sh.\\n' >> spec.md" },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "builder": [
+    [
+      { "cli": ["brief"] },
+      { "write": { "path": "ok.txt", "content": "ok\n" } },
+      { "commit": "add ok.txt" },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ]
+  ]
+}

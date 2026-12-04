@@ -1,0 +1,43 @@
+$ flaiwheel tick
+…
+
+$ flaiwheel approve issue-1 spec-approved
+…
+
+$ flaiwheel tick
+…
+issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+  | …
+  | commit "add ok.txt"
+  | $ flaiwheel why pr
+  |   pr: blocked
+  |     needs review: blocked
+  |       needs tests: blocked
+  |         on code: producing (your run, issue-1-r2)
+  |   pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.
+  |   news: none
+  | $ flaiwheel check tests
+  |   tests passed at T1 (…)
+  | …
+  | $ flaiwheel end ok
+  | …
+issue-1:12 runtime evidence tests ok · tree T1 (asked by issue-1-r2)
+issue-1:13 agent:issue-1-r2 run.ended ok
+issue-1:14 world observed branch story/issue-1 · D1 T1
+issue-1:15 runtime evidence code ok · D1 T1 (issue-1-r2)
+issue-1:16 runtime run.planned issue-1-r3 judge for review: due, never produced
+
+$ flaiwheel tick
+issue-1:17 runtime run.started issue-1-r3 judge (scripted, snapshot at T1)
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:18)
+  |   news: none
+  | [agent issue-1-r3 exited 0]
+issue-1:18 agent:issue-1-r3 run.ended ok
+issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
+issue-1:20 runtime door.requested open-pr issue-1/pr/1
+issue-1:21 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:22 world observed pr-comments #1 · 0 open
+issue-1:23 runtime door.requested update-branch issue-1/up-to-date/1
+issue-1:24 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:25 runtime waiting ready-approved for owner · diff D1

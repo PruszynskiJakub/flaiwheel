@@ -1,0 +1,88 @@
+$ flaiwheel tick
+issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
+issue-1:2 runtime subject.started story "Add ok file" (issue #1, 11 goals pinned)
+issue-1:3 world observed base main C0
+issue-1:4 runtime run.planned issue-1-r1 writer for spec: due, never produced
+issue-1:5 runtime run.started issue-1-r1 writer (scripted, subject folder)
+  | write spec.md (69 bytes)
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:6)
+  |   news: none
+  | [agent issue-1-r1 exited 0]
+issue-1:6 agent:issue-1-r1 run.ended ok
+issue-1:7 runtime evidence spec ok · text H1 (issue-1-r1)
+issue-1:8 runtime waiting spec-approved for owner · spec H1
+
+$ flaiwheel tick
+nothing to do
+
+$ flaiwheel approve issue-1 spec-approved
+approved spec-approved · spec H1 (issue-1:9)
+
+$ flaiwheel tick
+issue-1:10 runtime run.planned issue-1-r2 builder for code: due, never produced
+issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+  | $ flaiwheel brief
+  |   …
+  | write ok.txt (3 bytes)
+  | commit "add ok.txt"
+  | $ flaiwheel check tests
+  |   tests passed at T1 (log: <tmp>/home/logs/issue-1-r2-tests-1.log)
+  |   news: 1 new since seq 11 (evidence)
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:13)
+  |   news: none
+  | [agent issue-1-r2 exited 0]
+issue-1:12 runtime evidence tests ok · tree T1 (asked by issue-1-r2)
+issue-1:13 agent:issue-1-r2 run.ended ok
+issue-1:14 world observed branch story/issue-1 · D1 T1
+issue-1:15 runtime evidence code ok · D1 T1 (issue-1-r2)
+issue-1:16 runtime run.planned issue-1-r3 judge for review: due, never produced
+
+$ flaiwheel tick
+issue-1:17 runtime run.started issue-1-r3 judge (scripted, snapshot at T1)
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:18)
+  |   news: none
+  | [agent issue-1-r3 exited 0]
+issue-1:18 agent:issue-1-r3 run.ended ok
+issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
+issue-1:20 runtime door.requested open-pr issue-1/pr/1
+issue-1:21 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:22 world observed pr-comments #1 · 0 open
+issue-1:23 runtime door.requested update-branch issue-1/up-to-date/1
+issue-1:24 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:25 runtime waiting ready-approved for owner · diff D1
+
+$ world: push-base ok.txt
+
+$ flaiwheel tick
+issue-1:26 world observed base main C2
+issue-1:27 runtime door.requested update-branch issue-1/up-to-date/2
+issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt
+issue-1:29 runtime run.planned issue-1-r4 builder for up-to-date: failed (merge conflict: ok.txt), rework 1 of 2
+
+$ flaiwheel tick
+issue-1:30 runtime run.started issue-1-r4 builder (scripted, worktree at T1)
+  | git merge origin/main → conflict in ok.txt, resolved to "ok"
+  | commit "merge main"
+  | …
+issue-1:31 agent:issue-1-r4 run.ended ok
+issue-1:32 world observed branch story/issue-1 · D2 T3
+issue-1:33 runtime evidence code ok · D2 T3 (issue-1-r4)
+issue-1:34 runtime evidence tests ok · tree T3
+issue-1:35 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
+
+$ flaiwheel tick
+issue-1:36 runtime run.started issue-1-r5 judge (scripted, snapshot at T3)
+  | …
+issue-1:37 agent:issue-1-r5 run.ended ok
+issue-1:38 runtime evidence review ok · diff D2, 0 open findings (issue-1-r5)
+issue-1:39 runtime door.requested open-pr issue-1/pr/2
+issue-1:40 runtime door.finished open-pr issue-1/pr/2 ok · pushed T3 to PR #1
+issue-1:41 runtime door.requested update-branch issue-1/up-to-date/3
+issue-1:42 runtime door.finished update-branch issue-1/up-to-date/3 ok · already contains C2
+issue-1:43 runtime waiting ready-approved for owner · diff D2
+
+$ flaiwheel status issue-1
+…

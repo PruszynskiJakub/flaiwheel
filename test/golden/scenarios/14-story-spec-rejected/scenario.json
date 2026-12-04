@@ -1,0 +1,14 @@
+{
+  "description": "GOLDENS.md scenario 14, story-spec-rejected: a rejection reworks the writer and is not counted.",
+  "steps": [
+    { "tick": 1 },
+    { "owner": ["reject", "issue-1", "spec-approved", "--note", "also handle an empty file"] },
+    { "tick": 1 },
+    { "fact": "journal", "kind": "run.started", "count": 2, "note": "the rejection planned one writer rework, nothing else" },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "owner": ["status", "issue-1"], "out": "status.txt" },
+    { "fact": "runs", "capabilities": ["writer", "writer", "builder"], "note": "the rejection reworks the writer, then the builder starts" },
+    { "fact": "journal", "kind": "escalated", "count": 0, "note": "the rejection is not counted against the rework limit" }
+  ]
+}

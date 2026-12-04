@@ -1,0 +1,22 @@
+{
+  "description": "GOLDENS.md scenario 10, triage-batch: two triage subjects; a non-matching issue ignored.",
+  "issues": {
+    "1": { "title": "Crash on start", "body": "The app crashes on start." },
+    "2": { "title": "Make it purple", "body": "Please make it purple." },
+    "3": { "title": "Not mine", "labels": ["flaiwheel"], "assignee": "someone-else", "body": "Someone else's work." }
+  },
+  "steps": [
+    { "tick": 1 },
+    { "tick": 1 },
+    { "owner": ["status"] },
+    { "fact": "journal", "subject": "issue-1", "kind": "outcome.recorded", "count": 1, "note": "issue #1: the decider recorded one outcome (accept)" },
+    { "fact": "journal", "subject": "issue-1", "kind": "door.finished", "count": 1, "note": "issue #1: one label door crossing (triage:accept, 1 comment)" },
+    { "fact": "journal", "subject": "issue-2", "kind": "door.finished", "count": 1, "note": "issue #2: one label door crossing (triage:wont-fix)" },
+    { "fact": "issue", "number": 1, "labels": ["triage:accept"], "comments": 1, "note": "issue #1 has triage:accept and one comment" },
+    { "fact": "issue", "number": 2, "labels": ["triage:wont-fix"], "note": "issue #2 has triage:wont-fix" },
+    { "fact": "journal", "subject": "issue-3", "exists": false, "note": "no journal for issue #3: it matches no policy" },
+    { "fact": "runs", "subject": "issue-1", "capabilities": ["decider"] },
+    { "fact": "runs", "subject": "issue-2", "capabilities": ["decider"] },
+    { "fact": "waiting-md", "empty": true, "note": "nothing waits: both subjects closed" }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "description": "GOLDENS.md scenario 17, story-merge-wait-limit: the forge never merges; the wait limit escalates.",
+  "steps": [
+    { "tick": 1 },
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "tick": 1 },
+    { "owner": ["status", "issue-1"] },
+    { "owner": ["approve", "issue-1", "ready-approved"] },
+    { "tick": 1 },
+    { "fact": "waiting-md", "contains": ["Waiting on the world", "PR #1"], "note": "waiting.md lists the world wait for PR #1 under the waits on the world" },
+    { "advance": "4d" },
+    { "tick": 1 },
+    { "fact": "journal", "kind": "escalated", "count": 1, "note": "the wait limit escalated once" },
+    { "owner": ["approve", "issue-1", "escalation"] },
+    { "advance": "2d" },
+    { "tick": 1 },
+    { "fact": "journal", "kind": "escalated", "count": 1, "note": "the approved escalation restarted the wait clock: 2 days later (6 days after the wait began) no second escalation" },
+    { "fact": "waiting-md", "contains": ["Waiting on the world", "PR #1"], "lacks": ["escalation"], "note": "waiting.md lists the world wait for PR #1 again, the escalation is gone" },
+    { "world": ["merge", "1"], "label": "merge PR 1" },
+    { "tick": 1 },
+    { "fact": "prs", "count": 1, "states": ["merged"] },
+    { "fact": "waiting-md", "empty": true }
+  ]
+}

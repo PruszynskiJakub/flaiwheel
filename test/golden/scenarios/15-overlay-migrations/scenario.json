@@ -1,0 +1,20 @@
+{
+  "description": "GOLDENS.md scenario 15, overlay-migrations: an overlay adds an approval; people last; explain.",
+  "team": "overlays:\n  - if: paths(migrations/**)\n    goals:\n      migration-approved: { approve: owner, on: code }\n      ready: { needs: [migration-approved] }\n",
+  "steps": [
+    { "owner": ["policy", "explain", "story", "--paths", "migrations/001.sql"] },
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "fact": "journal", "kind": "waiting", "count": 1, "note": "migration-approved not asked before the review held: after the builder only spec-approved was ever waited for" },
+    { "fact": "waiting-md", "lacks": ["migration-approved"], "note": "migration-approved not asked before the review held" },
+    { "tick": 1 },
+    { "fact": "waiting-md", "contains": ["migration-approved", "ready-approved"], "note": "waiting.md lists both approvals" },
+    { "owner": ["approve", "issue-1", "migration-approved"] },
+    { "owner": ["approve", "issue-1", "ready-approved"] },
+    { "tick": 1 },
+    { "owner": ["policy", "explain", "story", "--paths", "src/x.ts"], "out": "explain-src.txt" },
+    { "fact": "prs", "count": 1, "states": ["open"], "note": "one PR, marked ready, not merged" },
+    { "fact": "journal", "kind": "door.requested", "count": 3, "note": "open-pr, update-branch, mark-ready" }
+  ]
+}

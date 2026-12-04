@@ -1,0 +1,12 @@
+{
+  "description": "GOLDENS.md scenario 3, story-review-rework: blocking finding, rework, a judge resolves it. The rework builder (issue-1-r4) writes its fix only if its brief names F1 and its title and `flaiwheel resolve F1` is refused with exit 3 and 'resolve is a judge command' (its sh step); otherwise it commits nothing and the transcript's T2/D2 lines fail.",
+  "steps": [
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 5 },
+    { "fact": "prs", "count": 1, "note": "one PR" },
+    { "fact": "journal", "kind": "finding.resolved", "count": 1, "note": "only the second judge resolved F1; the builder's resolve wrote nothing" },
+    { "fact": "runs", "capabilities": ["writer", "builder", "judge", "builder", "judge"] },
+    { "fact": "waiting-md", "contains": ["ready-approved"] }
+  ]
+}

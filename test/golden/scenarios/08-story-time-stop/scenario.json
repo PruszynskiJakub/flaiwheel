@@ -1,0 +1,18 @@
+{
+  "description": "GOLDENS.md scenario 8, story-time-stop: run killed at the time limit, escalation approved.",
+  "team": "overlays:\n  - limits: { time: 2s }\n",
+  "steps": [
+    { "tick": 1 },
+    { "fact": "waiting-md", "contains": ["spec-approved"], "lacks": ["escalation"], "note": "after tick 1 only the spec approval waits" },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "fact": "waiting-md", "contains": ["escalation"], "note": "waiting.md named the escalation after the tick that stopped the run (the paper says 'after tick 1'; see known-differences.md)" },
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "escalation"] },
+    { "tick": 1 },
+    { "tick": 1 },
+    { "fact": "prs", "count": 1, "note": "one PR" },
+    { "fact": "journal", "kind": "escalated", "count": 1, "note": "the stop escalated once" },
+    { "fact": "runs", "capabilities": ["writer", "builder", "builder", "judge"], "note": "the stopped builder, then a builder that finishes in time, then the judge" }
+  ]
+}

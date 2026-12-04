@@ -1,0 +1,32 @@
+{
+  "writer": [
+    [
+      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "builder": [
+    [
+      { "write": { "path": "ok.txt", "content": "ok\n" } },
+      { "commit": "add ok.txt" },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "sh": "grep -qF F1 \"$FLAIWHEEL_BRIEF\" && grep -qF 'ok.txt has no trailing newline check' \"$FLAIWHEEL_BRIEF\" && { flaiwheel resolve F1 >resolve.out 2>&1; test $? -eq 3; } && grep -qF 'resolve is a judge command' resolve.out && rm resolve.out && printf 'ok.txt must end with a newline.\\n' > NEWLINE.md" },
+      { "commit": "fix F1" },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "judge": [
+    [
+      { "cli": ["finding", "ok.txt has no trailing newline check", "--blocking"] },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "cli": ["resolve", "F1"] },
+      { "cli": ["end", "ok"] }
+    ]
+  ]
+}

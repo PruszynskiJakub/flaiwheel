@@ -1,0 +1,12 @@
+{
+  "decider": [
+    [
+      { "cli": ["outcome", "accept", "--note", "Reproducible crash; clear enough to plan."] },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "cli": ["outcome", "wont-fix", "--note", "Colour is a matter of taste; not planned."] },
+      { "cli": ["end", "ok"] }
+    ]
+  ]
+}

@@ -1,0 +1,21 @@
+…
+
+$ flaiwheel tick
+issue-1:10 runtime run.planned issue-1-r2 builder for code: due, never produced
+issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+  | sleep 5000 ms
+  | killed at the run time limit (2000 ms)
+issue-1:12 runtime run.stopped issue-1-r2 time
+issue-1:13 runtime escalated run issue-1-r2 stopped at the time limit (2 s)
+issue-1:14 runtime waiting escalation for owner
+
+$ flaiwheel tick
+nothing to do
+
+$ flaiwheel approve issue-1 escalation
+approved escalation (issue-1:15)
+
+$ flaiwheel tick
+issue-1:16 runtime run.planned issue-1-r3 builder for code: due, never produced
+issue-1:17 runtime run.started issue-1-r3 builder (scripted, worktree at T0)
+…  finishes in time; judge; PR #1

@@ -1,0 +1,22 @@
+{
+  "description": "GOLDENS.md scenario 16, story-policy-pinned: a team file edited mid-flight; the pin holds until migrate.",
+  "steps": [
+    { "tick": 1 },
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "tick": 1 },
+    { "edit": { "path": ".flaiwheel/team.yaml", "content": "overlays:\n  - goals:\n      second-review: { by: judge, on: code, needs: [tests], rework: builder }\n      pr: { needs: [second-review] }\n" } },
+    { "tick": 1 },
+    { "fact": "journal", "count": 25, "note": "the tick after the edit changed nothing (the pin held)" },
+    { "owner": ["status", "issue-1"] },
+    { "owner": ["policy", "migrate", "issue-1"] },
+    { "tick": 2 },
+    { "fact": "runs", "capabilities": ["writer", "builder", "judge", "judge"], "note": "after the migration only second-review was produced: no second builder" },
+    { "fact": "journal", "kind": "evidence", "count": 5, "note": "spec, tests, code, review, second-review: no tests rerun" },
+    { "fact": "prs", "count": 1, "states": ["open"], "note": "no new PR" },
+    { "fact": "journal", "kind": "door.requested", "count": 2, "note": "open-pr and update-branch once each, nothing crossed again" },
+    { "fact": "journal", "kind": "waiting", "count": 2, "note": "ready-approved is still the one wait (at D1): not asked again" },
+    { "fact": "waiting-md", "contains": ["ready-approved"], "lacks": ["second-review", "spec-approved"], "note": "ready-approved is still the one wait" }
+  ]
+}

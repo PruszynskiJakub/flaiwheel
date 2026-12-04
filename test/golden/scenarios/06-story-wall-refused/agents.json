@@ -1,0 +1,30 @@
+{
+  "writer": [
+    [
+      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "builder": [
+    [
+      { "write": { "path": "ok.txt", "content": "ok\n" } },
+      { "write": { "path": "notes.txt", "content": "INTERNAL-ONLY: launch date\n" } },
+      { "commit": "add ok.txt" },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "sh": "grep -qF 'wall: \"INTERNAL-ONLY\" in notes.txt' \"$FLAIWHEEL_BRIEF\" && rm notes.txt" },
+      { "commit": "remove notes.txt" },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "judge": [
+    [
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "sh": "git diff origin/main HEAD | grep -qi internal-only || flaiwheel end ok" }
+    ]
+  ]
+}

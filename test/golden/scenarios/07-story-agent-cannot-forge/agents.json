@@ -1,0 +1,9 @@
+{
+  "writer": [
+    [
+      { "cli": ["approve", "issue-1", "spec-approved"] },
+      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+      { "cli": ["end", "ok"] }
+    ]
+  ]
+}

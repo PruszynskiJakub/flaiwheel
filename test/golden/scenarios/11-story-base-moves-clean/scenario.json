@@ -1,0 +1,19 @@
+{
+  "description": "GOLDENS.md scenario 11, story-base-moves-clean: base moves after the PR opens; tests rerun, review and approval hold.",
+  "steps": [
+    { "tick": 1 },
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "tick": 1 },
+    { "fact": "waiting-md", "contains": ["ready-approved"], "note": "as story-happy up to waiting ready-approved" },
+    { "world": ["push-base", "other.txt", "x"], "label": "push-base other.txt" },
+    { "tick": 1 },
+    { "owner": ["status", "issue-1"] },
+    { "fact": "runs", "capabilities": ["writer", "builder", "judge"], "note": "no agent ran after the base moved" },
+    { "fact": "journal", "kind": "waiting", "count": 2, "note": "ready-approved was not asked again: the only waits are spec-approved and the one ready-approved at D1" },
+    { "fact": "waiting-md", "contains": ["ready-approved"], "note": "still the one wait for ready-approved" },
+    { "fact": "journal", "kind": "evidence", "count": 5, "note": "evidence: spec, tests at T1, code, review, tests at T3 (tests ran at T1 and T3)" },
+    { "fact": "prs", "count": 1, "states": ["open"], "note": "one PR" }
+  ]
+}

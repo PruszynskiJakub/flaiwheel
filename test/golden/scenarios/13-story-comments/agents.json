@@ -1,0 +1,86 @@
+{
+  "writer": [
+    [
+      {
+        "write": {
+          "path": "spec.md",
+          "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n"
+        }
+      },
+      {
+        "cli": [
+          "end",
+          "ok"
+        ]
+      }
+    ]
+  ],
+  "builder": [
+    [
+      {
+        "cli": [
+          "brief"
+        ]
+      },
+      {
+        "write": {
+          "path": "ok.txt",
+          "content": "ok\n"
+        }
+      },
+      {
+        "commit": "add ok.txt"
+      },
+      {
+        "cli": [
+          "check",
+          "tests"
+        ]
+      },
+      {
+        "cli": [
+          "end",
+          "ok"
+        ]
+      }
+    ],
+    [
+      {
+        "sh": "grep -q 'please also check for a trailing newline' \"$FLAIWHEEL_BRIEF\" && touch \"$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/brief-quotes-c1\""
+      },
+      {
+        "write": {
+          "path": "test.sh",
+          "content": "grep -qx ok ok.txt && test -z \"$(tail -c 1 ok.txt)\"\n"
+        }
+      },
+      {
+        "commit": "check for a trailing newline"
+      },
+      {
+        "cli": [
+          "end",
+          "ok"
+        ]
+      }
+    ]
+  ],
+  "judge": [
+    [
+      {
+        "cli": [
+          "end",
+          "ok"
+        ]
+      }
+    ],
+    [
+      {
+        "cli": [
+          "end",
+          "ok"
+        ]
+      }
+    ]
+  ]
+}

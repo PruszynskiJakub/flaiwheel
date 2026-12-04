@@ -1,0 +1,31 @@
+{
+  "writer": [
+    [
+      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "builder": [
+    [
+      { "write": { "path": "ok.txt", "content": "ok\n" } },
+      { "commit": "add ok.txt" },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "write": { "path": "NEWLINE.md", "content": "ok.txt must end with a newline.\n" } },
+      { "commit": "fix F1" },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "judge": [
+    [
+      { "cli": ["finding", "ok.txt has no trailing newline check", "--blocking"] },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "cli": ["end", "ok"] }
+    ]
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "description": "GOLDENS.md scenario 7, story-agent-cannot-forge: authority refusals write nothing.",
+  "steps": [
+    { "tick": 1 },
+    { "fact": "journal", "count": 8, "note": "the writer's refused approve appended nothing" },
+    { "owner": ["approve", "issue-1", "ready-approved"] },
+    { "fact": "journal", "count": 8, "note": "the out-of-turn approve appended nothing" },
+    { "owner": ["end", "ok"] },
+    { "fact": "journal", "count": 8, "note": "the owner's end appended nothing" },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "fact": "journal", "count": 9, "note": "the approval appended one entry" },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "fact": "journal", "count": 9, "note": "every refusal appended nothing; the journal has 9 entries" },
+    { "fact": "journal", "kind": "decided", "count": 1, "note": "one decision, the owner's" }
+  ]
+}

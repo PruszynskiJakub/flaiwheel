@@ -1,0 +1,22 @@
+…
+issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
+issue-1:20 runtime door.requested open-pr issue-1/pr/1
+issue-1:21 runtime door.finished open-pr issue-1/pr/1 failed · wall: "INTERNAL-ONLY" in notes.txt
+issue-1:22 runtime run.planned issue-1-r4 builder for pr: failed (wall: "INTERNAL-ONLY" in notes.txt), rework 1 of 2
+
+$ flaiwheel tick
+issue-1:23 runtime run.started issue-1-r4 builder (scripted, worktree at T1)
+  | …
+  | commit "remove notes.txt"
+  | …
+issue-1:24 agent:issue-1-r4 run.ended ok
+issue-1:25 world observed branch story/issue-1 · D2 T2
+issue-1:26 runtime evidence code ok · D2 T2 (issue-1-r4)
+issue-1:27 runtime evidence tests ok · tree T2
+issue-1:28 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
+
+$ flaiwheel tick
+…  judge ok at D2
+issue-1:32 runtime door.requested open-pr issue-1/pr/2
+issue-1:33 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 (draft) at T2
+…

@@ -1,0 +1,70 @@
+{
+  "description": "GOLDENS.md scenario 6, story-wall-refused: wall hit, rework, clean PR.",
+  "team": "overlays:\n  - goals: { pr: { with: { wall: [INTERNAL-ONLY] } } }\n",
+  "steps": [
+    {
+      "tick": 1
+    },
+    {
+      "owner": [
+        "approve",
+        "issue-1",
+        "spec-approved"
+      ]
+    },
+    {
+      "tick": 1
+    },
+    {
+      "tick": 1
+    },
+    {
+      "fact": "path",
+      "path": "<repo>/../remote.git/refs/heads/story/issue-1",
+      "exists": false,
+      "note": "nothing reached the remote before the wall"
+    },
+    {
+      "fact": "prs",
+      "count": 0,
+      "note": "no PR opened at the wall hit"
+    },
+    {
+      "tick": 1
+    },
+    {
+      "tick": 1
+    },
+    {
+      "fact": "path",
+      "path": "<repo>/../remote.git/refs/heads/story/issue-1",
+      "exists": true,
+      "note": "the clean branch was pushed once the wall passed"
+    },
+    {
+      "fact": "prs",
+      "count": 1,
+      "states": [
+        "open"
+      ],
+      "note": "one PR"
+    },
+    {
+      "fact": "journal",
+      "kind": "door.requested",
+      "count": 3,
+      "note": "open-pr twice (pr/1 failed at the wall, pr/2 ok) and update-branch once: the push was crossed once"
+    },
+    {
+      "fact": "runs",
+      "capabilities": [
+        "writer",
+        "builder",
+        "judge",
+        "builder",
+        "judge"
+      ],
+      "note": "the second builder is the wall rework; its agents.json script removes notes.txt only if its brief names the term and the file"
+    }
+  ]
+}

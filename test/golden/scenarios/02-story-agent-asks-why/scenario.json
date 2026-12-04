@@ -1,0 +1,11 @@
+{
+  "description": "GOLDENS.md scenario 2, story-agent-asks-why: the builder asks about pr before checking anything; nothing is written.",
+  "steps": [
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "tick": 1 },
+    { "fact": "prs", "count": 1, "note": "one PR, opened only after the review (the transcript orders it after issue-1:19)" },
+    { "fact": "journal", "count": 25, "note": "as story-happy up to waiting ready-approved; why appended nothing" }
+  ]
+}

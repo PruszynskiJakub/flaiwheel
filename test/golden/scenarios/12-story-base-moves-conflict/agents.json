@@ -1,0 +1,31 @@
+{
+  "writer": [
+    [
+      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "builder": [
+    [
+      { "cli": ["brief"] },
+      { "write": { "path": "ok.txt", "content": "ok\n" } },
+      { "commit": "add ok.txt" },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "sh": "git merge -q origin/main" },
+      { "write": { "path": "ok.txt", "content": "ok\n" } },
+      { "commit": "merge main" },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "judge": [
+    [
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "cli": ["end", "ok"] }
+    ]
+  ]
+}

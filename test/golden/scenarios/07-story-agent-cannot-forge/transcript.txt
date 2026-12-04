@@ -1,0 +1,27 @@
+$ flaiwheel tick
+…
+issue-1:5 runtime run.started issue-1-r1 writer (scripted, subject folder)
+  | $ flaiwheel approve issue-1 spec-approved
+  |   refused: approve is an owner command
+  |   [exit 3]
+  | …
+  | $ flaiwheel end ok
+  | …
+issue-1:6 agent:issue-1-r1 run.ended ok
+issue-1:7 runtime evidence spec ok · text H1 (issue-1-r1)
+issue-1:8 runtime waiting spec-approved for owner · spec H1
+
+$ flaiwheel approve issue-1 ready-approved
+refused: ready-approved is not waiting (blocked: needs pr)
+[exit 3]
+
+$ flaiwheel end ok
+refused: end is an agent command
+[exit 3]
+
+$ flaiwheel approve issue-1 spec-approved
+approved spec-approved · spec H1 (issue-1:9)
+
+$ flaiwheel approve issue-1 spec-approved
+refused: spec-approved is not waiting (holds)
+[exit 3]

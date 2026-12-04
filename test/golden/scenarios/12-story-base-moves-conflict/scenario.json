@@ -1,0 +1,83 @@
+{
+  "description": "GOLDENS.md scenario 12, story-base-moves-conflict: the base merge conflicts; the builder resolves it; review and approval go round again.",
+  "steps": [
+    {
+      "tick": 1
+    },
+    {
+      "tick": 1
+    },
+    {
+      "owner": [
+        "approve",
+        "issue-1",
+        "spec-approved"
+      ]
+    },
+    {
+      "tick": 1
+    },
+    {
+      "tick": 1
+    },
+    {
+      "fact": "waiting-md",
+      "contains": [
+        "ready-approved"
+      ],
+      "note": "as story-happy up to waiting ready-approved"
+    },
+    {
+      "world": [
+        "push-base",
+        "ok.txt",
+        "ko"
+      ],
+      "label": "push-base ok.txt"
+    },
+    {
+      "tick": 3
+    },
+    {
+      "owner": [
+        "status",
+        "issue-1"
+      ]
+    },
+    {
+      "fact": "journal",
+      "kind": "waiting",
+      "count": 3,
+      "note": "ready-approved is asked again: waits for spec-approved, ready-approved at D1, ready-approved at D2"
+    },
+    {
+      "fact": "waiting-md",
+      "contains": [
+        "ready-approved · diff be40ef798f5a74895c7b6b164dbd8627b112f8e8"
+      ],
+      "lacks": [
+        "b9ca9f8953554ac38743c362b026f8513a6e033b"
+      ],
+      "note": "ready-approved waits at D2 (patch id be40ef79…, ok.txt ko→ok) and the earlier wait at D1 (patch id b9ca9f89…, add ok.txt) is gone; patch ids depend only on the diff's content"
+    },
+    {
+      "fact": "runs",
+      "capabilities": [
+        "writer",
+        "builder",
+        "judge",
+        "builder",
+        "judge"
+      ],
+      "note": "the builder resolves the conflict, the judge reviews again"
+    },
+    {
+      "fact": "prs",
+      "count": 1,
+      "states": [
+        "open"
+      ],
+      "note": "one PR"
+    }
+  ]
+}

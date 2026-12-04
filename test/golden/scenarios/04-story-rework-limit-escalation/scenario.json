@@ -1,0 +1,16 @@
+{
+  "description": "GOLDENS.md scenario 4, story-rework-limit-escalation: team overlay limits rework to 1; the second judge leaves F1 open; limit reached, owner rejects, abandoned.",
+  "team": "overlays:\n  - { limits: { rework: 1 } }\n",
+  "steps": [
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 5 },
+    { "fact": "waiting-md", "contains": ["escalation"], "note": "waiting.md named the escalation" },
+    { "owner": ["status", "issue-1"] },
+    { "owner": ["reject", "issue-1", "escalation", "--note", "not worth it"] },
+    { "tick": 2 },
+    { "fact": "journal", "kind": "escalated", "count": 1, "note": "the escalation is written once across all ticks" },
+    { "fact": "prs", "count": 0, "note": "no PR" },
+    { "fact": "waiting-md", "empty": true, "note": "waiting.md is empty at the end" }
+  ]
+}

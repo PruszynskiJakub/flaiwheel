@@ -1,0 +1,23 @@
+{
+  "writer": [
+    [
+      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "builder": [
+    [
+      { "write": { "path": "ok.txt", "content": "ok\n" } },
+      { "commit": "add ok.txt" },
+      { "write": { "path": "scratch.txt", "content": "scratch pad\n" } },
+      { "write": { "path": "notes.md", "content": "# Notes\n\nThings to look at after merge.\n" } },
+      { "cli": ["check", "tests"] },
+      { "cli": ["end", "ok"] }
+    ]
+  ],
+  "judge": [
+    [
+      { "sh": "test \"$(git diff --name-only origin/main HEAD)\" = ok.txt && flaiwheel end ok" }
+    ]
+  ]
+}

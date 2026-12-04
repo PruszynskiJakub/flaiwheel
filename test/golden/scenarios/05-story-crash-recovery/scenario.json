@@ -1,0 +1,14 @@
+{
+  "description": "GOLDENS.md scenario 5, story-crash-recovery: the first builder exits without ending; a tick dies right after the PR push; one PR. The final `status issue-1` step is not in the paper's steps: it asserts the paper's fact that the crash did not count as rework (rework 0 of 2 in status).",
+  "steps": [
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 2 },
+    { "tick": 1, "fault": "open-pr.after_effect" },
+    { "owner": ["journal", "issue-1"] },
+    { "tick": 2 },
+    { "fact": "prs", "count": 1, "note": "exactly one forge PR" },
+    { "fact": "runs", "capabilities": ["writer", "builder", "builder", "judge"] },
+    { "owner": ["status", "issue-1"] }
+  ]
+}
