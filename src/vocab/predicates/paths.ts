@@ -7,8 +7,8 @@ export const paths: PredicateModule = {
   type: "bool",
   args: { min: 1, max: Infinity },
   static: false,
-  eval(args, facts) {
-    if (facts.paths === undefined) return undefined;
-    return facts.paths.some((p) => args.some((g) => globMatch(g, p)));
+  eval(args, inputs) {
+    if (inputs.paths === undefined) return undefined;
+    return inputs.paths.some((p) => args.some((g) => globMatch(g, p)));
   },
 };

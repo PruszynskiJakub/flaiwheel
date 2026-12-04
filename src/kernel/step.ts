@@ -10,7 +10,7 @@ import { openBlocking } from "./findings.ts";
 import {
   activeRun,
   atMs,
-  escalatedAfter,
+  escalatedFor,
   escalationDecision,
   last,
   lastApprovedEscalation,
@@ -26,6 +26,7 @@ import { analyze, skippedAtStart, type Analysis, type GoalState } from "./states
 
 export type Action =
   | { type: "close"; reason: string }
+  /** Writes `escalated { reason, goal? }` (with `cause`) and then `waiting { goal: escalation, who: owner }`. */
   | { type: "escalate"; reason: string; goal?: string; cause?: number }
   /** Writes `waiting { goal, who: owner, versions }`; `goal` may be `escalation`. */
   | { type: "ask"; goal: string; versions: Versions }
@@ -187,7 +188,7 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
   const h = a.history;
   const limits = a.graph.limits;
   const r = last(h.runs);
-  if (r?.end && !escalatedAfter(h, r.end.seq)) {
+  if (r?.end && !escalatedFor(h, r.end.seq)) {
     const end = r.end;
     if (end.kind === "stopped") {
       const t = limits.time !== undefined ? ` (${formatDuration(limits.time, true)})` : "";
@@ -246,26 +247,30 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
 /** A crashed run is planned again; an answered question plans its goal again (SPEC §7.4). */
 function replanAction(a: Analysis): Action | undefined {
   const h = a.history;
-  const r = last(h.runs);
-  if (!r?.end) return undefined;
+  if (activeRun(h)) return undefined;
   const next = `${h.subject}-r${h.runs.length + 1}`;
-  if (r.end.kind === "crashed") {
+  const r = last(h.runs);
+  if (r?.end?.kind === "crashed") {
     return { type: "plan_run", run: next, goal: r.goal, capability: r.capability, reason: `retry after crash of ${r.run}`, rework: false, cause: r.end.seq };
   }
-  if (r.end.kind === "ended" && r.end.status === "waiting" && r.question) {
-    const endSeq = r.end.seq;
+  // A question's run need not be the latest: step 4 may plan an independent goal while the owner hasn't answered.
+  // The retry is still owed while no later run was planned for the question's goal.
+  for (let i = h.runs.length - 1; i >= 0; i--) {
+    const q = h.runs[i]!;
+    if (q.end?.kind !== "ended" || q.end.status !== "waiting" || !q.question) continue;
+    if (h.runs.slice(i + 1).some((x) => x.goal === q.goal)) continue;
+    const endSeq = q.end.seq;
     const ans = h.answered.find((x) => x.seq > endSeq);
-    if (ans) {
-      return {
-        type: "plan_run",
-        run: next,
-        goal: r.goal,
-        capability: r.capability,
-        reason: `retry after the owner answered ${r.run}`,
-        rework: false,
-        cause: ans.seq,
-      };
-    }
+    if (!ans) continue;
+    return {
+      type: "plan_run",
+      run: next,
+      goal: q.goal,
+      capability: q.capability,
+      reason: `retry after the owner answered ${q.run}`,
+      rework: false,
+      cause: ans.seq,
+    };
   }
   return undefined;
 }
@@ -376,6 +381,7 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Act
     return asked ? [] : [{ type: "ask", goal: "escalation", versions: {} }];
   }
   const esc = fixedEscalation(a, nowMs(now));
+  // the runtime executes `escalate` as both `escalated` and `waiting { goal: escalation }` (SPEC §7.4)
   if (esc) return [esc];
   const replan = replanAction(a);
   if (replan) return [replan];

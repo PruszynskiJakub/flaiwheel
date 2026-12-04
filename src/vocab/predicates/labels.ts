@@ -6,9 +6,9 @@ export const labels: PredicateModule = {
   type: "bool",
   args: { min: 1, max: Infinity },
   static: false,
-  eval(args, facts) {
-    if (facts.labels === undefined) return undefined;
-    const have = facts.labels;
+  eval(args, inputs) {
+    if (inputs.labels === undefined) return undefined;
+    const have = inputs.labels;
     return args.every((l) => have.includes(l));
   },
 };

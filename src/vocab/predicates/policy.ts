@@ -6,8 +6,8 @@ export const policy: PredicateModule = {
   type: "bool",
   args: { min: 1, max: 1 },
   static: true,
-  eval(args, facts) {
-    if (facts.policy === undefined) return undefined;
-    return facts.policy === args[0];
+  eval(args, inputs) {
+    if (inputs.policy === undefined) return undefined;
+    return inputs.policy === args[0];
   },
 };

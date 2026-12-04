@@ -29,7 +29,7 @@ describe("if: expressions", () => {
     expect(err("not")).toBe("not needs an expression after it");
   });
 
-  test("evaluation is three-valued over the facts", () => {
+  test("evaluation is three-valued over the inputs", () => {
     const c = conds(["paths(migrations/**)", "not labels(docs)"]);
     expect(evalIf(c, { paths: ["migrations/1.sql"], labels: [] })).toBe(true);
     expect(evalIf(c, { paths: ["migrations/1.sql"], labels: ["docs"] })).toBe(false);

@@ -216,9 +216,9 @@ export function reworkCount(h: History): number {
   return h.runs.filter((r) => r.rework && r.planned.seq > from).length;
 }
 
-/** Whether some `escalated` entry follows a seq. */
-export function escalatedAfter(h: History, seq: number): boolean {
-  return h.escalated.some((e) => e.seq > seq);
+/** Whether an `escalated` entry about the entry at `seq` (its `cause`) follows it. */
+export function escalatedFor(h: History, seq: number): boolean {
+  return h.escalated.some((e) => e.seq > seq && e.cause === seq);
 }
 
 export function atMs(e: Entry): number {

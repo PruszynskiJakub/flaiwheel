@@ -2,7 +2,7 @@
 import type { FlatGoal } from "../schema/index.ts";
 import { OBSERVATIONS } from "../vocab/observations/index.ts";
 import { TRIGGERS } from "../vocab/triggers/index.ts";
-import type { Facts } from "../vocab/types.ts";
+import type { PredicateInputs } from "../vocab/types.ts";
 import { condText, evalCond, parsePinnedIf } from "./expr.ts";
 import { getPolicy } from "./load.ts";
 import { producerRules, producerText } from "./producers.ts";
@@ -81,9 +81,9 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
     return { ok: false, error: [`${name} is refused:`, ...why].join("\n") };
   }
   const g = p.graph;
-  const facts: Facts = { policy: g.policy, extends: g.extends ?? [] };
-  if (opts.paths) facts.paths = opts.paths;
-  if (opts.labels) facts.labels = opts.labels;
+  const inputs: PredicateInputs = { policy: g.policy, extends: g.extends ?? [] };
+  if (opts.paths) inputs.paths = opts.paths;
+  if (opts.labels) inputs.labels = opts.labels;
 
   const byName = new Map(g.goals.map((x) => [x.name, x]));
   const ifState = new Map<string, { conds: ReturnType<typeof parsePinnedIf>; values: (boolean | undefined)[] }>();
@@ -91,7 +91,7 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
   for (const goal of g.goals) {
     if (!goal.if) continue;
     const conds = parsePinnedIf(goal.if);
-    const values = conds.map((c) => evalCond(c, facts));
+    const values = conds.map((c) => evalCond(c, inputs));
     ifState.set(goal.name, { conds, values });
     if (values.includes(false)) off.add(goal.name);
   }
@@ -157,7 +157,7 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
     }
     if (o.dynamicIf.length === 0) return `${o.label} applied`;
     const conds = parsePinnedIf(o.dynamicIf);
-    return `${o.label} applied (${conds.map((c) => `${condText(c)} ${mark(evalCond(c, facts))}`).join(", ")})`;
+    return `${o.label} applied (${conds.map((c) => `${condText(c)} ${mark(evalCond(c, inputs))}`).join(", ")})`;
   });
   out.push(`overlays: ${ov.join("; ") || "none"}`);
   return { ok: true, text: out.join("\n") };

@@ -101,7 +101,7 @@ export interface TriggerModule {
 }
 
 /** What predicates read. An absent field is unknown. */
-export interface Facts {
+export interface PredicateInputs {
   paths?: readonly string[];
   labels?: readonly string[];
   size?: number;
@@ -117,6 +117,6 @@ export interface PredicateModule {
   args: { min: number; max: number };
   /** Static predicates depend only on the policy, so the loader can decide them. */
   static: boolean;
-  /** Pure. `undefined` when the facts it needs are unknown. */
-  eval(args: readonly string[], facts: Facts): boolean | number | undefined;
+  /** Pure. `undefined` when the inputs it needs are unknown. */
+  eval(args: readonly string[], inputs: PredicateInputs): boolean | number | undefined;
 }

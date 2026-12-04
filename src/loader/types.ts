@@ -40,7 +40,7 @@ export type RefusalCode =
   | "crew-apart"
   | "precedence";
 
-export type WarningCode = "without-third" | "on-and-needs" | "overlay-unused";
+export type WarningCode = "without-third" | "on-and-needs" | "overlay-unused" | "on-conditional";
 
 export interface Problem<C extends string = string> {
   code: C;

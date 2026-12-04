@@ -248,6 +248,25 @@ describe("warnings (SPEC §4.2 step 4)", () => {
     expect(r.warnings.map((w) => w.message)).toEqual(["p: goal last writes both on: code and needs: [code]"]);
   });
 
+  test("on: a goal with an if: the consumer doesn't share (it would stay blocked when the target is off)", () => {
+    const r = refusalsFor({
+      "a.yaml": base("  code: { by: builder }\n  review: { by: judge, on: code, if: labels(risky) }\n  last: { by: builder, on: review }"),
+    });
+    expect(r.refusals).toEqual([]);
+    expect(r.warnings.map((w) => w.code)).toEqual(["on-conditional"]);
+    expect(r.warnings[0]!.message).toBe("p: goal last is on: review, which has if: labels(risky); when review is off, last stays blocked");
+    const same = refusalsFor({
+      "a.yaml": base("  code: { by: builder }\n  review: { by: judge, on: code, if: labels(risky) }\n  last: { by: builder, on: review, if: labels(risky) }"),
+    });
+    expect(same.warnings).toEqual([]);
+  });
+
+  test("an overlay's added goals share its if:, so one on: another is no warning", () => {
+    const r = load({ team: "overlays:\n  - if: paths(auth/**)\n    goals:\n      sec-review: { by: judge, on: code, rework: builder }\n      sec-fix: { by: builder, on: sec-review }\n      ready: { needs: [sec-fix] }\n" });
+    expect(r.refusals).toEqual([]);
+    expect(r.warnings).toEqual([]);
+  });
+
   test("an overlay that applies to no policy", () => {
     const r = load({ team: "overlays:\n  - goals:\n      ready: { needs: [nothing-here] }\n" });
     expect(r.warnings.map((w) => w.code)).toEqual(["overlay-unused"]);

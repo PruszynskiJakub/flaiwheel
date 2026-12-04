@@ -77,6 +77,18 @@ export function validateWork(work: Work, ctx: ValidateContext): { refusals: Refu
       if (g.needs.includes(t)) {
         warnings.push({ code: "on-and-needs", policy: P, goal: g.name, message: `${P}: goal ${g.name} writes both on: ${t} and needs: [${t}]` });
       }
+      // an off target has no product, so a goal on: it stays blocked unless its own if: switches it off too
+      const target = work.goals.get(t);
+      const tif = target?.if ?? [];
+      const own = g.if ?? [];
+      if (tif.length > 0 && !tif.every((c) => own.includes(c))) {
+        warnings.push({
+          code: "on-conditional",
+          policy: P,
+          goal: g.name,
+          message: `${P}: goal ${g.name} is on: ${t}, which has if: ${tif.join(", ")}; when ${t} is off, ${g.name} stays blocked`,
+        });
+      }
     }
   }
 

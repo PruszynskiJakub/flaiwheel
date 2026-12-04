@@ -2,7 +2,7 @@
  * `if:` expressions (SPEC §4.1): `atom`, `atom <cmp> number`, `not expr`, or a list (AND). No OR.
  * An atom is a predicate name with optional arguments: `paths(migrations/**)`, `size`.
  */
-import type { Facts } from "../vocab/types.ts";
+import type { PredicateInputs } from "../vocab/types.ts";
 import { PREDICATES } from "../vocab/predicates/index.ts";
 
 export type Cmp = "<" | "<=" | ">" | ">=" | "==" | "!=";
@@ -74,19 +74,19 @@ export function isStatic(c: Cond): boolean {
   return c.kind === "not" ? isStatic(c.expr) : PREDICATES[c.pred]!.static;
 }
 
-/** Evaluate one condition. `undefined` when a fact it needs is unknown. */
-export function evalCond(c: Cond, facts: Facts): boolean | undefined {
+/** Evaluate one condition. `undefined` when an input it needs is unknown. */
+export function evalCond(c: Cond, inputs: PredicateInputs): boolean | undefined {
   switch (c.kind) {
     case "not": {
-      const v = evalCond(c.expr, facts);
+      const v = evalCond(c.expr, inputs);
       return v === undefined ? undefined : !v;
     }
     case "atom": {
-      const v = PREDICATES[c.pred]!.eval(c.args, facts);
+      const v = PREDICATES[c.pred]!.eval(c.args, inputs);
       return v === undefined ? undefined : Boolean(v);
     }
     case "cmp": {
-      const v = PREDICATES[c.pred]!.eval(c.args, facts);
+      const v = PREDICATES[c.pred]!.eval(c.args, inputs);
       if (typeof v !== "number") return undefined;
       switch (c.op) {
         case "<": return v < c.value;
@@ -101,10 +101,10 @@ export function evalCond(c: Cond, facts: Facts): boolean | undefined {
 }
 
 /** Evaluate a list (AND): false if any is false, else unknown if any is unknown, else true. */
-export function evalIf(conds: readonly Cond[], facts: Facts): boolean | undefined {
+export function evalIf(conds: readonly Cond[], inputs: PredicateInputs): boolean | undefined {
   let unknown = false;
   for (const c of conds) {
-    const v = evalCond(c, facts);
+    const v = evalCond(c, inputs);
     if (v === false) return false;
     if (v === undefined) unknown = true;
   }

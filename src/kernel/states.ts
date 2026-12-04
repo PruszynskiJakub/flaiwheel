@@ -3,9 +3,9 @@
  */
 import type { CapabilityRef, FlatGoal, FlatGraph, Json, Versions } from "../schema/index.ts";
 import { parsePinnedIf, evalIf } from "../loader/expr.ts";
-import { OBSERVATIONS, type Facts } from "../vocab/index.ts";
+import { OBSERVATIONS, type PredicateInputs } from "../vocab/index.ts";
 import {
-  escalatedAfter,
+  escalatedFor,
   last,
   latestObserved,
   SENSOR,
@@ -69,21 +69,21 @@ export interface Analysis {
   history: History;
   graph: FlatGraph;
   states: Map<string, GoalState>;
-  facts: Facts;
+  inputs: PredicateInputs;
 }
 
 /** What predicates read: the issue's labels, the branch's changed paths and size, the policy. */
-export function factsOf(h: History, graph: FlatGraph): Facts {
-  const facts: Facts = { policy: graph.policy, extends: graph.extends ?? [] };
+export function inputsOf(h: History, graph: FlatGraph): PredicateInputs {
+  const inputs: PredicateInputs = { policy: graph.policy, extends: graph.extends ?? [] };
   const issue = latestObserved(h, SENSOR.issue)?.data.value;
   if (issue !== null && typeof issue === "object" && !Array.isArray(issue)) {
     const labels = (issue as Record<string, unknown>).labels;
-    if (Array.isArray(labels) && labels.every((l) => typeof l === "string")) facts.labels = labels as string[];
+    if (Array.isArray(labels) && labels.every((l) => typeof l === "string")) inputs.labels = labels as string[];
   }
   const b = branchValue(h);
-  if (b?.paths) facts.paths = b.paths;
-  if (b?.size !== undefined) facts.size = b.size;
-  return facts;
+  if (b?.paths) inputs.paths = b.paths;
+  if (b?.size !== undefined) inputs.size = b.size;
+  return inputs;
 }
 
 function jsonText(v: Json | undefined, key: string): string | undefined {
@@ -179,7 +179,7 @@ function producingOf(goal: FlatGoal, h: History, versions: Versions): Producing 
 }
 
 export function analyze(h: History, graph: FlatGraph): Analysis {
-  const facts = factsOf(h, graph);
+  const inputs = inputsOf(h, graph);
   const byName = new Map(graph.goals.map((g) => [g.name, g]));
   const states = new Map<string, GoalState>();
   const visiting = new Set<string>();
@@ -208,7 +208,7 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
 
   function derive(goal: FlatGoal): GoalState {
     const base: GoalState = { goal, state: "blocked", versions: {}, blockedBy: [] };
-    if (goal.if && goal.if.length > 0 && evalIf(parsePinnedIf(goal.if), facts) === false) {
+    if (goal.if && goal.if.length > 0 && evalIf(parsePinnedIf(goal.if), inputs) === false) {
       return { ...base, state: "off" };
     }
     const blockedBy: string[] = [];
@@ -248,7 +248,8 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
     // no evidence at the current versions
     if (goal.producer.kind === "observe") return { ...base, state: "due", versions, dueReason: "not observed yet" };
     if (goal.producer.kind === "approve") {
-      const first = (goal.peopleLast ?? []).filter((t) => !holds(t));
+      // an off goal is never produced, so like for needs: it counts as holding here
+      const first = (goal.peopleLast ?? []).filter((t) => !holds(t) && !off(t));
       if (first.length > 0) return { ...base, versions, blockedBy: first };
     }
     const prev = last(all);
@@ -271,8 +272,8 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
       // its rework ran and ended (a crash is retried, so it isn't an end)
       handled = reworkRun?.end !== undefined && reworkRun.end.kind !== "crashed";
     } else {
-      // without rework the failure escalates; once an escalation followed and was approved, it is due again
-      handled = escalatedAfter(h, held.seq);
+      // without rework the failure escalates; once an escalation about this failure (cause = its seq) followed and was approved, it is due again
+      handled = escalatedFor(h, held.seq);
     }
     const f: Failure = { held, counted, handled };
     if (rework !== undefined) f.rework = rework;
@@ -281,13 +282,13 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
   }
 
   for (const g of graph.goals) stateOf(g.name);
-  return { history: h, graph, states, facts };
+  return { history: h, graph, states, inputs };
 }
 
-/** Whether a policy-level `if` is false on the facts at start (SPEC §4.1: the subject closes `skipped`). */
+/** Whether a policy-level `if` is false on the inputs at start (SPEC §4.1: the subject closes `skipped`). */
 export function skippedAtStart(h: History, graph: FlatGraph): boolean {
   if (!graph.if || graph.if.length === 0 || !h.started) return false;
   const startSeq = h.started.seq;
   const atStart: History = { ...h, observed: new Map([...h.observed].map(([k, v]) => [k, v.filter((e) => e.seq < startSeq)])) };
-  return evalIf(parsePinnedIf(graph.if), factsOf(atStart, graph)) === false;
+  return evalIf(parsePinnedIf(graph.if), inputsOf(atStart, graph)) === false;
 }

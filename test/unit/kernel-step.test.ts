@@ -8,6 +8,14 @@ import type { FlatGraph } from "../../src/schema/index.ts";
 import { DAY, Sim } from "../helpers/kernel-sim.ts";
 import { graphOf, load, MIGRATIONS } from "../helpers/load.ts";
 
+/** A conditional judge goal behind `ready-approved` (people last), off unless auth/** changed. */
+const SEC_REVIEW = `overlays:
+  - if: paths(auth/**)
+    goals:
+      sec-review: { by: judge, on: code, needs: [tests], rework: builder }
+      ready: { needs: [sec-review] }
+`;
+
 const story = (team?: string) => graphOf(load(team !== undefined ? { team } : {}), "story");
 const hotfix = () => graphOf(load(), "hotfix");
 const triage = () => graphOf(load(), "triage");
@@ -154,6 +162,51 @@ describe("§7.1 goal states", () => {
     const r = s.entries.findIndex((e) => e.kind === "evidence" && e.data.goal === "review");
     expect(w).toBeGreaterThan(r);
   });
+
+  test("people last: an off agent goal behind an approval counts as holding, so the approval is still asked", () => {
+    const s = new Sim(story(SEC_REVIEW));
+    s.agents.builder = [
+      ({ sim, run }) => {
+        sim.agentCommit(["ok.txt"]);
+        sim.agentCheck(run);
+        sim.agentEnd(run);
+      },
+    ];
+    s.start();
+    s.tick();
+    s.approve("spec-approved");
+    s.ticks(3);
+    const st = s.states();
+    expect(st.get("sec-review")!.state).toBe("off");
+    expect(st.get("ready-approved")!.state).toBe("producing");
+    expect(s.entries.some((e) => e.kind === "waiting" && e.data.goal === "ready-approved")).toBe(true);
+    s.approve("ready-approved");
+    s.ticks(2);
+    s.merge();
+    s.ticks(2);
+    expect(s.log.at(-1)).toBe(`${s.entries.length} subject.closed merged`);
+  });
+
+  test("people last: the same conditional agent goal, on, keeps the approval blocked until it holds", () => {
+    const s = new Sim(story(SEC_REVIEW));
+    s.agents.builder = [
+      ({ sim, run }) => {
+        sim.agentCommit(["auth/login.ts"]);
+        sim.agentCheck(run);
+        sim.agentEnd(run);
+      },
+    ];
+    s.start();
+    s.tick();
+    s.approve("spec-approved");
+    s.tick(); // builder
+    s.tick(); // review
+    expect(s.states().get("ready-approved")!).toMatchObject({ state: "blocked", blockedBy: ["sec-review"] });
+    s.tick(); // sec-review
+    expect(s.states().get("sec-review")!.state).toBe("holds");
+    expect(s.entries.some((e) => e.kind === "waiting" && e.data.goal === "ready-approved")).toBe(true);
+  });
+
 });
 
 describe("§5 products, views and staleness", () => {
@@ -269,6 +322,27 @@ describe("§7.2 failure and rework", () => {
     s.approve("escalation");
     expect(types(s.step())).toEqual(["cross_door ready"]);
     expect((s.step()[0] as { key: string }).key).toBe("issue-1/ready/2");
+  });
+
+  test("a failure without rework is handled only by an escalation about it (cause), not by any later escalation", () => {
+    const s = atReadyApproved();
+    s.failDoor.ready = "the forge said no";
+    s.approve("ready-approved");
+    // execute until the door has failed, but not the escalation the kernel then asks for
+    for (let i = 0; i < 10; i++) {
+      s.observe();
+      const acts = s.step();
+      if (acts[0]?.type === "escalate") break;
+      for (const a of acts) s.exec(a);
+    }
+    const failed = s.entries.at(-1)!;
+    expect(failed).toMatchObject({ kind: "door.finished", data: { ok: false } });
+    // an unrelated escalation (about an earlier entry) is written and approved
+    s.add("escalated", "runtime", { reason: "run issue-1-r4 stuck: unrelated" }, { cause: failed.seq - 1 });
+    s.add("waiting", "runtime", { goal: "escalation", who: "owner", versions: {} });
+    s.approve("escalation");
+    expect(s.state("ready")).toBe("failed");
+    expect(s.step()).toEqual([{ type: "escalate", reason: "ready failed (the forge said no), no rework", goal: "ready", cause: failed.seq }]);
   });
 
   test("an observe goal with its rework done stays producing until its value changes", () => {
@@ -536,6 +610,31 @@ describe("§7.4 fixed behaviour", () => {
     s.answer("ok.txt");
     expect(s.step()).toEqual([
       { type: "plan_run", run: "issue-1-r2", goal: "spec", capability: "writer", reason: "retry after the owner answered issue-1-r1", rework: false, cause: 8 },
+    ]);
+  });
+
+  test("an answered question is retried even when another goal's run was planned while it waited", () => {
+    const r = load({
+      policies: {
+        "odd.yaml":
+          "policy: odd\nstarts: { issue: { labels: [odd, flaiwheel] } }\ngoals:\n  a: { by: writer }\n  b: { by: decider }\n  x: { approve: owner, on: a, needs: [b] }\ndone: [x]\n",
+      },
+    });
+    const s = new Sim(graphOf(r, "odd"));
+    s.agents.writer = [
+      ({ sim, run }) => {
+        sim.agentAsk(run, "which file?");
+        sim.agentEnd(run, "waiting");
+      },
+    ];
+    s.start();
+    s.tick(); // a asks and ends waiting; b, independent, is planned meanwhile
+    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r2 decider for b: due, never produced$/);
+    s.tick(); // b runs
+    s.answer("ok.txt");
+    const ans = s.entries.at(-1)!.seq;
+    expect(s.step()).toEqual([
+      { type: "plan_run", run: "issue-1-r3", goal: "a", capability: "writer", reason: "retry after the owner answered issue-1-r1", rework: false, cause: ans },
     ]);
   });
 

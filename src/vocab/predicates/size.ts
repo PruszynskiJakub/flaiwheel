@@ -6,7 +6,7 @@ export const size: PredicateModule = {
   type: "number",
   args: { min: 0, max: 0 },
   static: false,
-  eval(_args, facts) {
-    return facts.size;
+  eval(_args, inputs) {
+    return inputs.size;
   },
 };

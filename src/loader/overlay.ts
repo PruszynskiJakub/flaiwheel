@@ -44,9 +44,9 @@ function minLimits(a: LimitsText, b: LimitsText): LimitsText {
 export function applyOverlay(work: Work, p: PreparedOverlay, refusals: Refusal[]): OverlayStatus {
   const status: OverlayStatus = { label: p.label, header: p.header, state: "applied", missing: [], decided: [], dynamicIf: [] };
   const conds = p.conds ?? [];
-  const facts = { policy: work.name, extends: work.chain };
+  const inputs = { policy: work.name, extends: work.chain };
   for (const c of conds) {
-    if (isStatic(c)) status.decided.push({ text: condText(c), value: evalCond(c, facts) === true });
+    if (isStatic(c)) status.decided.push({ text: condText(c), value: evalCond(c, inputs) === true });
     else status.dynamicIf.push(condText(c));
   }
   if (p.conds === null || status.decided.some((d) => !d.value)) {

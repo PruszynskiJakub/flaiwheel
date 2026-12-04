@@ -6,8 +6,8 @@ export const extendsPredicate: PredicateModule = {
   type: "bool",
   args: { min: 1, max: 1 },
   static: true,
-  eval(args, facts) {
-    if (facts.extends === undefined) return undefined;
-    return facts.extends.includes(args[0]!);
+  eval(args, inputs) {
+    if (inputs.extends === undefined) return undefined;
+    return inputs.extends.includes(args[0]!);
   },
 };
