@@ -11,6 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HomePaths } from "../util/fs.ts";
+import { processTable } from "../util/proctree.ts";
 
 export interface ConfinedGroup {
   /** `run issue-1-r4`, `check issue-1-<tree7>/<log name>`. */
@@ -62,25 +63,6 @@ export function liveGroups(paths: HomePaths): ConfinedGroup[] {
     }
   }
   return out;
-}
-
-interface Proc {
-  ppid: number;
-  pgid: number;
-}
-
-/** `ps -A -o pid=,ppid=,pgid=`: every process with its parent and group. Undefined when ps fails. */
-export function processTable(): Map<number, Proc> | undefined {
-  const p = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,pgid="], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-  if (p.exitCode !== 0) return undefined;
-  const table = new Map<number, Proc>();
-  for (const line of p.stdout.toString().split("\n")) {
-    const [pid, ppid, pgid] = line.trim().split(/\s+/).map(Number);
-    if (pid !== undefined && ppid !== undefined && pgid !== undefined && Number.isInteger(pid) && Number.isInteger(ppid) && Number.isInteger(pgid)) {
-      table.set(pid, { ppid, pgid });
-    }
-  }
-  return table;
 }
 
 /**

@@ -19,6 +19,7 @@ import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
 import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/issue.io.ts";
 import { sha256 } from "../util/hash.ts";
 import { gitRaw } from "../util/git.ts";
+import { killTree } from "../util/proctree.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
 import { branchHead, evidenceHead, stopEndedRuns } from "./ended.ts";
@@ -237,11 +238,7 @@ class Tick {
       } else if (time !== undefined && this.now() - Date.parse(r.started.at) > time) {
         // recorded first: should the append meet a JournalConflict, the retry decides again with the run still alive
         ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "time" } });
-        try {
-          process.kill(-pid, "SIGKILL");
-        } catch {
-          // gone meanwhile
-        }
+        killTree(pid);
       }
       this.out.flush(ctx);
     }
@@ -321,6 +318,15 @@ class Tick {
     this.out.print(`${ctx.subject}: settle did not converge in ${SETTLE_ROUNDS} rounds`);
   }
 
+  /** The backstop again, right before a worktree door: true (and noted) while an ended run's tree is still there. */
+  private endedRunLingers(ctx: SubjectContext): boolean {
+    const lingering = stopEndedRuns(ctx, readHistory(ctx.journal.entries));
+    if (lingering.length === 0) return false;
+    this.lingering.add(ctx.subject);
+    this.out.note(`${ctx.subject}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
+    return true;
+  }
+
   /** Execute one action by writing the entries the kernel expects. */
   private execute(ctx: SubjectContext, graph: FlatGraph, a: Action): void {
     const j = ctx.journal;
@@ -378,6 +384,8 @@ class Tick {
         return;
       }
       case "cross_door": {
+        // a run may have ended since the reconcile: its process tree goes before a door touches its worktree
+        if (a.touchesWorktree && this.endedRunLingers(ctx)) return;
         const hook = faultHook(this.rt.env);
         crossDoor(ctx, { door: a.door, goal: a.goal, key: a.key, params: a.params, versions: a.versions }, hook ? { afterEffect: hook } : {});
         return;

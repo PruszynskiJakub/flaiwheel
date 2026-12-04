@@ -67,10 +67,23 @@ export function agentCommand(rt: Runtime, run: string, command: string, args: Ag
   const cap = capabilityOf(info.capability);
   const only = ONLY[command];
   if (only && only !== cap) return refused(`refused: ${command} is a ${only} command`);
-  const r = withNews(ctx, run, withRetry(ctx, () => dispatch(rt, ctx, info, cap, command, args)));
-  // the run's work stops at its end (NOTES, Live run 2, N1): a claude run's group is killed, this process with it
-  if (command === "end" && readHistory(ctx.journal.entries).runById.get(run)?.end !== undefined) stopOwnRun(ctx, info);
-  return r;
+  try {
+    return withNews(ctx, run, withRetry(ctx, () => dispatch(rt, ctx, info, cap, command, args)));
+  } finally {
+    // the run's work stops at its end (NOTES, Live run 2, N1; Live run 3): once `run.ended` is in the journal a
+    // claude run's process tree is killed, this process with it, whatever failed after the append
+    if (command === "end" && endedInJournal(ctx, run)) stopOwnRun(ctx, info);
+  }
+}
+
+/** Whether the run's `run.ended` is in the journal (read again; if even that fails, the end counts as written). */
+function endedInJournal(ctx: SubjectContext, run: string): boolean {
+  try {
+    ctx.journal.reload();
+    return readHistory(ctx.journal.entries).runById.get(run)?.end !== undefined;
+  } catch {
+    return true;
+  }
 }
 
 function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capability, command: string, a: AgentArgs): CommandResult {

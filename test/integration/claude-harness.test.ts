@@ -16,6 +16,15 @@ afterEach(() => {
     const pid = w ? runPid(w.home, run) : undefined;
     if (pid !== undefined && groupAlive(pid)) process.kill(-pid, "SIGKILL");
   }
+  // a test that failed midway may leave the escaped process (FAKE_MODE escape) behind
+  const escaped = w ? join(w.root, "escape-issue-1-r1.pid") : undefined;
+  if (escaped && existsSync(escaped)) {
+    try {
+      process.kill(Number(readFileSync(escaped, "utf8")), "SIGKILL");
+    } catch {
+      // gone
+    }
+  }
   // a test that failed midway may leave a judge's read-only snapshot behind
   if (w) Bun.spawnSync(["chmod", "-R", "u+w", w.root]);
   w?.cleanup();
@@ -24,15 +33,33 @@ afterEach(() => {
 
 /**
  * A fake claude: records its argv (one per line), its env's FLAIWHEEL_* and CLAUDE* lines and its cwd to
- * `<root>/claude-<run>.args`, prints one assistant message with its usage (stream-json), then acts by FAKE_MODE:
+ * `<root>/claude-<run>.args`, prints its init line and one assistant message as Claude Code 2.1.336 does
+ * (stream-json; the message_start usage, whose output_tokens is a placeholder, 1) and writes that message at its
+ * final usage (output 20, with a stop_reason) to its session file under `$HOME/.claude/projects/` (NOTES, Live
+ * run 3), then acts by FAKE_MODE:
  * `writer` writes spec.md and ends ok; `judge` records what it sees, takes a second, and ends ok; `crash` exits
  * without ending; `sleep` sleeps; `build-late` (a builder) commits ok.txt, ends ok, then a second later writes and
- * commits late.txt, as live run 2's builder did after `end ok`. `flaiwheel end` stops the run (NOTES, Live run
- * 2, N1), so nothing after it should happen; the result line at the end is printed only by a run that never ends.
+ * commits late.txt, as live run 2's builder did after `end ok`; `escape` (a writer) starts, through bun, a process
+ * in a session of its own that appends to `<root>/escape-<run>.log` for ever, then ends ok; `end-throws` (a
+ * writer) makes its news cursor a folder (so the end's reply fails after `run.ended`), ends ok, and a second later
+ * notes `after-end`. `flaiwheel end` stops the run (NOTES, Live run 2, N1), so nothing after it should happen; the
+ * result line at the end is printed only by a run that never ends.
  */
 function fakeClaude(cw: CliWorld): string {
   const fake = join(cw.root, "fake-claude");
   const root = JSON.stringify(cw.root);
+  // the escaping process: a child in a session and group of its own (detached), kept a descendant by its parent
+  const escaper = join(cw.root, "escaper.js");
+  writeFileSync(
+    escaper,
+    `const { spawn } = require("node:child_process");
+const { writeFileSync } = require("node:fs");
+const [log, pidFile] = process.argv.slice(2);
+const c = spawn("sh", ["-c", "while :; do echo x >> " + JSON.stringify(log) + "; sleep 0.05; done"], { detached: true, stdio: "ignore" });
+writeFileSync(pidFile, String(c.pid));
+setInterval(() => {}, 1e6);
+`,
+  );
   writeFileSync(
     fake,
     `#!/bin/sh
@@ -40,7 +67,12 @@ out=${root}/claude-$FLAIWHEEL_RUN.args
 printf '%s\\n' "$@" > "$out"
 env | grep -E '^(FLAIWHEEL_|CLAUDE)' | sort >> "$out"
 echo "cwd=$(pwd)" >> "$out"
-echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}}'
+sid="fake-session-$FLAIWHEEL_RUN"
+echo '{"type":"system","subtype":"init","session_id":"'"$sid"'"}'
+echo '{"type":"assistant","message":{"id":"m1","stop_reason":null,"usage":{"input_tokens":100,"output_tokens":1,"cache_read_input_tokens":5}}}'
+sdir="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/-fake-cwd"
+mkdir -p "$sdir"
+echo '{"type":"assistant","message":{"id":"m1","stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}}' > "$sdir/$sid.jsonl"
 case "$FAKE_MODE" in
   writer) printf 'spec\\n' > spec.md; flaiwheel end ok >/dev/null ;;
   judge)
@@ -48,6 +80,17 @@ case "$FAKE_MODE" in
     echo "diff-file=$(cat "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/diff.patch" | grep -c '^+ok$')" >> "$out"
     sleep 1
     flaiwheel end ok >/dev/null ;;
+  escape)
+    printf 'spec\\n' > spec.md
+    "$FAKE_BUN" ${JSON.stringify(escaper)} ${root}/escape-$FLAIWHEEL_RUN.log ${root}/escape-$FLAIWHEEL_RUN.pid &
+    while [ ! -s ${root}/escape-$FLAIWHEEL_RUN.pid ]; do sleep 0.05; done
+    flaiwheel end ok >/dev/null ;;
+  end-throws)
+    printf 'spec\\n' > spec.md
+    rm -f "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/cursor"; mkdir "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/cursor"
+    flaiwheel end ok >/dev/null 2>&1
+    sleep 1
+    echo after-end >> "$out" ;;
   crash) exit 0 ;;
   sleep) sleep 30 ;;
   build-late)
@@ -206,6 +249,39 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(t.some((l) => / runtime evidence code ok /.test(l))).toBe(true);
   }, 60_000);
 
+  test("`flaiwheel end` stops the whole process tree: a process the agent started in a session of its own stops too (live run 3)", async () => {
+    w = new CliWorld({ agents: HAPPY });
+    crew(w, ["writer"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "escape", FAKE_BUN: process.execPath };
+    w.tick(env);
+    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r1"));
+    const escaped = Number(readFileSync(join(w.root, "escape-issue-1-r1.pid"), "utf8"));
+    const log = join(w.root, "escape-issue-1-r1.log");
+    const alive = () => {
+      try {
+        process.kill(escaped, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    await until(() => !alive(), 2_000);
+    const size = existsSync(log) ? statSync(log).size : 0;
+    await Bun.sleep(300);
+    expect(existsSync(log) ? statSync(log).size : 0).toBe(size); // nobody writes any more
+  }, 60_000);
+
+  test("the end's reply failing after `run.ended` still stops the run (live run 3)", async () => {
+    w = new CliWorld({ agents: HAPPY });
+    crew(w, ["writer"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "end-throws" };
+    w.tick(env);
+    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r1"));
+    await until(() => !groupAlive(runPid(w!.home, "issue-1-r1")!), 1_000);
+    await Bun.sleep(1_500); // past the fake's `sleep 1`
+    expect(readFileSync(join(w.root, "claude-issue-1-r1.args"), "utf8")).not.toContain("after-end");
+  }, 60_000);
+
   // A process group the runtime can't kill (a root-owned group: kill says EPERM), standing in for an ended run
   // whose process is still there after the kill (live run 2, N1: GOLDENS 12's update-branch must not touch the
   // worktree while it is). Skipped as root, where the kill would work.
@@ -245,5 +321,43 @@ describe("the claude harness end to end, with a fake claude", () => {
     const t2 = w.tick(env); // the process is gone: update-branch crosses
     expect(t2.some((l) => /update-branch/.test(l))).toBe(true);
     expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(true);
+  }, 60_000);
+  test.skipIf(rootGroup === undefined)("a run whose process turns up between the reconcile and a worktree door holds the door (live run 3)", async () => {
+    w = new CliWorld({ agents: HAPPY });
+    crew(w, ["judge"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "judge" };
+    w.tick(env);
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick(env); // builder (scripted); the judge is planned
+    w.tick(env); // the judge starts, detached
+    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r3"));
+    const run = join(w.home, "runs", "issue-1-r3");
+    await until(() => !groupAlive(Number(readFileSync(join(run, "pid"), "utf8"))));
+    // the reconcile finds the judge gone; then, during the settle, open-pr's push makes its process "still there"
+    // again (no `done` yet, a group the runtime can't kill), as a run that ended after the reconcile would be
+    const hook = join(w.root, "remote.git", "hooks", "post-receive");
+    writeFileSync(
+      hook,
+      `#!/bin/sh
+grep -q story/issue-1 || exit 0
+[ -e ${JSON.stringify(run)}/hooked ] && exit 0
+touch ${JSON.stringify(run)}/hooked
+rm -f ${JSON.stringify(run)}/done
+chmod 644 ${JSON.stringify(run)}/pid
+cp ${JSON.stringify(run)}/pid ${JSON.stringify(run)}/pid.own
+echo ${rootGroup} > ${JSON.stringify(run)}/pid
+`,
+    );
+    chmodSync(hook, 0o755);
+    try {
+      const t = w.tick(env);
+      expect(t.some((l) => /open-pr/.test(l))).toBe(true);
+      expect(t).toContain("issue-1: issue-1-r3 ended and its process is still there; its worktree is left alone");
+      expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(false);
+    } finally {
+      if (existsSync(join(run, "pid.own"))) writeFileSync(join(run, "pid"), readFileSync(join(run, "pid.own")));
+    }
+    const t2 = w.tick(env); // the process is gone: update-branch crosses
+    expect(t2.some((l) => /update-branch/.test(l))).toBe(true);
   }, 60_000);
 });

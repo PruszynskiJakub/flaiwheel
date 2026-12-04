@@ -5,7 +5,8 @@
  * permission mode, the tools each capability may use, `--add-dir` for the
  * folders the run reads, `--model` from the crew, and the run's env without the calling session's `CLAUDECODE` /
  * `CLAUDE_CODE_*` variables. Detached in its own process group with a pid file; the reconciler enforces `time`
- * and sees a crash, and records `run.cost` from its transcript once the process is gone.
+ * and sees a crash, and records `run.cost` from its transcript (and Claude Code's session file, `tokensOf`) once the
+ * process tree is gone.
  *
  * Permissions (NOTES.md, Chunk 5b and its review): nobody is there to answer a prompt, so every tool a run needs is
  * granted up front and the rest are denied. Only a builder, which works in its own worktree, gets
@@ -30,11 +31,14 @@
  * `claudeCommand` is pure and unit-tested; tests never start claude.
  */
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, existsSync, openSync, readFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { capabilityOf, type Capability } from "../schema/index.ts";
 import { ensureDir, homePaths, writeFileAtomic } from "../util/fs.ts";
+import { groupAlive, treeAlive } from "../util/proctree.ts";
 import type { Guarantee, Harness, HarnessResult, RunSpec } from "./harness.ts";
+
+export { groupAlive };
 
 /** Env of a calling Claude Code session that must not leak into the run's own session (SPEC §10.3). */
 export const PARENT_SESSION_ENV = /^(CLAUDECODE|CLAUDE_CODE_.*)$/;
@@ -158,41 +162,94 @@ function sumUsage(usage: Usage): number | undefined {
   return any ? n : undefined;
 }
 
-/**
- * Tokens from a claude run's output: the `result` line's usage (the whole run) if claude printed one, else the sum
- * of its assistant messages' usage in the stream (one per API call; a message split over several lines repeats its
- * usage, so each message id counts once, its last line). A run stopped at `flaiwheel end` never prints a result, so
- * its cost is what its messages reported up to then.
- */
-export function tokensOf(output: string): number | undefined {
-  let result: Usage | undefined;
-  const messages = new Map<string, Usage>();
-  let anon = 0;
-  for (const line of output.split("\n")) {
+type Line = { type?: unknown; subtype?: unknown; session_id?: unknown; usage?: unknown; message?: { id?: unknown; usage?: unknown; stop_reason?: unknown } };
+
+function* jsonLines(text: string): Generator<Line> {
+  for (const line of text.split("\n")) {
     if (!line.trim().startsWith("{")) continue;
-    let o: { type?: unknown; usage?: unknown; message?: { id?: unknown; usage?: unknown } } | null;
+    let o: unknown;
     try {
       o = JSON.parse(line);
     } catch {
       continue; // not JSON
     }
-    if (!o || typeof o !== "object") continue;
-    if (o.type === "assistant" && o.message && typeof o.message.usage === "object" && o.message.usage) {
-      const id = typeof o.message.id === "string" ? o.message.id : `#${anon++}`;
-      messages.set(id, o.message.usage as Usage);
-    } else if (o.usage && typeof o.usage === "object") result = o.usage as Usage;
+    if (o && typeof o === "object") yield o as Line;
   }
-  if (result) return sumUsage(result);
-  let n = 0;
-  let any = false;
-  for (const u of messages.values()) {
-    const t = sumUsage(u);
-    if (t !== undefined) {
-      n += t;
-      any = true;
+}
+
+/** The session id of a stream-json transcript (its `system`/`init` line), if it looks like one. */
+export function sessionIdOf(transcript: string): string | undefined {
+  for (const o of jsonLines(transcript)) {
+    if (o.type === "system" && o.subtype === "init" && typeof o.session_id === "string") {
+      return /^[0-9A-Za-z][0-9A-Za-z-]{7,63}$/.test(o.session_id) ? o.session_id : undefined;
     }
   }
-  return any ? n : undefined;
+  return undefined;
+}
+
+/**
+ * Tokens of a claude run (NOTES.md, Live run 3), exact or not at all:
+ * - the transcript's `result` line, when claude printed one (it exited by itself): the whole run's usage;
+ * - else (a run stopped at `flaiwheel end` or crashed) each assistant message of the transcript, counted once by
+ *   id, at its final usage from Claude Code's session file. The stream-json assistant lines carry the usage of
+ *   the API's `message_start`: input and cache counts are right, `output_tokens` is a placeholder (1 to 30 where
+ *   the session file has 50 to 800). A message the session file lacks, or has only unfinished (no
+ *   `stop_reason`), makes the count unknown: undefined, never a smaller number.
+ */
+export function tokensOf(transcript: string, session?: string): number | undefined {
+  let result: Usage | undefined;
+  const ids = new Set<string>();
+  let anonymous = false;
+  for (const o of jsonLines(transcript)) {
+    if (o.type === "assistant" && o.message && typeof o.message.usage === "object" && o.message.usage) {
+      if (typeof o.message.id === "string") ids.add(o.message.id);
+      else anonymous = true;
+    } else if (o.type === "result" && o.usage && typeof o.usage === "object") result = o.usage as Usage;
+  }
+  if (result) return sumUsage(result);
+  if (ids.size === 0 || anonymous || session === undefined) return undefined;
+  const final = new Map<string, Usage>();
+  for (const o of jsonLines(session)) {
+    const m = o.message;
+    if (o.type !== "assistant" || !m || typeof m.id !== "string" || !ids.has(m.id)) continue;
+    if (typeof m.usage !== "object" || !m.usage || m.stop_reason === null || m.stop_reason === undefined) continue;
+    final.set(m.id, m.usage as Usage);
+  }
+  let n = 0;
+  for (const id of ids) {
+    const u = final.get(id);
+    const t = u ? sumUsage(u) : undefined;
+    if (t === undefined || typeof u?.output_tokens !== "number") return undefined;
+    n += t;
+  }
+  return n;
+}
+
+/** `runs/<run>/claude-config-dir`: Claude Code's config folder for the run (where it keeps the session file). */
+export function configDirPath(home: string, run: string): string {
+  return join(homePaths(home).runDir(run), "claude-config-dir");
+}
+
+/** Claude Code's config folder under an env: `CLAUDE_CONFIG_DIR`, else `$HOME/.claude`. */
+export function claudeConfigDir(env: Record<string, string | undefined>): string | undefined {
+  if (env.CLAUDE_CONFIG_DIR) return env.CLAUDE_CONFIG_DIR;
+  return env.HOME ? join(env.HOME, ".claude") : undefined;
+}
+
+/** Claude Code's session file of a session: `<config>/projects/<cwd, mangled>/<session>.jsonl`. */
+export function sessionFile(configDir: string, session: string): string | undefined {
+  const projects = join(configDir, "projects");
+  let dirs: string[];
+  try {
+    dirs = readdirSync(projects);
+  } catch {
+    return undefined;
+  }
+  for (const d of dirs) {
+    const f = join(projects, d, `${session}.jsonl`);
+    if (existsSync(f)) return f;
+  }
+  return undefined;
 }
 
 /** `runs/<run>/transcript.jsonl`: what claude printed on stdout, the stream-json transcript of the run. */
@@ -213,27 +270,22 @@ export function runPid(home: string, run: string): number | undefined {
   return Number.isInteger(pid) && pid > 1 ? pid : undefined; // never 1: kill(-1) is every process the user has
 }
 
-/** Whether a process group still has a member. */
-export function groupAlive(pid: number): boolean {
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-/** Whether the run's process group (the harness's process leads it) is still there. */
+/** Whether the run's process tree (its group and every descendant of the harness's process) is still there. */
 export function runAlive(home: string, run: string): boolean {
   const pid = runPid(home, run);
-  return pid !== undefined && groupAlive(pid);
+  return pid !== undefined && treeAlive(pid);
 }
 
-/** The tokens a finished claude run reported, read from its output file. */
+/** The tokens a finished claude run used (`tokensOf`): its transcript, and its session file when it has no result. */
 export function runTokens(home: string, run: string): number | undefined {
   const p = outputPath(home, run);
   if (!existsSync(p)) return undefined;
-  return tokensOf(readFileSync(p, "utf8"));
+  const transcript = readFileSync(p, "utf8");
+  const sid = sessionIdOf(transcript);
+  const cfg = configDirPath(home, run);
+  const dir = existsSync(cfg) ? readFileSync(cfg, "utf8").trim() : undefined;
+  const file = sid && dir ? sessionFile(dir, sid) : undefined;
+  return tokensOf(transcript, file ? readFileSync(file, "utf8") : undefined);
 }
 
 export class ClaudeHarness implements Harness {
@@ -267,6 +319,8 @@ export class ClaudeHarness implements Harness {
       bin: this.bin,
       ...(this.model ? { model: this.model } : {}),
     });
+    const config = claudeConfigDir(env);
+    if (config) writeFileAtomic(configDirPath(spec.home, spec.run), `${config}\n`);
     const out = openSync(outputPath(spec.home, spec.run), "w");
     const err = openSync(stderrPath(spec.home, spec.run), "w");
     try {

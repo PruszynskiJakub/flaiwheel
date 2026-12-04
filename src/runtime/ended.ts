@@ -2,22 +2,25 @@
  * After `run.ended` (NOTES.md, Live run 2, N1): a run's work stops at its end.
  *
  * - `flaiwheel end` from a claude run writes the story branch's head to `runs/<run>/head-at-end`, appends
- *   `run.ended`, then kills the run's process group (itself included): claude is waiting on that very command, so
- *   nothing runs after the end. The cost is read from the stream-json transcript (src/adapters/harness-claude.ts).
- * - Every tick, before anything else for the subject, the reconciler kills the group of any ended claude run still
- *   there (a backstop: the end command failed to, or the agent ran `end` in the background). While one is still
- *   there after a short wait, the runtime withholds the subject's worktree doors, door replays and launches; the
- *   kernel sees only the journal, so this is the runtime's input, not a kernel rule.
+ *   `run.ended`, then kills the run's process tree (itself included; src/util/proctree.ts): claude is waiting on that
+ *   very command, so nothing runs after the end. The kill runs whenever `run.ended` was appended, even if the reply
+ *   fails after. The cost is read from the transcript and the session file (src/adapters/harness-claude.ts).
+ * - Every tick, before anything else for the subject, the reconciler kills the tree of any ended claude run still
+ *   there (a backstop: the end command failed to, or the agent ran `end` in the background); so do a launch and a
+ *   worktree door, right before they act (a run may have ended since the reconcile). While one is still there
+ *   after a short wait, the runtime withholds the subject's worktree doors, door replays and launches; the kernel
+ *   sees only the journal, so this is the runtime's input, not a kernel rule.
  * - A builder's evidence is for the head at its end: the settle observes the branch at `head-at-end` until the run's
  *   evidence is recorded, and only then the real head; a commit that landed after the end shows as a new change
  *   after the evidence, with a line saying so.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { groupAlive, runPid } from "../adapters/harness-claude.ts";
+import { runPid } from "../adapters/harness-claude.ts";
 import { last, type History, type RunInfo } from "../kernel/history.ts";
 import { capabilityOf } from "../schema/index.ts";
 import { gitRaw } from "../util/git.ts";
+import { killTree, treeAlive } from "../util/proctree.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 
 /** How long the runtime waits for a killed ended run's group to go. */
@@ -40,22 +43,17 @@ export function recordHeadAtEnd(ctx: SubjectContext, run: RunInfo): void {
   if (head) writeFileSync(headAtEndPath(ctx, run.run), `${head}\n`);
 }
 
-/** `flaiwheel end`, after `run.ended`: a detached (claude) run's group is killed, this process with it. */
+/** `flaiwheel end`, after `run.ended`: a detached (claude) run's process tree is killed, this process with it. */
 export function stopOwnRun(ctx: SubjectContext, run: RunInfo): void {
   if (run.started?.data.harness !== "claude") return; // a scripted run is inside the tick, which waits for it
   const pid = runPid(ctx.paths.home, run.run);
-  if (pid === undefined) return;
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // gone already
-  }
+  if (pid !== undefined) killTree(pid);
 }
 
 /**
- * Kill the group of every ended claude run of the subject that is still there and not yet handled (no `done`
- * marker, so a pid number reused since is never killed); wait up to ENDED_STOP_WAIT_MS. Returns the runs still
- * there: while any is, no worktree door crosses and no run launches.
+ * Kill the process tree of every ended claude run of the subject that is still there and not yet handled (no
+ * `done` marker, so a pid number reused since is never killed); wait up to ENDED_STOP_WAIT_MS. Returns the runs
+ * still there: while any is, no worktree door crosses and no run launches.
  */
 export function stopEndedRuns(ctx: SubjectContext, h: History): string[] {
   const left: { run: string; pid: number }[] = [];
@@ -63,16 +61,12 @@ export function stopEndedRuns(ctx: SubjectContext, h: History): string[] {
     if (!r.started || !r.end || r.started.data.harness !== "claude") continue;
     if (existsSync(join(ctx.paths.runDir(r.run), "done"))) continue;
     const pid = runPid(ctx.paths.home, r.run);
-    if (pid === undefined || !groupAlive(pid)) continue;
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // gone meanwhile
-    }
+    if (pid === undefined || !treeAlive(pid)) continue;
+    killTree(pid);
     left.push({ run: r.run, pid });
   }
-  for (let waited = 0; waited < ENDED_STOP_WAIT_MS && left.some((l) => groupAlive(l.pid)); waited += 25) Bun.sleepSync(25);
-  return left.filter((l) => groupAlive(l.pid)).map((l) => l.run);
+  for (let waited = 0; waited < ENDED_STOP_WAIT_MS && left.some((l) => treeAlive(l.pid)); waited += 25) Bun.sleepSync(25);
+  return left.filter((l) => treeAlive(l.pid)).map((l) => l.run);
 }
 
 /**

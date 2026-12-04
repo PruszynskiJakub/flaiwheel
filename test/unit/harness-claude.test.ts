@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { flaiwheelOnly, guardHook } from "../../src/adapters/bash-guard.ts";
-import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, guardSettings, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, guardSettings, sessionIdOf, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
 import { graphDiff } from "../../src/runtime/migrate.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
@@ -221,13 +221,26 @@ describe("tokensOf", () => {
   test("a line printed after the result (stderr in the same file, a warning) doesn't hide the usage", () => {
     expect(tokensOf('{"type":"result","usage":{"input_tokens":10,"output_tokens":5}}\nwarning: something\n')).toBe(15);
   });
-  test("a stream-json transcript without a result (the run was stopped at its end): each assistant message's usage once", () => {
-    const msg = (id: string, input: number, output: number) =>
-      JSON.stringify({ type: "assistant", message: { id, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 1 } } });
-    const stream = [JSON.stringify({ type: "system", subtype: "init" }), msg("m1", 10, 2), msg("m1", 10, 2), JSON.stringify({ type: "user" }), msg("m2", 20, 3), ""].join("\n");
-    expect(tokensOf(stream)).toBe(13 + 24);
-    // with a result line, the result's usage is the whole run
+  // Claude Code 2.1.336 (live run 3): a stream-json assistant line carries the API's message_start usage, whose
+  // output_tokens is a placeholder; the session file holds each message at its final usage, with its stop_reason
+  const msg = (id: string, input: number, output: number, stop: string | null = null) =>
+    JSON.stringify({ type: "assistant", message: { id, stop_reason: stop, usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: 1 } } });
+  const stream = [JSON.stringify({ type: "system", subtype: "init", session_id: "6757dae3-f280-4cf2-8234-53e410875b09" }), msg("m1", 10, 2), msg("m1", 10, 2), JSON.stringify({ type: "user" }), msg("m2", 20, 3), ""].join("\n");
+  test("a transcript without a result (stopped at its end): each message once, at its final usage from the session file", () => {
+    const session = [msg("m1", 10, 270, "tool_use"), msg("m1", 10, 270, "tool_use"), msg("m2", 20, 454, "tool_use"), msg("other", 5, 9, "end_turn")].join("\n");
+    expect(tokensOf(stream, session)).toBe(10 + 270 + 1 + (20 + 454 + 1));
+  });
+  test("the stream's placeholder output_tokens are never summed: no session file, or a message missing or unfinished there, is unknown", () => {
+    expect(tokensOf(stream)).toBeUndefined();
+    expect(tokensOf(stream, msg("m1", 10, 270, "tool_use"))).toBeUndefined();
+    expect(tokensOf(stream, [msg("m1", 10, 270, "tool_use"), msg("m2", 20, 3)].join("\n"))).toBeUndefined();
+  });
+  test("with a result line, the result's usage is the whole run", () => {
     expect(tokensOf(`${stream}${JSON.stringify({ type: "result", usage: { input_tokens: 40, output_tokens: 7 } })}\n`)).toBe(47);
+  });
+  test("the session id comes from the init line, and only if it looks like one", () => {
+    expect(sessionIdOf(stream)).toBe("6757dae3-f280-4cf2-8234-53e410875b09");
+    expect(sessionIdOf(JSON.stringify({ type: "system", subtype: "init", session_id: "../../etc" }))).toBeUndefined();
   });
   test("no usage or not JSON: nothing to record", () => {
     expect(tokensOf('{"type":"result"}')).toBeUndefined();
