@@ -191,8 +191,8 @@ function crossFieldError(e: Entry, ctx: ValidateContext): string | null {
   if (e.cause !== undefined && e.cause >= e.seq) return "cause must be an earlier seq";
 
   const cls = authorClass(e.author);
-  const want = ENTRY_AUTHOR[e.kind];
-  if (cls !== want) return `author must be ${want === "agent" ? "agent:<run>" : want}, not ${e.author}`;
+  const required = ENTRY_AUTHOR[e.kind];
+  if (cls !== required) return `author must be ${required === "agent" ? "agent:<run>" : required}, not ${e.author}`;
 
   const aRun = authorRun(e.author);
   if (aRun !== null) {

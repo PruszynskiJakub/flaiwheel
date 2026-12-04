@@ -4,14 +4,21 @@
  * through relative imports must be pure too; the only package allowed is zod.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
 const SRC = resolve(import.meta.dir, "..", "..", "src");
 const ROOTS = ["kernel", "loader", "vocab"];
 const ALLOWED_PACKAGES = new Set(["zod"]);
 const FORBIDDEN_CODE: [RegExp, string][] = [
-  [/\bprocess\./, "process"],
+  [/\bprocess\b/, "process"],
+  [/\bglobalThis\b/, "globalThis"],
+  [/\bperformance\./, "performance"],
+  [/\bcrypto\b/, "crypto"],
+  [/\bset(?:Timeout|Interval|Immediate)\s*\(/, "timers"],
+  [/\bconsole\./, "console"],
+  [/\bimport\.meta\b/, "import.meta"],
   [/\bBun\.(?!YAML\b)/, "Bun (other than Bun.YAML)"],
   [/\bDate\.now\s*\(/, "Date.now()"],
   [/\bnew Date\s*\(\s*\)/, "new Date()"],
@@ -33,6 +40,16 @@ export function pureRoots(): string[] {
   return ROOTS.flatMap((r) => walk(join(SRC, r))).filter((f) => !f.endsWith(".io.ts"));
 }
 
+/** Strip comments, keeping string literals intact (a `//` inside a string is not a comment). */
+function stripComments(code: string): string {
+  return code.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m, str) => str ?? "");
+}
+
+/** Blank the contents of plain string literals, so text in a message is not read as code. */
+function blankStrings(code: string): string {
+  return code.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, '""');
+}
+
 function importsOf(code: string): string[] {
   const out: string[] = [];
   const re = /(?:^|\n)\s*(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|(?:^|\n)\s*import\s*["']([^"']+)["']/g;
@@ -51,7 +68,7 @@ export function purityProblems(roots: string[]): string[] {
     seen.add(file);
     const rel = relative(SRC, file);
     if (file.endsWith(".io.ts")) problems.push(`${rel}: an IO half reached from a pure file`);
-    const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const code = stripComments(readFileSync(file, "utf8"));
     for (const spec of importsOf(code)) {
       if (spec.startsWith(".")) {
         const target = resolve(dirname(file), spec);
@@ -61,12 +78,20 @@ export function purityProblems(roots: string[]): string[] {
         problems.push(`${rel}: imports ${spec}`);
       }
     }
-    for (const [re, what] of FORBIDDEN_CODE) if (re.test(code)) problems.push(`${rel}: uses ${what}`);
+    const bare = blankStrings(code);
+    for (const [re, what] of FORBIDDEN_CODE) if (re.test(bare)) problems.push(`${rel}: uses ${what}`);
   }
   return problems;
 }
 
 describe("purity of imports", () => {
+  test("every pure root exists and holds at least one file", () => {
+    for (const r of ROOTS) {
+      expect(existsSync(join(SRC, r))).toBe(true);
+      expect(walk(join(SRC, r)).filter((f) => !f.endsWith(".io.ts")).length).toBeGreaterThan(0);
+    }
+  });
+
   test("kernel, loader and pure vocab files reach no IO", () => {
     expect(purityProblems(pureRoots())).toEqual([]);
   });
@@ -80,5 +105,30 @@ describe("purity of imports", () => {
     const problems = purityProblems([join(SRC, "journal", "append.ts")]);
     expect(problems.some((p) => p.includes("imports node:fs"))).toBe(true);
     expect(purityProblems([join(SRC, "util", "clock.ts")]).some((p) => p.includes("process"))).toBe(true);
+  });
+
+  test("the scanner sees past a // inside a string, and catches every forbidden global", () => {
+    const dir = mkdtempSync(join(tmpdir(), "purity-"));
+    try {
+      const cases: [string, string][] = [
+        ['const u = "http://x"; const t = Date.now();', "Date.now()"],
+        ["const p = globalThis.process;", "globalThis"],
+        ["const t = performance.now();", "performance"],
+        ["const id = crypto.randomUUID();", "crypto"],
+        ["setTimeout(() => 1, 5);", "timers"],
+        ['console.log("x");', "console"],
+        ["const d = import.meta.dir;", "import.meta"],
+      ];
+      for (const [i, [code, what]] of cases.entries()) {
+        const f = join(dir, `c${i}.ts`);
+        writeFileSync(f, `${code}\n`);
+        expect(purityProblems([f]).some((p) => p.endsWith(`uses ${what}`))).toBe(true);
+      }
+      const ok = join(dir, "ok.ts");
+      writeFileSync(ok, 'export const msg = "do not call Date.now() or console.log here"; // process.env\n');
+      expect(purityProblems([ok])).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

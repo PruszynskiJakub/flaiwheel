@@ -20,14 +20,19 @@ export type FlatGoal = z.infer<typeof FlatGoal>;
 
 export const FlatGraph = z.strictObject({
   policy: Name,
+  /** The policy's trigger and params, as written (SPEC §4.1); absent for a pinned base. */
+  starts: z.record(Name, Json).optional(),
+  /** The policy-level `if`, a list (AND); only evaluated at start. */
+  if: z.array(z.string().min(1)).min(1).optional(),
   sources: z.array(z.string().min(1)),
   overlays: z.array(z.string().min(1)),
   goals: z.array(FlatGoal).min(1),
   done: z.array(Name).min(1),
+  /** An absent limit is not enforced (the spec gives no defaults; triage has no `wait`). */
   limits: z.strictObject({
-    rework: z.number().int().min(0),
-    time: z.number().int().positive(),
-    wait: z.number().int().positive(),
+    rework: z.number().int().min(0).optional(),
+    time: z.number().int().positive().optional(),
+    wait: z.number().int().positive().optional(),
   }),
 });
 export type FlatGraph = z.infer<typeof FlatGraph>;

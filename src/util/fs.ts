@@ -1,6 +1,18 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { RunId, SubjectId } from "../schema/common.ts";
+
+/** Refuse an id that is not `issue-<n>` before it becomes part of a path (no `../` escapes the home). */
+function subjectPart(subject: string): string {
+  if (!SubjectId.safeParse(subject).success) throw new Error(`not a subject id: ${JSON.stringify(subject)}`);
+  return subject;
+}
+
+function runPart(run: string): string {
+  if (!RunId.safeParse(run).success) throw new Error(`not a run id: ${JSON.stringify(run)}`);
+  return run;
+}
 
 export function ensureDir(path: string): void {
   mkdirSync(path, { recursive: true });
@@ -41,18 +53,18 @@ export function homePaths(home: string) {
   return {
     home,
     journalsDir: join(home, "journals"),
-    journal: (subject: string) => join(home, "journals", `${subject}.jsonl`),
-    lock: (subject: string) => join(home, "journals", `${subject}.lock`),
-    subjectDir: (subject: string) => join(home, "subjects", subject),
-    spec: (subject: string) => join(home, "subjects", subject, "spec.md"),
-    worktree: (subject: string) => join(home, "worktrees", subject),
-    snapshot: (run: string) => join(home, "snapshots", run),
-    checkout: (subject: string, tree: string) => join(home, "checkouts", `${subject}-${tree.slice(0, 7)}`),
-    runDir: (run: string) => join(home, "runs", run),
-    brief: (run: string) => join(home, "runs", run, "brief.md"),
-    cursor: (run: string) => join(home, "runs", run, "cursor"),
-    pid: (run: string) => join(home, "runs", run, "pid"),
-    handoff: (run: string) => join(home, "runs", run, "handoff.md"),
+    journal: (subject: string) => join(home, "journals", `${subjectPart(subject)}.jsonl`),
+    lock: (subject: string) => join(home, "journals", `${subjectPart(subject)}.lock`),
+    subjectDir: (subject: string) => join(home, "subjects", subjectPart(subject)),
+    spec: (subject: string) => join(home, "subjects", subjectPart(subject), "spec.md"),
+    worktree: (subject: string) => join(home, "worktrees", subjectPart(subject)),
+    snapshot: (run: string) => join(home, "snapshots", runPart(run)),
+    checkout: (subject: string, tree: string) => join(home, "checkouts", `${subjectPart(subject)}-${tree.slice(0, 7)}`),
+    runDir: (run: string) => join(home, "runs", runPart(run)),
+    brief: (run: string) => join(home, "runs", runPart(run), "brief.md"),
+    cursor: (run: string) => join(home, "runs", runPart(run), "cursor"),
+    pid: (run: string) => join(home, "runs", runPart(run), "pid"),
+    handoff: (run: string) => join(home, "runs", runPart(run), "handoff.md"),
     log: (owner: string, check: string, n: number) => join(home, "logs", `${owner}-${check}-${n}.log`),
     forgePr: (n: number) => join(home, "forge", "prs", `${n}.json`),
     waiting: join(home, "waiting.md"),

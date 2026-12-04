@@ -20,13 +20,17 @@ export interface GitOptions {
   stdin?: string | Uint8Array;
 }
 
-/** Fixed identity and no system config, so git behaves the same on every machine. */
+/**
+ * Fixed identity and no system or global config, so git behaves the same on every machine
+ * (a user's `commit.gpgsign`, `core.hooksPath` or merge settings can't change a run).
+ */
 export const GIT_ENV: Readonly<Record<string, string>> = {
   GIT_AUTHOR_NAME: "flaiwheel",
   GIT_AUTHOR_EMAIL: "flaiwheel@localhost",
   GIT_COMMITTER_NAME: "flaiwheel",
   GIT_COMMITTER_EMAIL: "flaiwheel@localhost",
   GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_TERMINAL_PROMPT: "0",
 };
 
@@ -65,11 +69,13 @@ export function mergeBase(cwd: string, a: string, b: string): string {
 /**
  * The diff id (SPEC §5): `git diff <merge-base(base, head)> <head> | git patch-id --stable`.
  * A clean merge of the base keeps it; a conflict resolution changes it. An empty diff has no id: null.
+ * The diff is taken with `--unified=0`: patch-id hashes context lines, so with the default 3 lines of
+ * context a clean base merge that edits a nearby line would change the id (NOTES.md, Spec questions).
  */
 export function diffId(cwd: string, base: string, head: string): string | null {
   const mb = mergeBase(cwd, base, head);
   const diff = gitRaw(
-    ["diff", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--full-index", "--binary", mb, head],
+    ["diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--full-index", "--binary", mb, head],
     { cwd },
   );
   if (diff.code !== 0) throw new GitError(["diff", mb, head], diff);

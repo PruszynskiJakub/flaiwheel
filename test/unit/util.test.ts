@@ -54,6 +54,16 @@ describe("home (§13)", () => {
     expect(p.waiting).toBe("/h/waiting.md");
     expect(repoPaths("/r").repoFile).toBe(join("/r", ".flaiwheel", "repo.yaml"));
   });
+  test("an id that is not issue-<n> / <subject>-r<k> never becomes a path", () => {
+    const p = homePaths("/h");
+    for (const bad of ["../../x", "issue-1/../../x", "issue-0", "", "issue-1.lock"]) {
+      expect(() => p.journal(bad)).toThrow(/not a subject id/);
+      expect(() => p.lock(bad)).toThrow(/not a subject id/);
+      expect(() => p.worktree(bad)).toThrow(/not a subject id/);
+    }
+    expect(() => p.runDir("../issue-1-r1")).toThrow(/not a run id/);
+    expect(() => p.snapshot("issue-1")).toThrow(/not a run id/);
+  });
 });
 
 describe("ids", () => {

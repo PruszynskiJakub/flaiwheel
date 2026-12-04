@@ -73,6 +73,24 @@ describe("append", () => {
     const e = appendEntry({ paths, subject: "issue-1", author: "agent:issue-1-r1", input, expectedHead: 0, clock, capability: "judge" });
     expect(e.kind).toBe("finding.raised");
   });
+
+  test("without a passed capability, the run's capability is taken from the journal", () => {
+    const planned = (cap: string): AppendInput => ({
+      kind: "run.planned",
+      data: { run: "issue-1-r1", goal: "code", capability: cap, reason: "due", rework: false },
+    });
+    append("runtime", planned("builder/ts"), 0);
+    const finding: AppendInput = { kind: "finding.raised", data: { fid: "F1", blocking: true, title: "t", diff: "d" } };
+    expect(() => append("agent:issue-1-r1", finding, 1)).toThrow(/only a judge may write finding.raised, not a builder/);
+    expect(readJournal(paths, "issue-1")).toHaveLength(1);
+  });
+
+  test("an invalid subject is refused before any file is touched", () => {
+    expect(() => append("world", observed(1), 0, "../../escape")).toThrow(/not a subject id/);
+    expect(() => readJournal(paths, "../../escape")).toThrow(/not a subject id/);
+    expect(existsSync(join(tmp.dir, "journals"))).toBe(false);
+    expect(existsSync(join(tmp.dir, "..", "escape.lock"))).toBe(false);
+  });
 });
 
 describe("lock", () => {
@@ -126,6 +144,14 @@ describe("corrupt journals", () => {
   beforeEach(() => {
     append("world", observed(1), 0);
     append("world", observed(2), 1);
+  });
+
+  test("a capability-only kind written by a run of another capability (checked on read)", () => {
+    const line = (seq: number, author: string, kind: string, data: unknown) =>
+      `${JSON.stringify({ v: 1, seq, id: `issue-1:${seq}`, at: "2026-12-04T10:00:00.000Z", subject: "issue-1", author, kind, data })}\n`;
+    appendFileSync(paths.journal("issue-1"), line(3, "runtime", "run.planned", { run: "issue-1-r1", goal: "code", capability: "builder", reason: "due", rework: false }));
+    appendFileSync(paths.journal("issue-1"), line(4, "agent:issue-1-r1", "finding.raised", { fid: "F1", blocking: true, title: "t", diff: "d" }));
+    expectCorrupt(4, /only a judge may write finding.raised, not a builder/);
   });
 
   test("a line that is not JSON", () => {
