@@ -1,9 +1,11 @@
 {
-  "description": "GOLDENS.md scenario 9, story-uncommitted-files: an agent's check ignores uncommitted files.",
+  "description": "GOLDENS.md scenario 9, story-uncommitted-files: an agent's check ignores uncommitted files. repo.yaml's tests check is `pwd -P && sh test.sh` (not the shared `sh test.sh`) so its log records the dir it ran in.",
+  "repo": "owner: you\nchecks: { tests: \"pwd -P && sh test.sh\" }\n",
   "steps": [
     { "tick": 1 },
     { "owner": ["approve", "issue-1", "spec-approved"] },
     { "tick": 1 },
+    { "fact": "path", "path": "<home>/logs/issue-1-r2-tests-1.log", "contains": ["<home>/checkouts/issue-1-"], "note": "the check ran in a fresh checkout under checkouts/ (its log starts with the dir pwd printed)" },
     { "fact": "path", "path": "<home>/checkouts", "empty": true, "note": "the check's fresh checkout is gone afterwards" },
     { "tick": 1 },
     { "owner": ["approve", "issue-1", "ready-approved"] },

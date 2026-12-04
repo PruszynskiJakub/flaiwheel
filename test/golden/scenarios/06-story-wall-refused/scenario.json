@@ -47,7 +47,10 @@
       "states": [
         "open"
       ],
-      "note": "one PR"
+      "note": "one PR, and no forbidden term in its title or body (its diff: the second judge ends ok only if the diff lacks the term)",
+      "lacks": [
+        "INTERNAL-ONLY"
+      ]
     },
     {
       "fact": "journal",

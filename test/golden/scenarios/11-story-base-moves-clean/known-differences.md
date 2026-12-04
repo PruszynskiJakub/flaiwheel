@@ -13,26 +13,23 @@
 + `issue-1:32 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T2`
 - `  code            ✓ builder issue-1-r2 · D1 T3 (branch updated)`
 - `  tests           ✓ tests at T3`
-- `  review          ✓ judge issue-1-r3 · D1 · 0 open findings`
++ `  code            ✓ builder issue-1-r2 · D1 T2 (branch updated)`
++ `  tests           ✓ tests at T2`
 - `  pr              ✓ PR #1 (draft) at T3`
 - `  up-to-date      ✓ contains main C2`
++ `  pr              ✓ PR #1 (draft) at T2`
++ `  up-to-date      ✓ contains main C1`
 
 Verdict: paper error (id numbering). The only real difference is the numbers. The paper writes `C2` for the pushed
 base commit and `T3` for the merged branch tree. Its numbering counts ids it never prints: C1 is the builder's
 commit and T2 is the pushed base commit's tree. SPEC §15 numbers ids "in order of first appearance", and the runner
 names ids by first appearance in the printed output, so the program's lines read `C1` and `T2`.
 
-The tick block shows this as `-`/`+` pairs. In the status block the paper's leading `…` absorbs the program's rows
-(header to `up-to-date`), so the paper's five rows show as `-` only; the program's rows are, with the same
-`C2→C1`, `T3→T2` renaming, word for word the paper's:
-
-      code            ✓ builder issue-1-r2 · D1 T2 (branch updated)
-      tests           ✓ tests at T2
-      review          ✓ judge issue-1-r3 · D1 · 0 open findings
-      pr              ✓ PR #1 (draft) at T2
-      up-to-date      ✓ contains main C1
-
-(`review` is the same line in both; the alignment can't pair it without unpairing the others.) Apart from the
+Both blocks show this as `-`/`+` pairs; the program's lines are, with the same `C2→C1`, `T3→T2` renaming, word for
+word the paper's. The status block's leading and trailing `…` are written out as the rows they stand for, as story-happy's
+status (GOLDENS 1) prints them: the header, a blank line, `spec` and `spec-approved` before, `ready` and `merged`
+after, none of which the base move changes. A gap at either end would swallow the program's `code` to `up-to-date`
+rows (and pair the paper's with nothing), leaving them unchecked. Apart from the
 numbers, every kind, seq, key and summary matches the paper. Suggest GOLDENS 11 number by first appearance (`C1`,
 `T2`), or SPEC §15 say that unprinted ids are counted.
 

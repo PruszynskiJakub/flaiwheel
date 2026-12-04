@@ -62,7 +62,7 @@ issue-1:27 runtime run.planned issue-1-r4 builder for comments: failed (1 open: 
 
 $ flaiwheel tick
 issue-1:28 runtime run.started issue-1-r4 builder (scripted, worktree at T1)
-…  commit; code D2 T2; tests at T2
+  | …
 issue-1:33 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick

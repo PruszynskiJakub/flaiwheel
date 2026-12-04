@@ -71,10 +71,10 @@ Facts (each may carry `"note"`, shown on failure; `subject` defaults to `issue-1
 | Fact | Asserts |
 |---|---|
 | `{"fact": "waiting-md", "contains": [..], "lacks": [..], "empty": true}` | the home's `waiting.md` text |
-| `{"fact": "prs", "count": 1, "states": ["merged"]}` | the local forge's PRs (states in PR order) |
+| `{"fact": "prs", "count": 1, "states": ["merged"], "lacks": ["INTERNAL-ONLY"]}` | the local forge's PRs (states in PR order; no PR title or body holds a `lacks` text) |
 | `{"fact": "runs", "subject": "issue-1", "capabilities": ["writer", "builder", "judge"]}` | the `run.started` capabilities, in order |
 | `{"fact": "journal", "subject": "issue-3", "exists": false}` · `{"fact": "journal", "count": 9}` · `{"fact": "journal", "kind": "escalated", "count": 1}` | the journal's existence, length, or count of one kind |
-| `{"fact": "path", "path": "<home>/checkouts", "exists": true, "empty": true}` | a path (`<home>`, `<repo>` substituted) exists / is missing / is an empty dir |
+| `{"fact": "path", "path": "<home>/checkouts", "exists": true, "empty": true}` · `{"fact": "path", "path": "<home>/logs/x.log", "contains": ["<home>/checkouts/"]}` | a path (`<home>`, `<repo>` substituted) exists / is missing / is an empty dir / is a file holding each `contains` text (`<home>`, `<repo>` substituted by their real paths) |
 | `{"fact": "issue", "number": 1, "labels": ["triage:accept"], "comments": 1}` | the local tracker's issue: its labels (in order) and how many comments it has |
 
 ## Expected files

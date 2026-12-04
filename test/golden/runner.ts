@@ -2,7 +2,7 @@
  * The golden runner (SPEC §15): plays one scenario directory through the CLI only, as subprocesses, and returns its
  * normalised outputs. Scenario format: test/golden/README.md.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { LocalForge } from "../../src/adapters/forge-local.ts";
@@ -202,6 +202,9 @@ export function runScenario(dir: string): GoldenResult {
           if (step.states && JSON.stringify(prs.map((p) => p.state)) !== JSON.stringify(step.states)) {
             fail(`PR states ${JSON.stringify(prs.map((p) => p.state))}, expected ${JSON.stringify(step.states)}`);
           }
+          for (const t of step.lacks ?? []) {
+            for (const p of prs) if (p.title.includes(t) || p.body.includes(t)) fail(`PR #${p.number}'s title or body has ${JSON.stringify(t)}`);
+          }
           break;
         }
         case "runs": {
@@ -233,6 +236,13 @@ export function runScenario(dir: string): GoldenResult {
           const p = (step.path ?? "").replace("<home>", home).replace("<repo>", repo);
           if (step.exists !== undefined && existsSync(p) !== step.exists) fail(`${step.path} ${existsSync(p) ? "exists" : "is missing"}`);
           if (step.empty === true && existsSync(p) && readdirSync(p).length > 0) fail(`${step.path} is not empty: ${readdirSync(p).join(", ")}`);
+          if (step.contains) {
+            const text = existsSync(p) ? readFileSync(p, "utf8") : "";
+            for (const t of step.contains) {
+              const want = t.replace("<home>", realpathSync(home)).replace("<repo>", realpathSync(repo));
+              if (!text.includes(want)) fail(`${step.path} lacks ${JSON.stringify(t)}:\n${norm.text(text)}`);
+            }
+          }
           break;
         }
       }

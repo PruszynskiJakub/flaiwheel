@@ -66,7 +66,10 @@ issue-1:31 runtime door.requested open-pr issue-1/pr/2
 issue-1:32 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T3
 
 $ flaiwheel status issue-1
-…
+story issue-1  "Add ok file"  overlays: none
+
+  spec            ✓ writer issue-1-r1 · text H1
+  spec-approved   ✓ owner · spec H1
   code            ✓ builder issue-1-r2 · D1 T3 (branch updated)
   tests           ✓ tests at T3
   review          ✓ judge issue-1-r3 · D1 · 0 open findings
@@ -74,4 +77,5 @@ $ flaiwheel status issue-1
   up-to-date      ✓ contains main C2
   comments        ✓ 0 open
   ready-approved  ⏸ waiting for you · diff D1 -> flaiwheel approve issue-1 ready-approved
-…
+  ready           ○ needs ready-approved
+  merged          ○ needs ready
