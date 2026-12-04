@@ -1,0 +1,156 @@
+/**
+ * Agent commands (SPEC §11), for a live run only: subject and run from the env. Capability-only commands
+ * (`finding`, `resolve`, `outcome`) only for their capability. Every reply ends with the news line (SPEC §10.4):
+ * entries since the run's cursor not written by itself; the reply moves the cursor.
+ */
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { branchValue, readHistory, type RunInfo } from "../kernel/index.ts";
+import { capabilityOf, subjectOfRun, type Capability } from "../schema/index.ts";
+import { writeFileAtomic } from "../util/fs.ts";
+import { revParse, treeOf } from "../util/git.ts";
+import { branchExists } from "../util/worktree.ts";
+import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
+import { storyBranch, type SubjectContext } from "./context.ts";
+import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
+import { subjectContext, type Runtime } from "./repo.ts";
+import { renderStatus } from "./status.ts";
+
+export const AGENT_COMMANDS = ["brief", "status", "news", "why", "check", "finding", "resolve", "outcome", "ask", "end"] as const;
+const ONLY: Partial<Record<string, Capability>> = { finding: "judge", resolve: "judge", outcome: "decider" };
+const OUTCOMES = ["accept", "needs-info", "duplicate", "wont-fix"] as const;
+
+export interface AgentArgs {
+  positional: string[];
+  note?: string;
+  handoff?: string;
+  blocking: boolean;
+}
+
+/** The news line, and the cursor moved to the head. */
+export function newsLine(ctx: SubjectContext, run: string): string {
+  ctx.journal.reload();
+  const entries = ctx.journal.entries;
+  const path = ctx.paths.cursor(run);
+  const started = readHistory(entries).runById.get(run)?.started?.seq ?? 0;
+  const cursor = existsSync(path) ? Number(readFileSync(path, "utf8").trim()) || started : started;
+  const fresh = entries.filter((e) => e.seq > cursor && e.author !== `agent:${run}`);
+  writeFileAtomic(path, `${entries.length}\n`);
+  if (fresh.length === 0) return "news: none";
+  const kinds = [...new Set(fresh.map((e) => e.kind))];
+  return `news: ${fresh.length} new since seq ${cursor} (${kinds.join(", ")})`;
+}
+
+function withNews(ctx: SubjectContext, run: string, r: CommandResult): CommandResult {
+  if (r.code !== 0) return r;
+  return { ...r, out: [...r.out, newsLine(ctx, run)] };
+}
+
+export function agentCommand(rt: Runtime, run: string, command: string, args: AgentArgs): CommandResult {
+  const subject = subjectOfRun(run);
+  if (rt.env.FLAIWHEEL_SUBJECT && rt.env.FLAIWHEEL_SUBJECT !== subject) return refused(`refused: ${run} is not a run of ${rt.env.FLAIWHEEL_SUBJECT}`);
+  const ctx = subjectContext(rt, subject);
+  const info = readHistory(ctx.journal.entries).runById.get(run);
+  if (!info?.started || info.end) return refused(`refused: ${run} is not a live run`);
+  const cap = capabilityOf(info.capability);
+  const only = ONLY[command];
+  if (only && only !== cap) return refused(`refused: ${command} is a ${only} command`);
+  return withNews(ctx, run, withRetry(ctx, () => dispatch(rt, ctx, info, cap, command, args)));
+}
+
+function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capability, command: string, a: AgentArgs): CommandResult {
+  const run = info.run;
+  const author = `agent:${run}` as const;
+  const [first, ...rest] = a.positional;
+  switch (command) {
+    case "brief": {
+      const p = ctx.paths.brief(run);
+      return ok(existsSync(p) ? readFileSync(p, "utf8").replace(/\n+$/, "") : "(no brief)");
+    }
+    case "news":
+      return ok();
+    case "status":
+      return ok(renderStatus(rt, ctx.subject));
+    case "why":
+      return failed("why: not in this build yet");
+    case "end": {
+      const status = first;
+      if (status !== "ok" && status !== "waiting" && status !== "stuck") return failed("usage: flaiwheel end ok|waiting|stuck [--note <text>] [--handoff <file>]", 2);
+      if (status === "stuck" && a.note === undefined) return failed("end stuck needs --note", 2);
+      let handoff: string | undefined;
+      if (a.handoff !== undefined) {
+        if (!existsSync(a.handoff)) return failed(`no handoff file ${a.handoff}`);
+        handoff = ctx.paths.handoff(run);
+        copyFileSync(a.handoff, handoff);
+      }
+      const e = ctx.journal.append(author, {
+        kind: "run.ended",
+        data: { status, ...(handoff ? { handoff } : {}) },
+        run,
+        ...(a.note !== undefined ? { note: a.note } : {}),
+      });
+      return ok(`ended ${status} (${e.id})`);
+    }
+    case "ask": {
+      const question = a.positional.join(" ");
+      if (!question) return failed("usage: flaiwheel ask <question>", 2);
+      const e = ctx.journal.append(author, { kind: "question.asked", data: { question }, run });
+      return ok(`asked (${e.id}); now end with \`flaiwheel end waiting\``);
+    }
+    case "finding": {
+      const title = a.positional.join(" ");
+      if (!title) return failed("usage: flaiwheel finding <title> [--blocking]", 2);
+      const h = readHistory(ctx.journal.entries);
+      const n = Math.max(0, ...h.raised.map((f) => Number(f.data.fid.slice(1)))) + 1;
+      const diff = info.started?.data.versions.code ?? branchValue(h)?.diff ?? "none";
+      const fid = `F${n}`;
+      ctx.journal.append(author, { kind: "finding.raised", data: { fid, blocking: a.blocking, title, diff }, run }, );
+      return ok(`raised ${fid} (${a.blocking ? "blocking" : "non-blocking"}) at ${diff}`);
+    }
+    case "resolve": {
+      const fid = first;
+      if (!fid || rest.length > 0) return failed("usage: flaiwheel resolve <fid>", 2);
+      const h = readHistory(ctx.journal.entries);
+      if (!h.raised.some((f) => f.data.fid === fid)) return failed(`no finding ${fid}`);
+      const diff = info.started?.data.versions.code ?? branchValue(h)?.diff ?? "none";
+      ctx.journal.append(author, { kind: "finding.resolved", data: { fid, diff }, run });
+      return ok(`resolved ${fid} at ${diff}`);
+    }
+    case "outcome": {
+      const outcome = OUTCOMES.find((o) => o === first);
+      if (!outcome || rest.length > 0) return failed(`usage: flaiwheel outcome ${OUTCOMES.join("|")} --note <text>`, 2);
+      if (a.note === undefined) return failed("outcome needs --note", 2);
+      const e = ctx.journal.append(author, { kind: "outcome.recorded", data: { outcome }, run, note: a.note });
+      return ok(`recorded outcome ${outcome} (${e.id})`);
+    }
+    case "check":
+      return check(rt, ctx, info, cap, first, rest);
+  }
+  return failed(`unknown command: ${command}`, 2);
+}
+
+/** `flaiwheel check <name>` (SPEC §9): the check on the committed head; uncommitted files are named, not checked. */
+function check(rt: Runtime, ctx: SubjectContext, info: RunInfo, _cap: Capability, name: string | undefined, rest: string[]): CommandResult {
+  if (!name || rest.length > 0) return failed("usage: flaiwheel check <name>", 2);
+  if (rt.config.checks[name] === undefined) return failed(`no check named ${name} in repo.yaml`);
+  const branch = storyBranch(ctx.subject);
+  if (!branchExists(ctx.repo, branch)) return failed(`nothing committed on ${branch} yet`);
+  const ref = `refs/heads/${branch}`;
+  const commit = revParse(ctx.repo, ref);
+  const tree = treeOf(ctx.repo, ref);
+  const graph = readHistory(ctx.journal.entries).pinned;
+  const goal = graph?.goals.find((g) => g.producer.kind === "run" && g.producer.name === name);
+  const worktree = info.started?.data.runner === "worktree" ? info.started.data.cwd : undefined;
+  const out = runCheck(ctx, {
+    check: name,
+    goal: goal?.name ?? name,
+    on: goal ? goal.on.filter((t) => t !== "base") : [],
+    tree,
+    commit,
+    logOwner: info.run,
+    ...(worktree ? { uncommittedIn: worktree } : {}),
+  });
+  if (goal) ctx.journal.append("runtime", checkEvidence(goal.name, out, info.run));
+  const n = out.uncommitted.length;
+  const ignored = n > 0 ? `; ${n} uncommitted file${n === 1 ? "" : "s"} not checked: ${out.uncommitted.join(", ")}` : "";
+  return ok(`${out.detail.summary} (log: ${out.detail.log})${ignored}`);
+}

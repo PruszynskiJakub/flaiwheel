@@ -1,27 +1,151 @@
 #!/usr/bin/env bun
-/** flaiwheel CLI. Chunk 1: a stub that prints usage. A check's code is refused every command (SPEC §10.5). */
+/**
+ * flaiwheel CLI (SPEC §11). Exit codes: 0 ok, 1 error, 2 usage, 3 refused.
+ *
+ * Authority (SPEC §10.5) comes from the entry point, never from arguments: a check's code is refused everything;
+ * `FLAIWHEEL_RUN` set (the launcher's marker in every run's env) makes the caller `agent:<run>`, which gets agent
+ * commands only; otherwise the caller is the owner, which gets owner and world commands only. A refusal writes nothing.
+ */
+import { writeSync } from "node:fs";
+import { readJournal } from "./journal/index.ts";
+import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts";
 import { callerOf, checkRefusal } from "./runtime/authority.ts";
+import { answer, decide, failed, ok, refused, type CommandResult } from "./runtime/owner.ts";
+import { openRuntime, type Env } from "./runtime/repo.ts";
+import { renderStatus, renderSubjects } from "./runtime/status.ts";
+import { entryLine } from "./runtime/summary.ts";
+import { summaryContext, tick } from "./runtime/tick.ts";
+import { worldCommand } from "./runtime/world.ts";
 
 export const USAGE = `usage: flaiwheel <command> [args]
 
-owner:  tick | watch | status [<subject>] | journal <subject>
-        approve <subject> <goal> [--note] | reject <subject> <goal> --note | answer <subject> <text>
-        policy explain|match|check|migrate ...
-agent:  brief | status | news | why <goal> | check <name> | finding <title> [--blocking]
-        resolve <fid> | outcome <outcome> --note | ask <question> | end ok|waiting|stuck
-world:  world merge|comment|resolve|push-base ...
+owner:  tick | status [<subject>] | journal <subject>
+        approve <subject> <goal> [--note <text>] | reject <subject> <goal> --note <text> | answer <subject> <text>
+agent:  brief | status | news | check <name> | finding <title> [--blocking]
+        resolve <fid> | outcome <outcome> --note <text> | ask <question> | end ok|waiting|stuck [--note] [--handoff <file>]
+world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>
 `;
 
+const OWNER_COMMANDS = ["tick", "status", "journal", "approve", "reject", "answer", "world"] as const;
+
+function emit(fd: 1 | 2, lines: string[]): void {
+  for (const l of lines) {
+    const data = Buffer.from(`${l}\n`);
+    let off = 0;
+    while (off < data.length) off += writeSync(fd, data, off);
+  }
+}
+
+interface Parsed {
+  positional: string[];
+  flags: Map<string, string | true>;
+}
+
+const VALUE_FLAGS = new Set(["note", "handoff"]);
+const BOOL_FLAGS = new Set(["blocking"]);
+
+function parse(args: string[]): Parsed | string {
+  const positional: string[] = [];
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (!a.startsWith("--")) {
+      positional.push(a);
+      continue;
+    }
+    const name = a.slice(2);
+    if (VALUE_FLAGS.has(name)) {
+      const v = args[++i];
+      if (v === undefined) return `--${name} needs a value`;
+      flags.set(name, v);
+    } else if (BOOL_FLAGS.has(name)) flags.set(name, true);
+    else return `unknown flag ${a}`;
+  }
+  return { positional, flags };
+}
+
+function str(p: Parsed, flag: string): string | undefined {
+  const v = p.flags.get(flag);
+  return typeof v === "string" ? v : undefined;
+}
+
+/** True when the env carries any of the launcher's run markers: such a caller is never the owner. */
+function inRun(env: Env): boolean {
+  return Boolean(env.FLAIWHEEL_RUN || env.FLAIWHEEL_SUBJECT || env.FLAIWHEEL_BRIEF);
+}
+
+export async function main(argv: string[], env: Env, cwd: string): Promise<CommandResult> {
+  const [command, ...rest] = argv;
+  if (command === undefined || command === "help" || command === "--help") return ok(USAGE.trimEnd());
+  const caller = callerOf(env);
+  if (caller.kind === "check") return refused(checkRefusal(command));
+
+  const isAgentCommand = (AGENT_COMMANDS as readonly string[]).includes(command);
+  const isOwnerCommand = (OWNER_COMMANDS as readonly string[]).includes(command);
+  if (!isAgentCommand && !isOwnerCommand) return failed(`unknown command: ${command}\n${USAGE.trimEnd()}`, 2);
+
+  if (caller.kind === "agent") {
+    // `status` is both: from a run it is the agent's view
+    if (!isAgentCommand) return refused(`refused: ${command} is an owner command`);
+  } else {
+    if (!isOwnerCommand) return refused(`refused: ${command} is an agent command`);
+    if (inRun(env)) return refused(`refused: ${command} is an owner command`);
+  }
+
+  const p = parse(rest);
+  if (typeof p === "string") return failed(`${p}\n${USAGE.trimEnd()}`, 2);
+  const rt = openRuntime(env, cwd);
+
+  if (caller.kind === "agent") {
+    const args: AgentArgs = { positional: p.positional, blocking: p.flags.get("blocking") === true };
+    const note = str(p, "note");
+    const handoff = str(p, "handoff");
+    if (note !== undefined) args.note = note;
+    if (handoff !== undefined) args.handoff = handoff;
+    return agentCommand(rt, caller.run, command, args);
+  }
+
+  const [a, b, ...more] = p.positional;
+  switch (command) {
+    case "tick": {
+      if (p.positional.length > 0) break;
+      const n = await tick(rt, (line) => emit(1, [line]));
+      return n === 0 ? ok("nothing to do") : ok();
+    }
+    case "status":
+      if (b !== undefined) break;
+      return ok(a === undefined ? renderSubjects(rt) : renderStatus(rt, a));
+    case "journal": {
+      if (a === undefined || b !== undefined) break;
+      const entries = readJournal(rt.paths, a);
+      if (entries.length === 0) return failed(`no subject ${a}`);
+      const sctx = summaryContext(rt.repo);
+      return ok(...entries.map((e) => entryLine(entries, e, sctx)));
+    }
+    case "approve":
+    case "reject": {
+      if (a === undefined || b === undefined || more.length > 0) break;
+      const note = str(p, "note");
+      if (command === "reject" && note === undefined) return failed("reject needs --note <text>", 2);
+      return decide(rt, a, b, command, note);
+    }
+    case "answer":
+      if (a === undefined || b === undefined) break;
+      return answer(rt, a, [b, ...more].join(" "));
+    case "world":
+      return worldCommand(rt, p.positional);
+  }
+  return failed(USAGE.trimEnd(), 2);
+}
+
 if (import.meta.main) {
-  const args = process.argv.slice(2);
-  if (args.length === 0 || args[0] === "help" || args[0] === "--help") {
-    process.stdout.write(USAGE);
-    process.exit(0);
+  let r: CommandResult;
+  try {
+    r = await main(process.argv.slice(2), process.env, process.cwd());
+  } catch (err) {
+    r = failed(`error: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (callerOf(process.env).kind === "check") {
-    process.stderr.write(`${checkRefusal(args[0]!)}\n`);
-    process.exit(3);
-  }
-  process.stderr.write(`unknown command: ${args[0]}\n${USAGE}`);
-  process.exit(2);
+  emit(1, r.out);
+  if (r.err) emit(2, r.err);
+  process.exit(r.code);
 }
