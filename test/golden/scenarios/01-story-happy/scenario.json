@@ -1,0 +1,20 @@
+{
+  "description": "GOLDENS.md scenario 1, story-happy: issue to merged PR.",
+  "steps": [
+    { "tick": 1 },
+    { "tick": 1 },
+    { "owner": ["approve", "issue-1", "spec-approved"] },
+    { "tick": 1 },
+    { "tick": 1 },
+    { "fact": "waiting-md", "contains": ["ready-approved"], "note": "waiting.md named ready-approved after tick 4" },
+    { "owner": ["status", "issue-1"] },
+    { "owner": ["approve", "issue-1", "ready-approved"] },
+    { "tick": 1 },
+    { "world": ["merge", "1"], "label": "merge PR 1" },
+    { "tick": 1 },
+    { "tick": 1 },
+    { "fact": "prs", "count": 1, "states": ["merged"], "note": "one forge PR, merged" },
+    { "fact": "waiting-md", "empty": true, "note": "waiting.md is empty at the end" },
+    { "fact": "runs", "capabilities": ["writer", "builder", "judge"], "note": "the agent runs: writer, builder, judge, nothing else (the paper says four; see known-differences.md)" }
+  ]
+}
