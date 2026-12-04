@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SubjectContext } from "../../src/runtime/context.ts";
 import { crossDoor, replayDoors, unfinishedDoors } from "../../src/runtime/doors.ts";
+import { openPrAt } from "../../src/vocab/doors/open-pr.io.ts";
 import type { DoorRequest } from "../../src/runtime/effects.ts";
 import { baseSensor, branchSensor, recordObservation } from "../../src/runtime/sensors.ts";
 import type { EntryOf, Json } from "../../src/schema/index.ts";
-import { diffId, git, gitRaw } from "../../src/util/git.ts";
+import { diffId, git, gitRaw, revParse, treeOf } from "../../src/util/git.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
 
 let w: World;
@@ -90,6 +91,57 @@ describe("open-pr (SPEC §8)", () => {
     expect(() => crossDoor(w.ctx, openPr(2), { afterEffect: crash })).toThrow();
     const [fin] = replayDoors(w.reopen());
     expect(fin!.data.result).toMatchObject({ summary: `pushed ${t2} to PR #1` });
+    // someone else pushes the branch while door 3 is requested and unfinished: its replay finds the PR already there
+    const t3 = w.build({ "d.txt": "d\n" }, "pushed by hand");
+    w.ctx.journal.reload();
+    w.ctx.journal.append("runtime", { kind: "door.requested", data: { door: "open-pr", goal: "pr", key: "issue-1/pr/3", params: {} } });
+    git(["push", "-q", "origin", "story/issue-1"], { cwd: w.repo });
+    const [other] = replayDoors(w.reopen());
+    expect(other!.data).toMatchObject({ key: "issue-1/pr/3", ok: true, replayed: true, versions: { tree: t3 } });
+    expect(other!.data.result).toEqual({ summary: `PR #1 already at ${t3}`, pr: 1, tree: t3 });
+    expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1", "issue-1/pr/2"]);
+  });
+
+  test("scans, pushes and records one commit: a commit made after the head was read is neither pushed nor recorded", () => {
+    w.build({ "ok.txt": "ok\n" });
+    const c1 = w.branchHead();
+    const t1 = w.branchTree();
+    // a live builder commits between the effect reading the head and the push
+    const t2 = w.build({ "notes.txt": "internal-only\n" }, "late commit");
+    const out = openPrAt(w.ctx, openPr(1, { wall: ["internal-only"] }), c1);
+    expect(out).toMatchObject({ ok: true, versions: { tree: t1 }, result: { summary: `PR #1 (draft) at ${t1}` } });
+    expect(w.remote.head("story/issue-1")).toBe(c1);
+    expect(t2).not.toBe(t1);
+    // the next crossing sees the remote behind the branch and scans the late commit: the wall holds
+    const [, fin] = crossDoor(w.ctx, openPr(2, { wall: ["internal-only"] }));
+    expect(fin.data).toMatchObject({ ok: false, result: { error: 'wall: "internal-only" in notes.txt' } });
+    expect(w.remote.head("story/issue-1")).toBe(c1);
+  });
+
+  test("the wall runs when pushing to an existing PR", () => {
+    w.build({ "ok.txt": "ok\n" });
+    crossDoor(w.ctx, openPr(1, { wall: ["secret"] }));
+    const c1 = w.branchHead();
+    w.build({ "b.txt": "a Secret here\n" }, "rework");
+    const [, fin] = crossDoor(w.ctx, openPr(2, { wall: ["secret"] }));
+    expect(fin.data).toMatchObject({ ok: false, result: { error: 'wall: "secret" in b.txt' } });
+    expect(w.remote.head("story/issue-1")).toBe(c1);
+    expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1"]);
+  });
+
+  test("the wall names files git quotes by their real path, once", () => {
+    w.build({ 'a"b.txt': "secret\n", "with space.txt": "secret\n" });
+    const [, fin] = crossDoor(w.ctx, openPr(1, { wall: ["secret"] }));
+    expect(fin.data.result).toMatchObject({ error: 'wall: "secret" in a"b.txt; wall: "secret" in with space.txt' });
+  });
+
+  test("content someone else pushed is scanned too: 'already at' only when it passes the wall", () => {
+    w.build({ "ok.txt": "ok\n" });
+    crossDoor(w.ctx, openPr(1, { wall: ["secret"] }));
+    w.build({ "b.txt": "secret\n" }, "pushed by hand");
+    git(["push", "-q", "origin", "story/issue-1"], { cwd: w.repo });
+    const [, fin] = crossDoor(w.ctx, openPr(2, { wall: ["secret"] }));
+    expect(fin.data).toMatchObject({ ok: false, result: { error: 'wall: "secret" in b.txt' } });
   });
 
   test("replay when the effect never happened does it now", () => {
@@ -140,6 +192,30 @@ describe("update-branch (SPEC §8)", () => {
     const [, fin] = crossDoor(w.ctx, updateBranch(1, base));
     expect(fin.data).toMatchObject({ ok: true, replayed: false, versions: { code: tree, base, tree } });
     expect(fin.data.result).toEqual({ summary: `already contains ${base}`, base, tree, merged: false });
+  });
+
+  test("already contains the base, by the effect (not the lookup): nothing is pushed", () => {
+    observe(w.ctx);
+    const base = w.remote.head("main")!;
+    const pushed = w.remote.head("story/issue-1");
+    // a builder commit open-pr never scanned: the lookup misses (the remote is behind), the effect must not push it
+    const t2 = w.build({ "late.txt": "late\n" }, "late");
+    const [, fin] = crossDoor(w.ctx, updateBranch(1, base));
+    expect(fin.data).toMatchObject({ ok: true, versions: { tree: t2, base } });
+    expect(fin.data.result).toEqual({ summary: `already contains ${base}`, base, tree: t2, merged: false });
+    expect(w.remote.head("story/issue-1")).toBe(pushed);
+  });
+
+  test("a merge over commits the remote lacks fails without merging or pushing", () => {
+    const pushed = w.remote.head("story/issue-1");
+    w.build({ "late.txt": "late\n" }, "late");
+    const head = w.branchHead();
+    const c2 = w.remote.commitOnBase("main", { "other.txt": "x" }, "base moves");
+    observe(w.ctx);
+    const [, fin] = crossDoor(w.ctx, updateBranch(2, c2));
+    expect(fin.data).toMatchObject({ ok: false, result: { error: "story/issue-1 has commits open-pr has not pushed" } });
+    expect(w.branchHead()).toBe(head);
+    expect(w.remote.head("story/issue-1")).toBe(pushed);
   });
 
   test("a clean merge: the branch gets the base, is pushed, and the new tree is in the versions", () => {
@@ -212,6 +288,15 @@ describe("mark-ready (SPEC §8)", () => {
     expect(rep!.data).toMatchObject({ key: "issue-1/ready/3", ok: true, replayed: true, result: { summary: "PR #1 ready" } });
   });
 
+  test("a closed PR is not 'ready': the lookup misses and the effect fails", () => {
+    crossDoor(w.ctx, openPr(1));
+    w.forge.markReady(1);
+    const f = w.forge.get(1);
+    writeFileSync(w.ctx.paths.forgePr(1), JSON.stringify({ ...f, state: "closed" }));
+    const [, fin] = crossDoor(w.ctx, req(1));
+    expect(fin.data).toMatchObject({ ok: false, result: { error: "PR #1 is closed" } });
+  });
+
   test("a crash right after marking: replay records it without marking again", () => {
     crossDoor(w.ctx, openPr(1));
     expect(() => crossDoor(w.ctx, req(1), { afterEffect: crash })).toThrow();
@@ -229,8 +314,20 @@ describe("label (SPEC §8)", () => {
 
   function recordOutcome(ctx: SubjectContext): void {
     ctx.journal.append("runtime", { kind: "run.planned", data: { run: "issue-1-r1", goal: "outcome", capability: "decider", reason: "due, never produced", rework: false } });
+    ctx.journal.append("runtime", { kind: "run.started", data: { run: "issue-1-r1", capability: "decider", harness: "scripted", model: null, runner: "subject-folder", cwd: "/x", versions: {} } });
     ctx.journal.append("agent:issue-1-r1", { kind: "outcome.recorded", data: { outcome: "accept" }, note: "Reproducible crash; clear enough to plan." });
+    ctx.journal.append("agent:issue-1-r1", { kind: "run.ended", data: { status: "ok" } });
+    ctx.journal.append("runtime", { kind: "evidence", data: { goal: "outcome", ok: true, class: "attested", run: "issue-1-r1", versions: {}, product: { outcome: "accept" }, detail: {} } });
   }
+
+  test("applies the outcome named in its versions, not a later one", () => {
+    recordOutcome(w.ctx);
+    w.ctx.journal.append("runtime", { kind: "run.planned", data: { run: "issue-1-r2", goal: "outcome", capability: "decider", reason: "due, never produced", rework: false } });
+    w.ctx.journal.append("agent:issue-1-r2", { kind: "outcome.recorded", data: { outcome: "wont-fix" }, note: "Not a bug." });
+    const [, fin] = crossDoor(w.ctx, req(1));
+    expect(fin.data).toMatchObject({ ok: true, result: { summary: "triage:accept, 1 comment" } });
+    expect(w.tracker.get(1)).toMatchObject({ labels: ["triage:accept"], comments: ["Reproducible crash; clear enough to plan."] });
+  });
 
   test("no outcome: fails", () => {
     const [, fin] = crossDoor(w.ctx, req(1));
@@ -255,6 +352,15 @@ describe("label (SPEC §8)", () => {
 
 describe("door.requested before, door.finished after", () => {
   beforeEach(() => (w = makeWorld()));
+  test("the after-effect hook runs only after an effect that was done, not after a failure", () => {
+    w.build({ "notes.txt": "secret\n" });
+    const seen: string[] = [];
+    const [, fin] = crossDoor(w.ctx, openPr(1, { wall: ["secret"] }), { afterEffect: (d) => seen.push(d) });
+    expect(fin.data.ok).toBe(false);
+    expect(seen).toEqual([]);
+    crossDoor(w.ctx, { door: "open-pr", goal: "pr", key: "issue-1/pr/2", params: {}, versions: {} }, { afterEffect: (d) => seen.push(d) });
+    expect(seen).toEqual(["open-pr"]);
+  });
   test("an unknown door fails without an effect", () => {
     const [, fin] = crossDoor(w.ctx, { door: "teleport", goal: "pr", key: "issue-1/pr/1", params: {}, versions: {} });
     expect(fin.data).toMatchObject({ ok: false, result: { error: "unknown door teleport" } });

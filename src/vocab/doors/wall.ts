@@ -51,9 +51,10 @@ export function diffSources(diff: string): WallSource[] {
     } else if (line.startsWith("@@")) {
       inHunk = true;
     } else if (line.startsWith("+++ ")) {
-      const p = line.slice(4);
+      // git ends a header path that holds a space with a tab (for patch); a quoted one is C-quoted
+      const p = line.slice(4).replace(/\t$/, "");
       if (p !== "/dev/null") {
-        cur = { file: p.replace(/^b\//, ""), text: "" };
+        cur = { file: unquotePath(p).replace(/^b\//, ""), text: "" };
         out.push(cur);
       }
     }
@@ -67,4 +68,32 @@ export function withPaths(sources: WallSource[], paths: readonly string[]): Wall
   const out = sources.map((s) => ({ file: s.file, text: `${s.file}\n${s.text}` }));
   for (const p of paths) if (!byFile.has(p)) out.push({ file: p, text: `${p}\n` });
   return out;
+}
+
+const ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+
+/**
+ * A path as git prints it in a diff header: as is, or C-quoted (`"b/a\"b.txt"`, octal bytes for the rest) when it
+ * holds `"`, `\` or control characters, which `core.quotePath=false` still quotes.
+ */
+export function unquotePath(p: string): string {
+  if (!(p.length >= 2 && p.startsWith('"') && p.endsWith('"'))) return p;
+  const bytes: number[] = [];
+  const body = p.slice(1, -1);
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]!;
+    if (c !== "\\") {
+      bytes.push(...new TextEncoder().encode(c));
+      continue;
+    }
+    const next = body[i + 1] ?? "";
+    if (/[0-7]/.test(next)) {
+      bytes.push(parseInt(body.slice(i + 1, i + 4), 8));
+      i += 3;
+    } else {
+      bytes.push(ESCAPES[next] ?? next.charCodeAt(0));
+      i += 1;
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
 }

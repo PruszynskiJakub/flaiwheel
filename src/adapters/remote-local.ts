@@ -58,6 +58,14 @@ export class LocalRemote {
     git(["push", "-q", this.name, `refs/heads/${branch}:refs/heads/${branch}`], { cwd: this.repo });
   }
 
+  /**
+   * Push one exact commit to a branch on the remote (never forced). Doors that checked a commit push that commit,
+   * not the branch by name, so a commit made in between is never pushed unchecked.
+   */
+  pushCommit(sha: string, branch: string): void {
+    git(["push", "-q", this.name, `${sha}:refs/heads/${branch}`], { cwd: this.repo });
+  }
+
   /** Whether `sha` is in the history of `ref` (both in the repo). */
   contains(ref: string, sha: string): boolean {
     return gitRaw(["merge-base", "--is-ancestor", sha, ref], { cwd: this.repo }).code === 0;

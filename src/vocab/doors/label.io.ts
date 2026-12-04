@@ -5,9 +5,19 @@
 import { issueNumber, tracker, type SubjectContext } from "../../runtime/context.ts";
 import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
 
-/** The latest recorded outcome and its note. */
-function outcomeOf(ctx: SubjectContext): { outcome: string; note: string } | undefined {
-  const e = ctx.journal.entries.findLast((x) => x.kind === "outcome.recorded");
+/**
+ * The outcome the kernel keyed this crossing on (its `versions`: the decision of the `on:` goal), and the note
+ * recorded with it: from the decider run whose ok evidence carries that outcome, else the latest entry naming it.
+ * Never simply the latest outcome: a later one may have no evidence yet, or come from another run.
+ */
+function outcomeOf(ctx: SubjectContext, req: DoorRequest): { outcome: string; note: string } | undefined {
+  const named = new Set(Object.entries(req.versions).filter(([k]) => k !== "tree" && k !== "base").map(([, v]) => v));
+  const entries = ctx.journal.entries;
+  const ev = entries.findLast((e) => e.kind === "evidence" && e.data.ok && typeof e.data.product.outcome === "string" && named.has(e.data.product.outcome));
+  const run = ev?.kind === "evidence" ? ev.data.run : undefined;
+  const e = entries.findLast(
+    (x) => x.kind === "outcome.recorded" && named.has(x.data.outcome) && (run === undefined || x.author === `agent:${run}`),
+  );
   return e?.kind === "outcome.recorded" ? { outcome: e.data.outcome, note: e.note ?? "" } : undefined;
 }
 
@@ -18,7 +28,7 @@ function ok(req: DoorRequest, label: string, issue: number, comments: number): D
 
 export const labelEffect: DoorEffect = {
   lookup(ctx, req) {
-    const o = outcomeOf(ctx);
+    const o = outcomeOf(ctx, req);
     if (!o) return undefined;
     const n = issueNumber(ctx.subject);
     const r = tracker(ctx).read(n);
@@ -28,7 +38,7 @@ export const labelEffect: DoorEffect = {
     return ok(req, label, n, r.issue.comments.includes(o.note) ? 1 : 0);
   },
   effect(ctx, req) {
-    const o = outcomeOf(ctx);
+    const o = outcomeOf(ctx, req);
     if (!o) return { ok: false, result: { error: "no outcome recorded" }, versions: req.versions };
     const n = issueNumber(ctx.subject);
     const t = tracker(ctx);

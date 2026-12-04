@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-/** flaiwheel CLI. Chunk 1: a stub that prints usage. */
+/** flaiwheel CLI. Chunk 1: a stub that prints usage. A check's code is refused every command (SPEC §10.5). */
+import { callerOf, checkRefusal } from "./runtime/authority.ts";
 
 export const USAGE = `usage: flaiwheel <command> [args]
 
@@ -16,6 +17,10 @@ if (import.meta.main) {
   if (args.length === 0 || args[0] === "help" || args[0] === "--help") {
     process.stdout.write(USAGE);
     process.exit(0);
+  }
+  if (callerOf(process.env).kind === "check") {
+    process.stderr.write(`${checkRefusal(args[0]!)}\n`);
+    process.exit(3);
   }
   process.stderr.write(`unknown command: ${args[0]}\n${USAGE}`);
   process.exit(2);

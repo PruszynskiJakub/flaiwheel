@@ -30,7 +30,7 @@ describe("issue", () => {
     expect(issueSensor(w.ctx)).toBeUndefined();
   });
 
-  test("listing for intake: facts, and malformed issues as errors", () => {
+  test("listing for intake: the issues, and malformed issues as errors", () => {
     w.tracker.write(2, { title: "Make it purple" });
     writeFileSync(join(w.tracker.dir, "3.json"), "[]");
     const l = listIssues(w.ctx);

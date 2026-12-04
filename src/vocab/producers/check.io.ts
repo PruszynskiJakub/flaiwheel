@@ -3,11 +3,12 @@
  * never in an agent's worktree, with a time limit. The log goes to `logs/<run or subject>-<check>-<n>.log`,
  * capped at 64 KB (the tail is kept). Versions are keyed by the goal's `on:` targets (NOTES.md: `{ code: <tree> }`).
  */
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { AppendInput } from "../../journal/index.ts";
 import { formatDuration } from "../../kernel/index.ts";
 import type { Json, Versions } from "../../schema/index.ts";
+import { CHECK_ENV } from "../../runtime/authority.ts";
 import { storyBranch, type SubjectContext } from "../../runtime/context.ts";
 import { ensureDir } from "../../util/fs.ts";
 import { commitWithTree, uncommittedFiles, withCheckout } from "../../util/worktree.ts";
@@ -53,9 +54,13 @@ function tailOf(path: string): string {
   return lines.slice(-TAIL_LINES).join("\n").slice(-2048);
 }
 
-/** The next free log path `logs/<owner>-<check>-<n>.log`. */
-function nextLog(ctx: SubjectContext, owner: string, check: string): string {
+/**
+ * Claim the next free log `logs/<owner>-<check>-<n>.log`: created with O_EXCL, so two checks at once never share one.
+ * Returns its path and an open fd.
+ */
+function claimLog(ctx: SubjectContext, owner: string, check: string): { log: string; fd: number } {
   const dir = dirname(ctx.paths.log(owner, check, 1));
+  ensureDir(dir);
   const prefix = `${owner}-${check}-`;
   const taken = existsSync(dir)
     ? readdirSync(dir)
@@ -63,14 +68,36 @@ function nextLog(ctx: SubjectContext, owner: string, check: string): string {
         .map((f) => Number(f.slice(prefix.length, -".log".length)))
         .filter((n) => Number.isInteger(n))
     : [];
-  return ctx.paths.log(owner, check, Math.max(0, ...taken) + 1);
+  for (let n = Math.max(0, ...taken) + 1; ; n++) {
+    const log = ctx.paths.log(owner, check, n);
+    try {
+      return { log, fd: openSync(log, "wx") };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+  }
 }
 
-/** The env of a check: the runtime's, without the run's identity (a check is not an agent). */
-function checkEnv(): Record<string, string> {
+/**
+ * The env of a check. A check runs agent-written code, so it must never act as anyone: no `FLAIWHEEL_RUN` (it is
+ * not the agent), no `FLAIWHEEL_HOME`, and `FLAIWHEEL_CHECK` set, which the CLI refuses for every command
+ * (src/runtime/authority.ts). Without the marker, dropping the run would make its code the owner (SPEC §10.5).
+ */
+export function checkEnv(check: string, base: Record<string, string | undefined> = process.env): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "FLAIWHEEL_RUN") env[k] = v;
+  for (const [k, v] of Object.entries(base)) if (v !== undefined && k !== "FLAIWHEEL_RUN" && k !== "FLAIWHEEL_HOME") env[k] = v;
+  env[CHECK_ENV] = check;
   return env;
+}
+
+/** Kill every process left in a check's process group (a timed-out test server, a background job). */
+function killGroup(pid: number | undefined): void {
+  if (!pid) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // the group is gone already
+  }
 }
 
 export function runCheck(ctx: SubjectContext, req: CheckRequest): CheckOutcome {
@@ -79,24 +106,46 @@ export function runCheck(ctx: SubjectContext, req: CheckRequest): CheckOutcome {
   const versions: Versions = {};
   for (const t of req.on) versions[t] = req.tree;
   const uncommitted = req.uncommittedIn ? uncommittedFiles(req.uncommittedIn) : [];
-  const log = nextLog(ctx, req.logOwner, req.check);
-  ensureDir(dirname(log));
+  const { log, fd } = claimLog(ctx, req.logOwner, req.check);
 
   const commit = req.commit ?? commitWithTree(ctx.repo, `refs/heads/${storyBranch(ctx.subject)}`, req.tree);
   if (commit === undefined) {
-    writeFileSync(log, `no commit with tree ${req.tree} on ${storyBranch(ctx.subject)}\n`);
+    try {
+      writeFileSync(fd, `no commit with tree ${req.tree} on ${storyBranch(ctx.subject)}\n`);
+    } finally {
+      closeSync(fd);
+    }
     return { ok: false, versions, uncommitted, detail: { summary: `${req.check}: no commit with tree ${req.tree}`, exit: null, tail: tailOf(log), log } };
   }
 
   const timeoutMs = req.timeoutMs ?? CHECK_TIMEOUT_MS;
-  const r = withCheckout(ctx.repo, ctx.paths.checkout(ctx.subject, req.tree), commit, (dir) => {
-    const fd = openSync(log, "w");
+  // `checkouts/<subject>-<tree7>/` holds one checkout per check, named after its log, so two checks of one tree
+  // at once (an agent and its subagent, two checks) never remove each other's checkout
+  const container = ctx.paths.checkout(ctx.subject, req.tree);
+  const r = withCheckout(ctx.repo, join(container, basename(log, ".log")), commit, (dir) => {
     try {
-      return Bun.spawnSync(["sh", "-c", cmd], { cwd: dir, env: checkEnv(), stdin: "ignore", stdout: fd, stderr: fd, timeout: timeoutMs, killSignal: "SIGKILL" });
+      // its own process group (detached), so the timeout and the cleanup kill grandchildren too
+      const p = Bun.spawnSync(["sh", "-c", cmd], {
+        cwd: dir,
+        env: checkEnv(req.check),
+        stdin: "ignore",
+        stdout: fd,
+        stderr: fd,
+        timeout: timeoutMs,
+        killSignal: "SIGKILL",
+        detached: true,
+      });
+      killGroup(p.pid);
+      return p;
     } finally {
       closeSync(fd);
     }
   });
+  try {
+    rmdirSync(container);
+  } catch {
+    // another check still uses it
+  }
   const timedOut = r.exitedDueToTimeout === true;
   if (timedOut) writeFileSync(log, `\n[timed out after ${formatDuration(timeoutMs, true)}]\n`, { flag: "a" });
   capLog(log);

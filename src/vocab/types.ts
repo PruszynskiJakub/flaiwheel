@@ -70,7 +70,7 @@ export interface ObservationModule extends ProducerRules {
 }
 
 /** What a trigger sees of an issue. */
-export interface IssueFacts {
+export interface TriggerIssue {
   number: number;
   title: string;
   labels: string[];
@@ -89,9 +89,9 @@ export interface TriggerModule {
   /** How `explain` lists its sensor under wakes. */
   wake: string;
   /** The subject id it starts. */
-  subjectId(issue: IssueFacts): string;
+  subjectId(issue: TriggerIssue): string;
   /** Whether params (already parsed) match an issue; `owner` is the repo owner. */
-  matches(params: Record<string, unknown>, issue: IssueFacts, owner: string): MatchReason;
+  matches(params: Record<string, unknown>, issue: TriggerIssue, owner: string): MatchReason;
   /** Higher wins when several policies match (SPEC §4.2: more labels beats fewer). */
   specificity(params: Record<string, unknown>): number;
   /** Whether some issue could match both param sets. */

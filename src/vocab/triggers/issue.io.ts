@@ -5,9 +5,9 @@
  */
 import { tracker, issueNumber, type RepoContext } from "../../runtime/context.ts";
 import type { Sensor } from "../../runtime/effects.ts";
-import type { IssueFacts } from "../types.ts";
+import type { TriggerIssue } from "../types.ts";
 
-export type IssueListing = { ok: true; issue: IssueFacts & { body: string } } | { ok: false; number: number; file: string; error: string };
+export type IssueListing = { ok: true; issue: TriggerIssue & { body: string } } | { ok: false; number: number; file: string; error: string };
 
 export function listIssues(ctx: RepoContext): IssueListing[] {
   return tracker(ctx)

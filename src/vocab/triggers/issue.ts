@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { IssueFacts, MatchReason, TriggerModule } from "../types.ts";
+import type { TriggerIssue, MatchReason, TriggerModule } from "../types.ts";
 
 /** `starts: { issue: { labels, assignee, unlabelled } }` (SPEC §4.3). `assignee: owner` means the repo owner. */
 const Params = z
@@ -19,7 +19,7 @@ export const issue: TriggerModule = {
   name: "issue",
   params: Params as z.ZodType<Record<string, unknown>>,
   wake: "tracker issue",
-  subjectId: (i: IssueFacts) => `issue-${i.number}`,
+  subjectId: (i: TriggerIssue) => `issue-${i.number}`,
   matches(params, i, owner): MatchReason {
     const p = params as Params;
     if (p.unlabelled && i.labels.length > 0) return { matched: false, reason: `has labels (${i.labels.join(", ")})` };

@@ -5,7 +5,7 @@ import type { DoorEffect } from "../../runtime/effects.ts";
 export const markReadyEffect: DoorEffect = {
   lookup(ctx, req) {
     const pr = forge(ctx).forSubject(ctx.subject);
-    if (!pr || pr.draft) return undefined;
+    if (!pr || pr.state !== "open" || pr.draft) return undefined;
     return { ok: true, result: { summary: `PR #${pr.number} ready`, pr: pr.number }, versions: req.versions };
   },
   effect(ctx, req) {

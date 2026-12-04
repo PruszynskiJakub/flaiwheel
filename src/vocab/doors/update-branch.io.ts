@@ -1,6 +1,6 @@
 /**
  * update-branch, IO half (SPEC §8): fetch the base, merge it into the branch in the subject's worktree, push.
- * Already contains the base: ok, no change. A conflict aborts the merge and fails with the conflicted paths.
+ * Already contains the base: ok, no change (nothing pushed). A conflict aborts the merge and fails with the conflicted paths.
  * The branch tree after the merge goes into `door.finished.versions` (NOTES.md, chunk 3).
  */
 import type { Versions } from "../../schema/index.ts";
@@ -48,11 +48,15 @@ export const updateBranchEffect: DoorEffect = {
     if (!branchExists(ctx.repo, branch)) return fail(req, `no branch ${branch}`);
     const base = baseSha(ctx, req);
     const r = remote(ctx);
-    const wt = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), branch, baseRef(ctx));
-    if (r.contains(`refs/heads/${branch}`, base)) {
-      r.push(branch);
-      return done(req, treeOf(ctx.repo, `refs/heads/${branch}`), base, `already contains ${base}`, false);
+    const head = revParse(ctx.repo, `refs/heads/${branch}`);
+    if (r.contains(head, base)) {
+      // no change and no push: commits the remote lacks are open-pr's to scan and push (SPEC §8.1), never this door's
+      return done(req, treeOf(ctx.repo, head), base, `already contains ${base}`, false);
     }
+    // the merge is pushed, so everything under it must be on the remote already (pushed by open-pr through the
+    // wall); a local commit the remote lacks would reach it unscanned
+    if (r.head(branch) !== head) return fail(req, `${branch} has commits open-pr has not pushed`);
+    const wt = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), branch, baseRef(ctx));
     const m = gitRaw(["merge", "--no-edit", "--no-ff", "-m", `Merge ${ctx.config.base} into ${branch}`, base], { cwd: wt });
     if (m.code !== 0) {
       const conflicts = git(["diff", "--name-only", "--diff-filter=U"], { cwd: wt })
@@ -63,8 +67,9 @@ export const updateBranchEffect: DoorEffect = {
       if (conflicts.length > 0) return fail(req, `merge conflict: ${conflicts.join(", ")}`, { conflicts });
       return fail(req, `merge failed: ${(m.stderr.trim() || m.stdout.trim()).split("\n")[0]}`);
     }
-    r.push(branch);
-    const tree = treeOf(ctx.repo, `refs/heads/${branch}`);
+    const merged = revParse(wt, "HEAD");
+    r.pushCommit(merged, branch);
+    const tree = treeOf(ctx.repo, merged);
     return done(req, tree, base, `merged ${base}, branch at ${tree}`, true);
   },
 };

@@ -42,9 +42,10 @@ function perform(ctx: SubjectContext, req: DoorRequest, opts: CrossOptions): Doo
   try {
     out = eff.effect(ctx, req);
   } catch (err) {
-    out = { ok: false, result: { error: message(err) }, versions: req.versions };
+    return { ok: false, result: { error: message(err) }, versions: req.versions };
   }
-  opts.afterEffect?.(req.door);
+  // only after an effect that was done: not after a failure (a wall refusal, a conflict), where nothing happened
+  if (out.ok) opts.afterEffect?.(req.door);
   return out;
 }
 
@@ -76,7 +77,9 @@ export function unfinishedDoors(entries: readonly Entry[]): EntryOf<"door.reques
 
 /**
  * Replay unfinished doors (SPEC §12 reconcile). The versions are the goal's current ones, as the kernel derives
- * them from the journal now; a door's own lookup replaces the ones its effect moved.
+ * them from the journal now; a door's own lookup replaces the ones its effect moved. Every unfinished door is
+ * finished whatever the subject's state (an open escalation, a goal a migration dropped: `versions: {}`): the
+ * crossing began before, and the lookup runs first (NOTES.md, chunk 4).
  */
 export function replayDoors(ctx: SubjectContext, opts: CrossOptions = {}): EntryOf<"door.finished">[] {
   const out: EntryOf<"door.finished">[] = [];

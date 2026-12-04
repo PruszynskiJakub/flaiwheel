@@ -1,5 +1,5 @@
 /** `policy match` (SPEC §4.2 precedence): which policy's `starts` wins for an issue, and why. Pure. */
-import type { IssueFacts } from "../vocab/types.ts";
+import type { TriggerIssue } from "../vocab/types.ts";
 import { TRIGGERS } from "../vocab/triggers/index.ts";
 import type { LoadResult } from "./types.ts";
 
@@ -18,7 +18,7 @@ export interface MatchResult {
   tie?: string[];
 }
 
-export function matchPolicy(result: LoadResult, issue: IssueFacts, owner: string): MatchResult {
+export function matchPolicy(result: LoadResult, issue: TriggerIssue, owner: string): MatchResult {
   const lines: MatchLine[] = [];
   for (const p of result.policies) {
     if (p.base || p.refused || !p.graph?.starts) continue;
@@ -35,7 +35,7 @@ export function matchPolicy(result: LoadResult, issue: IssueFacts, owner: string
   return { winner: hits[0]!.policy, lines };
 }
 
-export function renderMatch(r: MatchResult, issue: IssueFacts): string {
+export function renderMatch(r: MatchResult, issue: TriggerIssue): string {
   const labels = issue.labels.length > 0 ? `labels ${issue.labels.join(", ")}` : "no labels";
   const out = [`issue #${issue.number} "${issue.title}" (${labels}, assignee ${issue.assignee ?? "nobody"})`, ""];
   const w = Math.max(0, ...r.lines.map((l) => l.policy.length)) + 2;

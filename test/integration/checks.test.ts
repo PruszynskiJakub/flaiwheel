@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { checkEvidence, LOG_CAP, runCheck } from "../../src/vocab/producers/check.io.ts";
+import { join, resolve } from "node:path";
+import { checkEnv, checkEvidence, LOG_CAP, runCheck } from "../../src/vocab/producers/check.io.ts";
 import { git } from "../../src/util/git.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
 
@@ -86,6 +86,84 @@ describe("checks (SPEC §9)", () => {
     expect(readFileSync(out.detail.log, "utf8")).toContain("[timed out after 300 ms]");
     expect(readFileSync(out.detail.log, "utf8")).not.toContain("never");
     expect(existsSync(w.ctx.paths.checkout("issue-1", tree))).toBe(false);
+  });
+
+  test("the timeout kills the whole process group: a subshell grandchild never writes after it", async () => {
+    w = makeWorld({ checks: { tests: "echo start; (sleep 1; echo late-subshell); echo after" } });
+    const tree = w.build({ "ok.txt": "ok\n" });
+    const out = runCheck(w.ctx, req(tree, { timeoutMs: 300 }));
+    expect(out.detail.timedOut).toBe(true);
+    const at = readFileSync(out.detail.log, "utf8");
+    await Bun.sleep(1500);
+    const later = readFileSync(out.detail.log, "utf8");
+    expect(later).toBe(at);
+    expect(later).not.toContain("late-subshell");
+    expect(later.trimEnd().endsWith("[timed out after 300 ms]")).toBe(true);
+  });
+
+  test("a background job a check leaves behind is killed when the check ends", async () => {
+    w = makeWorld({ checks: { tests: "(sleep 1; echo late-background) & echo done" } });
+    const tree = w.build({ "ok.txt": "ok\n" });
+    const out = runCheck(w.ctx, req(tree));
+    expect(out.ok).toBe(true);
+    await Bun.sleep(1500);
+    expect(readFileSync(out.detail.log, "utf8")).toBe("done\n");
+  });
+
+  test("a check's code is nobody: no run, no home, the check marker; the CLI refuses it every command (§10.5)", () => {
+    const cli = resolve(import.meta.dir, "../../src/cli.ts");
+    const probe = [
+      'echo "run=${FLAIWHEEL_RUN-unset} home=${FLAIWHEEL_HOME-unset} check=${FLAIWHEEL_CHECK-unset}"',
+      `${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} approve issue-1 escalation 2>&1; echo "approve exit $?"`,
+      `${JSON.stringify(process.execPath)} ${JSON.stringify(cli)} status 2>&1; echo "status exit $?"`,
+    ].join("; ");
+    w = makeWorld({ checks: { tests: probe } });
+    const tree = w.build({ "ok.txt": "ok\n" });
+    const saved = { run: process.env.FLAIWHEEL_RUN, home: process.env.FLAIWHEEL_HOME };
+    // as when an agent runs `flaiwheel check tests`: its run id and the home are in the caller's env
+    process.env.FLAIWHEEL_RUN = "issue-1-r2";
+    process.env.FLAIWHEEL_HOME = w.home;
+    try {
+      const out = runCheck(w.ctx, req(tree, { logOwner: "issue-1-r2" }));
+      const log = readFileSync(out.detail.log, "utf8");
+      expect(log).toContain("run=unset home=unset check=tests\n");
+      expect(log).toContain("refused: approve is not allowed from a check\napprove exit 3\n");
+      expect(log).toContain("refused: status is not allowed from a check\nstatus exit 3\n");
+    } finally {
+      for (const [k, v] of [["FLAIWHEEL_RUN", saved.run], ["FLAIWHEEL_HOME", saved.home]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+    expect(w.ctx.journal.entries.map((e) => e.kind)).toEqual(["observed", "subject.started"]);
+    expect(checkEnv("lint", { PATH: "/bin", FLAIWHEEL_RUN: "issue-1-r1", FLAIWHEEL_HOME: "/h", FLAIWHEEL_SUBJECT: "issue-1" })).toEqual({
+      PATH: "/bin",
+      FLAIWHEEL_SUBJECT: "issue-1",
+      FLAIWHEEL_CHECK: "lint",
+    });
+  });
+
+  test("two checks of one tree at once keep their own checkouts and logs", () => {
+    const worker = resolve(import.meta.dir, "../helpers/check-worker.ts");
+    w = makeWorld();
+    // the outer check runs a second check of the same tree in another process, then reads its own checkout
+    const outer = `${JSON.stringify(process.execPath)} ${JSON.stringify(worker)} "$REPO" "$HOMEDIR" tests "$TREE" && cat ok.txt`;
+    w = (w.cleanup(), makeWorld({ checks: { tests: "sh test.sh", outer } }));
+    const tree = w.build({ "ok.txt": "ok\n" });
+    const saved = { ...process.env };
+    process.env.REPO = w.repo;
+    process.env.HOMEDIR = w.home;
+    process.env.TREE = tree;
+    try {
+      const out = runCheck(w.ctx, req(tree, { check: "outer", goal: "outer" }));
+      expect(readFileSync(out.detail.log, "utf8")).toBe(`tests passed at ${tree}\nok\n`);
+      expect(out.ok).toBe(true);
+    } finally {
+      for (const k of ["REPO", "HOMEDIR", "TREE"]) if (saved[k] === undefined) delete process.env[k];
+    }
+    expect(readdirSync(join(w.home, "logs")).sort()).toEqual(["issue-1-outer-1.log", "issue-1-tests-1.log"]);
+    expect(readdirSync(join(w.home, "checkouts"))).toEqual([]);
+    expect(git(["worktree", "list", "--porcelain"], { cwd: w.repo })).not.toContain("checkouts");
   });
 
   test("the log is capped at 64 KB, keeping the tail", () => {
