@@ -89,6 +89,61 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
   }
 }
 
+/** `rework N of L` (`rework N` without a limit). */
+function reworkText(h: History, graph: FlatGraph): string {
+  const limit = graph.limits.rework;
+  return `rework ${reworkCount(h)}${limit !== undefined ? ` of ${limit}` : ""}`;
+}
+
+/**
+ * A failed goal: who produced the failure and at what, as `heldText` says it for a held goal, then what failed
+ * (`judge issue-1-r5 · D2 · F1 open (blocking)`, `tests at T2 · tests failed (exit 1)`).
+ */
+function failedText(entries: readonly Entry[], graph: FlatGraph, s: GoalState): string {
+  const f = s.failure;
+  if (!f) return "failed";
+  const g = s.goal;
+  const e = entryAt(entries, f.held.seq);
+  const ev = e?.kind === "evidence" ? (e as EntryOf<"evidence">) : undefined;
+  const parts: string[] = [];
+  let what = f.held.text;
+  switch (g.producer.kind) {
+    case "by": {
+      const cap = capabilityOf(g.producer.name);
+      parts.push(`${cap} ${ev?.data.run ?? "?"}`);
+      if (cap === "judge") {
+        const open = Array.isArray(ev?.data.detail.open) ? (ev!.data.detail.open as string[]) : [];
+        if (typeof ev?.data.detail.diff === "string") parts.push(ev.data.detail.diff);
+        if (open.length > 0) what = `${open.join(", ")} open (blocking)`;
+      }
+      break;
+    }
+    case "run":
+      parts.push(`${g.producer.name} at ${Object.values(f.held.versions)[0] ?? "?"}`);
+      break;
+    case "approve":
+      parts.push(`owner${Object.keys(f.held.versions).length > 0 ? ` · ${versionsText(entries, graph, g.name, f.held.versions)}` : ""}`);
+      what = f.held.rejected ? `rejected (${JSON.stringify(f.held.text)})` : f.held.text;
+      break;
+    case "door":
+      parts.push(g.producer.name);
+      break;
+    case "observe":
+      break;
+  }
+  if (what && what !== parts.at(-1)) parts.push(what);
+  return parts.join(" · ") || "failed";
+}
+
+/**
+ * Whether the subject has gone round again (a rework, a retry after a crash, a rejection): from then on the
+ * header shows the rework count, so a crash or a rejection visibly didn't count (GOLDENS 5 and 14). A subject
+ * that never went round shows none (GOLDENS 1's status).
+ */
+function wentRound(h: History): boolean {
+  return h.runs.some((r) => !r.reason.startsWith("due"));
+}
+
 function goalLine(rt: Runtime, subject: string, entries: readonly Entry[], h: History, graph: FlatGraph, s: GoalState): string {
   const name = s.goal.name;
   switch (s.state) {
@@ -101,9 +156,8 @@ function goalLine(rt: Runtime, subject: string, entries: readonly Entry[], h: Hi
     case "due":
       return `○ due${s.dueReason ? `: ${s.dueReason}` : ""}`;
     case "failed": {
-      const limit = graph.limits.rework;
-      const rework = s.failure?.counted ? ` · rework ${reworkCount(h)}${limit !== undefined ? ` of ${limit}` : ""}` : "";
-      return `✗ ${s.failure?.held.text ?? "failed"}${rework}`;
+      const rework = s.failure?.counted ? ` · ${reworkText(h, graph)}` : "";
+      return `✗ ${failedText(entries, graph, s)}${rework}`;
     }
     case "producing": {
       const p = s.producing!;
@@ -130,7 +184,8 @@ export function renderStatus(rt: Runtime, subject: string): string {
   const graph = h.pinned;
   if (!graph || !h.started) throw new Error(`no subject ${subject}`);
   const overlays = graph.overlays.length > 0 ? graph.overlays.join(", ") : "none";
-  const out = [`${graph.policy} ${subject}  ${JSON.stringify(h.started.data.title)}  overlays: ${overlays}${h.closed ? `  closed ${h.closed.data.reason}` : ""}`, ""];
+  const rework = wentRound(h) ? `  ${reworkText(h, graph)}` : "";
+  const out = [`${graph.policy} ${subject}  ${JSON.stringify(h.started.data.title)}  overlays: ${overlays}${rework}${h.closed ? `  closed ${h.closed.data.reason}` : ""}`, ""];
   const w = Math.max(16, ...graph.goals.map((g) => g.name.length + 2));
   for (const [name, s] of goalStates(entries, graph)) out.push(`  ${name.padEnd(w)}${goalLine(rt, subject, entries, h, graph, s)}`);
   const esc = openEscalation(h);

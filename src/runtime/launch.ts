@@ -8,6 +8,7 @@
 import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Harness } from "../adapters/harness.ts";
+import { JournalConflict } from "../journal/index.ts";
 import { ScriptedHarness } from "../adapters/harness-scripted.ts";
 import { goalStates, openEscalation, producedGoalOf, readHistory } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
@@ -90,12 +91,14 @@ function dropSnapshot(ctx: SubjectContext, run: string): void {
 export interface LaunchIo {
   /** One output line (an agent's lines come indented with `  | `). */
   print(line: string): void;
+  /** A line that repeats every tick until someone acts (a launch that can't happen): it doesn't count as news. */
+  note(line: string): void;
   /** Print the subject's entries appended since the last flush. */
   flush(): void;
 }
 
 /** Launch the subject's planned run, if any and none is live; returns whether a run was launched. */
-export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: LaunchIo): Promise<boolean> {
+export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: LaunchIo, attempt = 0): Promise<boolean> {
   ctx.journal.reload(); // an owner command may have written since the settle
   io.flush();
   const h = readHistory(ctx.journal.entries);
@@ -106,12 +109,12 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
 
   const line = rt.load.crew ? staffLine(rt.load.crew, r.capability) : undefined;
   if (!line) {
-    io.print(`cannot launch ${r.run}: no crew line staffs ${r.capability}`);
+    io.note(`cannot launch ${r.run}: no crew line staffs ${r.capability}`);
     return false;
   }
   const harness = harnessFor(rt, line.harness);
   if (!harness) {
-    io.print(`cannot launch ${r.run}: the ${line.harness} harness is not available`);
+    io.note(`cannot launch ${r.run}: the ${line.harness} harness is not available`);
     return false;
   }
 
@@ -137,10 +140,18 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   writeShim(binDir);
   writeFileAtomic(ctx.paths.brief(r.run), buildBrief(ctx, r, cwd));
 
-  const started = ctx.journal.append("runtime", {
-    kind: "run.started",
-    data: { run: r.run, capability: r.capability, harness: harness.name, model: line.model ?? null, runner: cap.runner, cwd, versions },
-  });
+  let started;
+  try {
+    started = ctx.journal.append("runtime", {
+      kind: "run.started",
+      data: { run: r.run, capability: r.capability, harness: harness.name, model: line.model ?? null, runner: cap.runner, cwd, versions },
+    });
+  } catch (err) {
+    // an owner command wrote since the reload: decide again from the journal as it is now
+    if (!(err instanceof JournalConflict) || attempt >= 2) throw err;
+    if (cap.runner === "snapshot") dropSnapshot(ctx, r.run);
+    return launchSubject(rt, ctx, io, attempt + 1);
+  }
   writeFileAtomic(ctx.paths.cursor(r.run), `${started.seq}\n`);
   io.flush();
 
@@ -163,16 +174,23 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   } finally {
     if (cap.runner === "snapshot") dropSnapshot(ctx, r.run);
   }
-  if (result.timedOut) io.print(`  | killed at the run time limit (${timeoutMs} ms)`);
-  else if (!result.detached) io.print(`  | [agent ${r.run} exited ${result.exitCode ?? "by signal"}]`);
-
   ctx.journal.reload();
+  const ended = readHistory(ctx.journal.entries).runById.get(r.run)?.end !== undefined;
+  // the timer may fire just after the run wrote `run.ended`: then it ended, and nothing says it was stopped
+  if (result.timedOut && !ended) io.print(`  | killed at the run time limit (${timeoutMs} ms)`);
+  else if (!result.detached) io.print(`  | [agent ${r.run} exited ${result.exitCode ?? "by signal"}]`);
   io.flush();
   if (result.detached) return true;
-  const after = readHistory(ctx.journal.entries).runById.get(r.run);
-  if (!after?.end) {
-    if (result.timedOut) ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "time" } });
-    else ctx.journal.append("runtime", { kind: "run.crashed", data: { run: r.run } });
+  for (let i = 0; i < 3; i++) {
+    const after = readHistory(ctx.journal.entries).runById.get(r.run);
+    if (after?.end) break;
+    try {
+      if (result.timedOut) ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "time" } });
+      else ctx.journal.append("runtime", { kind: "run.crashed", data: { run: r.run } });
+    } catch (err) {
+      if (!(err instanceof JournalConflict)) throw err;
+      ctx.journal.reload(); // an owner command wrote meanwhile; the run is still without an end
+    }
     io.flush();
   }
   return true;

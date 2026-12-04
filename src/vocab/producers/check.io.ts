@@ -3,7 +3,7 @@
  * never in an agent's worktree, with a time limit. The log goes to `logs/<run or subject>-<check>-<n>.log`,
  * capped at 64 KB (the tail is kept). Versions are keyed by the goal's `on:` targets (NOTES.md: `{ code: <tree> }`).
  */
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { AppendInput } from "../../journal/index.ts";
 import { formatDuration } from "../../kernel/index.ts";
@@ -122,10 +122,13 @@ export function runCheck(ctx: SubjectContext, req: CheckRequest): CheckOutcome {
   // `checkouts/<subject>-<tree7>/` holds one checkout per check, named after its log, so two checks of one tree
   // at once (an agent and its subagent, two checks) never remove each other's checkout
   const container = ctx.paths.checkout(ctx.subject, req.tree);
+  // the group leader's pid, written before the check's command starts: the CLI refuses owner commands from
+  // anything inside a live check's group (src/runtime/confine.ts), whatever its env says
+  const pidFile = join(container, `${basename(log, ".log")}.pid`);
   const r = withCheckout(ctx.repo, join(container, basename(log, ".log")), commit, (dir) => {
     try {
       // its own process group (detached), so the timeout and the cleanup kill grandchildren too
-      const p = Bun.spawnSync(["sh", "-c", cmd], {
+      const p = Bun.spawnSync(["sh", "-c", 'echo $$ > "$0" && exec sh -c "$1"', pidFile, cmd], {
         cwd: dir,
         env: checkEnv(req.check),
         stdin: "ignore",
@@ -139,6 +142,7 @@ export function runCheck(ctx: SubjectContext, req: CheckRequest): CheckOutcome {
       return p;
     } finally {
       closeSync(fd);
+      rmSync(pidFile, { force: true });
     }
   });
   try {

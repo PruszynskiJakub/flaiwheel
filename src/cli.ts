@@ -4,18 +4,22 @@
  *
  * Authority (SPEC §10.5) comes from the entry point, never from arguments: a check's code is refused everything;
  * `FLAIWHEEL_RUN` set (the launcher's marker in every run's env) makes the caller `agent:<run>`, which gets agent
- * commands only; otherwise the caller is the owner, which gets owner and world commands only. A refusal writes nothing.
+ * commands only; otherwise the caller is the owner, which gets owner and world commands only, unless it runs inside a
+ * live run or check (its process ancestry, src/runtime/confine.ts), whatever it did to its env. A refusal writes
+ * nothing.
  */
 import { writeSync } from "node:fs";
 import { readJournal } from "./journal/index.ts";
 import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts";
 import { callerOf, checkRefusal } from "./runtime/authority.ts";
+import { confinedIn } from "./runtime/confine.ts";
 import { answer, decide, failed, ok, refused, type CommandResult } from "./runtime/owner.ts";
 import { openRuntime, type Env } from "./runtime/repo.ts";
 import { renderStatus, renderSubjects } from "./runtime/status.ts";
 import { entryLine } from "./runtime/summary.ts";
 import { summaryContext, tick } from "./runtime/tick.ts";
 import { worldCommand } from "./runtime/world.ts";
+import { homePaths, resolveHome } from "./util/fs.ts";
 
 export const USAGE = `usage: flaiwheel <command> [args]
 
@@ -69,9 +73,14 @@ function str(p: Parsed, flag: string): string | undefined {
   return typeof v === "string" ? v : undefined;
 }
 
-/** True when the env carries any of the launcher's run markers: such a caller is never the owner. */
+/**
+ * True when the caller is inside a run or a check: its env carries one of the launcher's run markers, or it
+ * descends from a live run's or check's process group (src/runtime/confine.ts), however it changed its env.
+ * Such a caller is never the owner.
+ */
 function inRun(env: Env): boolean {
-  return Boolean(env.FLAIWHEEL_RUN || env.FLAIWHEEL_SUBJECT || env.FLAIWHEEL_BRIEF);
+  if (env.FLAIWHEEL_RUN || env.FLAIWHEEL_SUBJECT || env.FLAIWHEEL_BRIEF) return true;
+  return confinedIn(homePaths(resolveHome(env))) !== undefined;
 }
 
 export async function main(argv: string[], env: Env, cwd: string): Promise<CommandResult> {

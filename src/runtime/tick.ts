@@ -55,6 +55,11 @@ class Printer {
     this.write(line);
   }
 
+  /** A line about the tick, not about anything it did (a refusal it repeats every tick): it doesn't count. */
+  note(line: string): void {
+    this.write(line);
+  }
+
   flush(ctx: SubjectContext): void {
     const from = this.printed.get(ctx.subject) ?? 0;
     const entries = ctx.journal.entries;
@@ -125,13 +130,15 @@ class Tick {
       if (known.has(subject)) {
         const ctx = this.subject(subject);
         if (!ctx || !this.isOpen(ctx)) continue;
-        recordObservation(ctx, issueSensor(ctx));
-        this.observeBase(ctx);
+        this.retrying(ctx, () => {
+          recordObservation(ctx, issueSensor(ctx));
+          this.observeBase(ctx);
+        });
         this.out.flush(ctx);
         continue;
       }
       if (!this.rt.load.ok) {
-        if (!loadNoted) this.out.print(`policies refused, no subject started: ${this.rt.load.refusals.map((r) => r.message).join("; ")}`);
+        if (!loadNoted) this.out.note(`policies refused, no subject started: ${this.rt.load.refusals.map((r) => r.message).join("; ")}`);
         loadNoted = true;
         continue;
       }
@@ -141,7 +148,7 @@ class Tick {
       const ctx = this.subject(subject);
       if (!ctx || ctx.journal.entries.length > 0) continue;
       this.start(ctx, graph, l.issue);
-      this.observeBase(ctx);
+      this.retrying(ctx, () => this.observeBase(ctx));
       this.out.flush(ctx);
     }
     // a subject whose issue file is gone still watches its base
@@ -149,10 +156,28 @@ class Tick {
       if (listed.has(subject)) continue;
       const ctx = this.subject(subject);
       if (!ctx || !this.isOpen(ctx)) continue;
-      this.observeBase(ctx);
+      this.retrying(ctx, () => this.observeBase(ctx));
       this.out.flush(ctx);
     }
     return listings.filter((l) => !l.ok);
+  }
+
+  /**
+   * Run `fn`, which appends at the head it saw; an owner command appending meanwhile (owner commands don't take
+   * the subject lock) is a JournalConflict: read the journal again and redo `fn`, which decides from it again.
+   */
+  retrying(ctx: SubjectContext, fn: () => void): void {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        fn();
+        return;
+      } catch (err) {
+        if (!(err instanceof JournalConflict)) throw err;
+        ctx.journal.reload();
+        this.out.flush(ctx);
+      }
+    }
+    this.out.print(`${ctx.subject}: the journal kept moving; left for the next tick`);
   }
 
   private isOpen(ctx: SubjectContext): boolean {
@@ -195,12 +220,13 @@ class Tick {
       if (!alive) {
         ctx.journal.append("runtime", { kind: "run.crashed", data: { run: r.run } });
       } else if (time !== undefined && this.now() - Date.parse(r.started.at) > time) {
+        // recorded first: should the append meet a JournalConflict, the retry decides again with the run still alive
+        ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "time" } });
         try {
           process.kill(-pid, "SIGKILL");
         } catch {
           // gone meanwhile
         }
-        ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "time" } });
       }
       this.out.flush(ctx);
     }
@@ -318,10 +344,10 @@ export async function tick(rt: Runtime, write: (line: string) => void): Promise<
   const t = new Tick(rt, write);
   try {
     const skipped = t.observe();
-    for (const ctx of t.open()) t.reconcile(ctx);
+    for (const ctx of t.open()) t.retrying(ctx, () => t.reconcile(ctx));
     for (const ctx of t.open()) t.settle(ctx);
     for (const ctx of t.open()) {
-      const launched = await launchSubject(rt, ctx, { print: (l) => t.out.print(l), flush: () => t.out.flush(ctx) });
+      const launched = await launchSubject(rt, ctx, { print: (l) => t.out.print(l), note: (l) => t.out.note(l), flush: () => t.out.flush(ctx) });
       if (launched) t.settle(ctx);
     }
     writeWaiting(rt, skipped);

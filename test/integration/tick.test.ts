@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { git } from "../../src/util/git.ts";
 import { CLI, CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 
 let w: CliWorld | undefined;
@@ -55,6 +56,9 @@ describe("golden 1: story-happy", () => {
 
     const t3 = w.tick();
     expect(entryLines(t3).map((l) => l.split(" ")[0])).toEqual(["issue-1:10", "issue-1:11", "issue-1:12", "issue-1:13", "issue-1:14", "issue-1:15", "issue-1:16"]);
+    // the builder starts at the base's tree T0
+    const t0 = git(["rev-parse", "main^{tree}"], { cwd: w.repo }).trim();
+    expect(t3.find((l) => l.startsWith("issue-1:11 "))).toBe(`issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at ${t0})`);
     expect(t3.find((l) => l.startsWith("issue-1:12 "))).toMatch(/evidence tests ok · tree [0-9a-f]{40} \(asked by issue-1-r2\)$/);
     expect(t3.find((l) => l.startsWith("issue-1:16 "))).toBe("issue-1:16 runtime run.planned issue-1-r3 judge for review: due, never produced");
     expect(t3.some((l) => /^ {2}\| {3}news: 1 new since seq 11 \(evidence\)$/.test(l))).toBe(true);
