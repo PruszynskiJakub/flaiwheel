@@ -118,14 +118,14 @@ describe("extends and without", () => {
   });
 
   test("a child of a refused policy is refused", () => {
-    const r = load({
-      builtins: false,
-      policies: {
-        "a.yaml": base("  last: { door: fly }"),
-        "b.yaml": "policy: b\nextends: p\nlimits: { rework: 1 }\n",
-      },
-    });
+    // the child replaces the parent's bad goal, so it inherits nothing wrong: only the cascade refuses it
+    const child = "policy: b\nextends: p\ngoals:\n  last: { by: builder }\n";
+    const r = load({ builtins: false, policies: { "a.yaml": base("  last: { door: fly }"), "b.yaml": child } });
     expect(r.policies.find((p) => p.name === "b")!.refused).toBe(true);
+    expect(r.refusals.filter((x) => x.policy === "b").map((x) => x.message)).toEqual(["b: its parent p is refused"]);
+    // with a sound parent the same child loads
+    const ok = load({ builtins: false, policies: { "a.yaml": base("  last: { by: writer }"), "b.yaml": child } });
+    expect(ok.policies.find((p) => p.name === "b")!.refused).toBe(false);
   });
 });
 
@@ -232,6 +232,21 @@ describe("refusals (SPEC §4.2 step 3)", () => {
     // the per-machine override counts
     const over = load({ crew: crew.replace("claude-opus-4-1", "sonnet"), crewOverride: "staff:\n  judge: { model: opus }\n" });
     expect(codes(over)).toEqual(["crew-apart"]);
+  });
+
+  test("an override for a ref without its own line goes on top of the capability's line", () => {
+    const crew = `${CREW.replace("builder: { harness: scripted }", "builder: { harness: claude, model: opus }").replace("judge:   { harness: scripted }", "judge: { harness: claude, model: sonnet }")}apart:\n  - [builder, judge/security]\n`;
+    const team = "overlays:\n  - goals:\n      sec: { by: judge/security, on: code }\n      pr: { needs: [sec] }\n";
+    expect(load({ crew, team }).refusals).toEqual([]);
+    // judge/security has no line in crew.yaml: the override is applied, not dropped, so apart breaks
+    const over = load({ crew, team, crewOverride: "staff:\n  judge/security: { model: opus }\n" });
+    expect(codes(over)).toEqual(["crew-apart"]);
+    expect(over.crew!.staff["judge/security"]).toEqual({ harness: "claude", model: "opus" });
+    expect(over.crew!.staff.judge).toEqual({ harness: "claude", model: "sonnet" });
+    // a ref crew.yaml doesn't staff at all can't be staffed by the override
+    const none = load({ crew: CREW.replace("  decider: { harness: scripted }\n", ""), builtins: false, policies: { "a.yaml": "policy: p\ngoals:\n  last: { by: builder }\ndone: [last]\n" }, crewOverride: "staff:\n  decider: { harness: claude }\n" });
+    expect(codes(none)).toEqual(["crew-override"]);
+    expect(none.refusals[0]!.message).toBe("~/.config/flaiwheel/crew.yaml overrides decider, which crew.yaml doesn't staff");
   });
 
   test("a policy defined twice; a file that doesn't parse", () => {
@@ -408,6 +423,18 @@ describe("explain", () => {
     const s = explainPolicy(r, "story");
     if (!s.ok) throw new Error(s.error);
     expect(s.text).toContain("if paths(migrations/**) ?; people last: after tests, review");
+  });
+
+  test("notes: an approval with rework shows both rework and people last", () => {
+    // an overlay can't add rework (loosens), so a repo policy writes it
+    const pol = "policy: careful\nextends: pr-delivery\nstarts: { issue: { labels: [flaiwheel, careful] } }\ngoals:\n  ready-approved: { approve: owner, on: code, needs: [pr], rework: builder }\n";
+    const e = explainPolicy(load({ policies: { "careful.yaml": pol } }), "careful");
+    if (!e.ok) throw new Error(e.error);
+    const row = e.text.split("\n").find((l) => l.includes("ready-approved"))!;
+    expect(row).toMatch(/ careful +rework builder, people last: after tests, review$/);
+    // an observe goal with rework shows only the rework; one without shows the wait
+    expect(e.text).toMatch(/comments .* rework builder\n/);
+    expect(e.text).toMatch(/merged .* wait 3d\n/);
   });
 
   test("unknown and refused policies", () => {

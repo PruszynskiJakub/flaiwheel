@@ -49,8 +49,11 @@ export function loadPolicies(input: LoadInput): LoadResult {
       crew = cp.value;
       if (input.crewOverride) {
         const op = parseCrewOverride(input.crewOverride);
-        if (op.ok) crew = applyCrewOverride(crew, op.value);
-        else refusals.push(...op.refusals);
+        if (op.ok) {
+          const applied = applyCrewOverride(crew, op.value, input.crewOverride.label);
+          crew = applied.crew;
+          refusals.push(...applied.refusals);
+        } else refusals.push(...op.refusals);
       }
     } else refusals.push(...cp.refusals);
   }

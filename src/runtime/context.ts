@@ -1,0 +1,82 @@
+/**
+ * What the IO halves of vocabulary modules see: the repo, the home, the repo's config, one subject and its
+ * journal. Built by the runtime; the pure kernel never sees it.
+ */
+import { LocalForge } from "../adapters/forge-local.ts";
+import { LocalRemote } from "../adapters/remote-local.ts";
+import { LocalTracker } from "../adapters/tracker-local.ts";
+import { appendEntry, readJournal, type AppendInput } from "../journal/index.ts";
+import type { Author, Entry, RepoFile } from "../schema/index.ts";
+import type { Clock } from "../util/clock.ts";
+import type { HomePaths } from "../util/fs.ts";
+import { gitRaw } from "../util/git.ts";
+import { storyBranch } from "../util/worktree.ts";
+
+/** One subject's journal as the runtime writes it: entries read once, then kept in step with each append. */
+export class SubjectJournal {
+  private list: Entry[];
+  constructor(
+    readonly paths: HomePaths,
+    readonly subject: string,
+    readonly clock: Clock,
+  ) {
+    this.list = readJournal(paths, subject);
+  }
+
+  get entries(): readonly Entry[] {
+    return this.list;
+  }
+
+  /** Append at the head this journal has seen (a JournalConflict means someone else wrote: re-read and decide again). */
+  append(author: Author, input: AppendInput): Entry {
+    const e = appendEntry({ paths: this.paths, subject: this.subject, author, input, expectedHead: this.list.length, clock: this.clock });
+    this.list.push(e);
+    return e;
+  }
+
+  reload(): void {
+    this.list = readJournal(this.paths, this.subject);
+  }
+}
+
+export interface RepoContext {
+  /** The repo's main checkout (the one with `.flaiwheel/`). */
+  repo: string;
+  paths: HomePaths;
+  config: RepoFile;
+}
+
+export interface SubjectContext extends RepoContext {
+  subject: string;
+  journal: SubjectJournal;
+}
+
+export function tracker(ctx: RepoContext): LocalTracker {
+  return LocalTracker.of(ctx.repo, ctx.config.tracker);
+}
+
+export function forge(ctx: RepoContext): LocalForge {
+  return new LocalForge(ctx.paths.home);
+}
+
+export function remote(ctx: RepoContext): LocalRemote {
+  return new LocalRemote(ctx.repo, ctx.config.remote);
+}
+
+/** The ref the base is read from: the remote-tracking ref when fetched, else the local base branch. */
+export function baseRef(ctx: RepoContext): string {
+  const r = remote(ctx);
+  const tracking = r.trackingRef(ctx.config.base);
+  return refExists(ctx.repo, tracking) ? tracking : `refs/heads/${ctx.config.base}`;
+}
+
+function refExists(repo: string, ref: string): boolean {
+  return gitRaw(["rev-parse", "--verify", "-q", `${ref}^{commit}`], { cwd: repo }).code === 0;
+}
+
+/** The issue number of a subject (`issue-<n>`). */
+export function issueNumber(subject: string): number {
+  return Number(subject.slice("issue-".length));
+}
+
+export { storyBranch };

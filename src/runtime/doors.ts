@@ -1,0 +1,90 @@
+/**
+ * Crossing doors (SPEC §8): `door.requested` before the effect, `door.finished` after. Before an effect the door
+ * looks up whether it already happened (the forge, the remote, the tracker) and if so records what is there.
+ * A `door.requested` without `door.finished` (a crash between effect and journal) is replayed the same way.
+ */
+import { goalStates, pinnedGraph } from "../kernel/index.ts";
+import type { Entry, EntryOf, Json, Versions } from "../schema/index.ts";
+import { DOOR_EFFECTS } from "../vocab/doors/index.io.ts";
+import type { SubjectContext } from "./context.ts";
+import type { DoorOutcome, DoorRequest } from "./effects.ts";
+
+export interface CrossOptions {
+  /** Called right after a door's effect, before `door.finished` (fault injection: `FLAIWHEEL_FAULT=<door>.after_effect`). */
+  afterEffect?: (door: string) => void;
+}
+
+/** The fault hook of SPEC Appendix A: the process dies right after the named door's effect (exit 137). */
+export function faultHook(env: Record<string, string | undefined> = process.env): CrossOptions["afterEffect"] {
+  const fault = env.FLAIWHEEL_FAULT;
+  if (!fault) return undefined;
+  return (door) => {
+    if (fault === `${door}.after_effect`) process.exit(137);
+  };
+}
+
+function message(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Look up, else do the effect; an effect that throws fails the door with its message. */
+function perform(ctx: SubjectContext, req: DoorRequest, opts: CrossOptions): DoorOutcome {
+  const eff = DOOR_EFFECTS[req.door];
+  if (!eff) return { ok: false, result: { error: `unknown door ${req.door}` }, versions: req.versions };
+  let found: DoorOutcome | undefined;
+  try {
+    found = eff.lookup(ctx, req);
+  } catch (err) {
+    return { ok: false, result: { error: message(err) }, versions: req.versions };
+  }
+  if (found) return found;
+  let out: DoorOutcome;
+  try {
+    out = eff.effect(ctx, req);
+  } catch (err) {
+    out = { ok: false, result: { error: message(err) }, versions: req.versions };
+  }
+  opts.afterEffect?.(req.door);
+  return out;
+}
+
+function finish(ctx: SubjectContext, req: DoorRequest, out: DoorOutcome, replayed: boolean, cause: number): EntryOf<"door.finished"> {
+  const result: Record<string, Json> = {};
+  for (const [k, v] of Object.entries(out.result)) if (v !== undefined) result[k] = v;
+  return ctx.journal.append("runtime", {
+    kind: "door.finished",
+    data: { door: req.door, goal: req.goal, key: req.key, ok: out.ok, result, replayed, versions: out.versions },
+    cause,
+  }) as EntryOf<"door.finished">;
+}
+
+/** Cross a door the kernel asked for (`cross_door`). Returns the two entries written. */
+export function crossDoor(ctx: SubjectContext, req: DoorRequest, opts: CrossOptions = {}): [Entry, EntryOf<"door.finished">] {
+  const requested = ctx.journal.append("runtime", {
+    kind: "door.requested",
+    data: { door: req.door, goal: req.goal, key: req.key, params: req.params },
+  });
+  const out = perform(ctx, req, opts);
+  return [requested, finish(ctx, req, out, false, requested.seq)];
+}
+
+/** Doors requested and never finished, oldest first. */
+export function unfinishedDoors(entries: readonly Entry[]): EntryOf<"door.requested">[] {
+  const finished = new Set(entries.filter((e) => e.kind === "door.finished").map((e) => (e as EntryOf<"door.finished">).data.key));
+  return entries.filter((e): e is EntryOf<"door.requested"> => e.kind === "door.requested" && !finished.has(e.data.key));
+}
+
+/**
+ * Replay unfinished doors (SPEC §12 reconcile). The versions are the goal's current ones, as the kernel derives
+ * them from the journal now; a door's own lookup replaces the ones its effect moved.
+ */
+export function replayDoors(ctx: SubjectContext, opts: CrossOptions = {}): EntryOf<"door.finished">[] {
+  const out: EntryOf<"door.finished">[] = [];
+  for (const r of unfinishedDoors(ctx.journal.entries)) {
+    const graph = pinnedGraph(ctx.journal.entries);
+    const versions: Versions = graph ? (goalStates(ctx.journal.entries, graph).get(r.data.goal)?.versions ?? {}) : {};
+    const req: DoorRequest = { door: r.data.door, goal: r.data.goal, key: r.data.key, params: r.data.params, versions };
+    out.push(finish(ctx, req, perform(ctx, req, opts), true, r.seq));
+  }
+  return out;
+}

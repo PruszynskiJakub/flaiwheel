@@ -111,9 +111,11 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
       if (off.has(goal.name)) notes.push(`off (${shown})`);
       else if (st.values.includes(undefined)) notes.push(`if ${shown}`);
     }
-    if (goal.rework) notes.push(`rework ${goal.rework}`);
-    else if (goal.peopleLast) notes.push(`people last: after ${goal.peopleLast.join(", ")}`);
-    else if (goal.producer.kind === "observe" && p.limitsText.wait) notes.push(`wait ${p.limitsText.wait}`);
+    const more: string[] = [];
+    if (goal.rework) more.push(`rework ${goal.rework}`);
+    if (goal.peopleLast) more.push(`people last: after ${goal.peopleLast.join(", ")}`);
+    if (!goal.rework && goal.producer.kind === "observe" && p.limitsText.wait) more.push(`wait ${p.limitsText.wait}`);
+    if (more.length > 0) notes.push(more.join(", "));
 
     const lines = wrap(onNeedsText(goal, byName, off), ON_WIDTH);
     out.push(

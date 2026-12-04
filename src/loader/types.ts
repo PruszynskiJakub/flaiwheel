@@ -38,6 +38,7 @@ export type RefusalCode =
   | "producer-mismatch"
   | "crew-staff"
   | "crew-apart"
+  | "crew-override"
   | "precedence";
 
 export type WarningCode = "without-third" | "on-and-needs" | "overlay-unused" | "on-conditional";
