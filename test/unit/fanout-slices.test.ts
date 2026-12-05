@@ -97,8 +97,10 @@ describe("validateSlices", () => {
 describe("slices.json text and the end-check registry", () => {
   test("not JSON, or not the format, is a problem", () => {
     expect(parseSlicesText("{")).toMatchObject({ problems: [expect.stringMatching(/^slices\.json is not JSON: /)] });
-    expect(parseSlicesText(JSON.stringify({ slices: [{ id: "s1" }] }))).toEqual({ problems: [expect.stringMatching(/^slices\.json slices\.0\.title: /)] });
-    expect(parseSlicesText(JSON.stringify({ slices: [{ id: "s1", title: "A" }] }))).toEqual({ table: [{ id: "s1", title: "A", depends_on: [] }] });
+    expect(parseSlicesText(JSON.stringify({ slices: [{ id: "s1", depends_on: [] }] }))).toEqual({ problems: [expect.stringMatching(/^slices\.json slices\.0\.title: /)] });
+    // depends_on is required, as split's SliceRow requires it: no default the door would then refuse
+    expect(parseSlicesText(JSON.stringify({ slices: [{ id: "s1", title: "A" }] }))).toEqual({ problems: [expect.stringMatching(/^slices\.json slices\.0\.depends_on: /)] });
+    expect(parseSlicesText(JSON.stringify({ slices: [{ id: "s1", title: "A", depends_on: [] }] }))).toEqual({ table: [{ id: "s1", title: "A", depends_on: [] }] });
   });
 
   test("writer/slice hashes spec.md and slices.json and checks the table; any other ref hashes spec.md alone", () => {

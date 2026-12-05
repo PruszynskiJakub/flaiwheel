@@ -1,17 +1,21 @@
 /**
- * The writer/slice end check (fan-out experiment, fanout-goals §2; FANOUT §3): what the prototype's kernel checked
- * on a planner's seal, now the skill's `end ok`. Pure: the table as written, the sealed table (the latest ok split's)
+ * The writer/slice end check (fan-out experiment, fanout-goals §2; FANOUT §3): the checks a slice table must pass
+ * before the owner approves it, run by the skill's `end ok`. Pure: the table as written, the sealed table (the latest ok split's)
  * and the abandoned slices come in; every problem goes out, so the agent can fix them all in the same run.
  * Ported from the simulator's `validateSlices` (docs/wiki/explorations/sim/fanout.mjs).
  */
 import { z } from "zod";
 import type { SliceRow } from "../../triggers/child-of.ts";
 
-/** A row as written, before the checks: ids and dependencies are strings, the checks say what is wrong with them. */
+/**
+ * A row as written, before the checks: ids and dependencies are strings, the checks say what is wrong with them.
+ * Every other field is shaped as split's SliceRow reads it (depends_on required, no default), so a table `end ok`
+ * passes is a table split accepts.
+ */
 export const WrittenRow = z.object({
   id: z.string(),
   title: z.string(),
-  depends_on: z.array(z.string()).default([]),
+  depends_on: z.array(z.string()),
   replaces: z.string().optional(),
   do: z.string().optional(),
 });

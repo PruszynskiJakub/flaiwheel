@@ -88,10 +88,17 @@ test("two slices from slice files to the story branch", () => {
   }
   expect(last).toEqual(["nothing to do"]);
 
-  // the children start in the tick after the split door
+  // the children are printed whole right after the split door that made them, once; they work from the next tick
   const split = where(/^issue-1:\d+ runtime door\.finished split issue-1\/split\/1 ok · children: s1, s2$/);
-  expect(where(/^issue-1-s1:2 runtime subject\.started slice "Two files \/ Add a"/).tick).toBe(split.tick + 1);
-  expect(where(/^issue-1-s2:2 runtime subject\.started slice "Two files \/ Add b"/).tick).toBe(split.tick + 1);
+  const s1Started = where(/^issue-1-s1:2 runtime subject\.started slice "Two files \/ Add a"/);
+  const s2Started = where(/^issue-1-s2:2 runtime subject\.started slice "Two files \/ Add b"/);
+  expect(s1Started.tick).toBe(split.tick);
+  expect(s2Started.tick).toBe(split.tick);
+  expect(s1Started.at).toBeGreaterThan(split.at);
+  for (const re of [/^issue-1-s1:1 /, /^issue-1-s1:2 /, /^issue-1-s2:1 /, /^issue-1-s2:2 /]) {
+    expect(ticks.flat().filter((l) => re.test(l))).toHaveLength(1);
+  }
+  expect(where(/^issue-1-s1:\d+ runtime run\.started issue-1-s1-r1 builder /).tick).toBe(split.tick + 1);
 
   // s2's builder starts only once s1 has landed
   const s1Landed = where(/^issue-1-s1:\d+ runtime subject\.closed landed$/);

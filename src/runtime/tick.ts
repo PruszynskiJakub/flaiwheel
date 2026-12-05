@@ -19,6 +19,7 @@ import { textProduct } from "../vocab/capabilities/ends/index.io.ts";
 import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
 import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
+import type { HomePaths } from "../util/fs.ts";
 import { killTree } from "../util/proctree.ts";
 import { closedReason, storyBranch, type SubjectContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
@@ -45,20 +46,21 @@ export function summaryContext(repo: string): SummaryContext {
 class Printer {
   lines = 0;
   private printed = new Map<string, number>();
+  /** The journals there were when the tick began: one made since (a door's doing) is printed whole once. */
+  private readonly known: Set<string>;
   constructor(
     private readonly write: (line: string) => void,
     private readonly sctx: SummaryContext,
+    private readonly paths: HomePaths,
     private readonly writeNote: (line: string) => void = write,
-  ) {}
+  ) {
+    this.known = new Set(knownSubjects(paths));
+  }
 
-  /**
-   * Print from the journal's head on, except for a subject nothing has happened to since it started: one a door
-   * made (a split's child, fan-out experiment) is printed whole the first tick that opens it.
-   */
+  /** Print from the journal's head on: what was there before this tick opened it was printed by an earlier tick. */
   mark(ctx: SubjectContext): void {
     if (this.printed.has(ctx.subject)) return;
-    const entries = ctx.journal.entries;
-    this.printed.set(ctx.subject, entries.at(-1)?.kind === "subject.started" ? 0 : entries.length);
+    this.printed.set(ctx.subject, ctx.journal.entries.length);
   }
 
   print(line: string): void {
@@ -76,6 +78,22 @@ class Printer {
     const entries = ctx.journal.entries;
     for (let i = from; i < entries.length; i++) this.print(entryLine(entries, entries[i]!, this.sctx));
     this.printed.set(ctx.subject, entries.length);
+    if (entries.slice(from).some((e) => e.kind === "door.finished")) this.made();
+  }
+
+  /**
+   * Subjects a door made this tick (a split's children, fan-out experiment): printed whole, right after the door,
+   * once. The tick that later opens one prints from its head on, so nothing is printed twice.
+   */
+  private made(): void {
+    for (const subject of knownSubjects(this.paths)) {
+      if (this.known.has(subject)) continue;
+      this.known.add(subject);
+      if (this.printed.has(subject)) continue; // opened by this tick (an issue it started): its own flush prints it
+      const entries = readJournal(this.paths, subject);
+      for (const e of entries) this.print(entryLine(entries, e, this.sctx));
+      this.printed.set(subject, entries.length);
+    }
   }
 }
 
@@ -92,7 +110,7 @@ export class Tick {
     write: (line: string) => void,
     note?: (line: string) => void,
   ) {
-    this.out = new Printer(write, summaryContext(rt.repo), note);
+    this.out = new Printer(write, summaryContext(rt.repo), rt.paths, note);
   }
 
   /** The subject's context, under the subject lock for the rest of the tick; undefined while another tick holds it. */

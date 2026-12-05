@@ -547,6 +547,27 @@ describe("fan-out experiment: the writer/slice end check, its text hash, per-sub
     const ended = w.entries().filter((e) => e.kind === "run.ended");
     expect(ended.map((e) => e.kind === "run.ended" && e.data.status)).toEqual(["ok"]);
     expect(entryLines(t).at(-1)).toMatch(/^issue-1:\d+ runtime waiting spec-approved for owner · spec [0-9a-f]{64}$/);
+    // the brief names both files: what the run may change and what its evidence is the hash of
+    const b = readFileSync(join(w.home, "runs", "issue-1-r1", "brief.md"), "utf8");
+    expect(b).toContain("You may change: subjects/issue-1/spec.md, subjects/issue-1/slices.json only.");
+    expect(b).toContain("One sha256 over spec.md and slices.json is your evidence");
+    expect(b).not.toContain("Its sha256 is your evidence");
+  }, 60_000);
+
+  test("end ok for writer/slice refuses a row without depends_on, which split would refuse", () => {
+    const writer: ScriptStep[] = [
+      SPEC,
+      { write: { path: "slices.json", content: JSON.stringify({ slices: [{ id: "s1", title: "A" }] }) } },
+      { cli: ["end", "ok"] },
+      slices([{ id: "s1", title: "A", depends_on: [] }]),
+      { cli: ["end", "ok"] },
+    ];
+    w = new CliWorld({ agents: { "writer/slice": [writer] }, issues: EPIC });
+    const t = w.tick();
+    const at = t.indexOf("  | $ flaiwheel end ok");
+    expect(t[at + 1]).toBe("  |   refused: 1 problem to fix before `flaiwheel end ok`:");
+    expect(t[at + 2]).toMatch(/^ {2}\| {5}problem: slices\.json slices\.0\.depends_on: /);
+    expect(w.entries().filter((e) => e.kind === "run.ended")).toHaveLength(1);
   }, 60_000);
 
   test("the text evidence hash changes when only slices.json changes", () => {
