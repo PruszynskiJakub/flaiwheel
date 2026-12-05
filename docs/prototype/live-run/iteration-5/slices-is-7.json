@@ -1,0 +1,38 @@
+{ "slices": [
+  { "id": "s1", "title": "Labels data model, @label quick add and label badges",
+    "criteria": [
+      "(unit) parseQuickAdd(\"Buy milk tomorrow @errands @home p2\", today) returns title \"Buy milk\", labels [\"errands\",\"home\"], priority 2, due tomorrow; @Errands with existing label errands gives \"errands\"; repeated labels collapse; a lone @ stays in the title; text without labels gives labels: [] (spec AC 1)",
+      "(unit) addTask stores normalised labels (default []); normalizeState gives labels: [] to tasks stored without the field and repairs garbage labels; allLabels returns unique names sorted case-insensitively across open and done tasks (spec AC 2)",
+      "(app) Quick add \"Buy milk tomorrow @errands @home p2\" creates \"Buy milk\" whose row shows badges @errands and @home; they survive a reload; data saved before this change still loads and shows all tasks (spec AC 3)",
+      "(diff) New logic is in src/tasks.js with types in tasks.d.ts; existing tests change only by adding labels to exact-shape expectations; new tests in a new file (spec AC 13)",
+      "(app) Existing features and accessible names unchanged; bun install && bun test && bun run build passes (spec AC 14)"
+    ],
+    "depends_on": [] },
+  { "id": "s2", "title": "Labels sidebar group and label view with rename and delete",
+    "criteria": [
+      "(unit) labelCounts, labelView, completedLabelView, viewLabel and isTaskInView for label:<name> behave as in the spec Design (spec AC 4)",
+      "(unit) renameLabel renames on every task, merges without duplicates, returns the same state for invalid name or unknown label; deleteLabel removes the label and keeps the tasks; neither mutates input (spec AC 5)",
+      "(app) Sidebar \"Labels\" group with buttons named exactly by the label and open-task counts; clicking opens a view titled @<name> with its open tasks sorted and Show completed (n); quick add there adds the label (spec AC 6)",
+      "(app) Rename label renames on all tasks and the view follows; Delete label (after confirm) removes it from tasks, keeps tasks, returns to Inbox; a stored view of a missing label falls back to Inbox (spec AC 7)",
+      "(diff) Logic in src/tasks.js/tasks.d.ts only, components only render and dispatch; existing tests untouched (spec AC 13)",
+      "(app) Existing features and accessible names unchanged; bun install && bun test && bun run build passes (spec AC 14)"
+    ],
+    "depends_on": ["s1"] },
+  { "id": "s3", "title": "Search box, / shortcut and Search view",
+    "criteria": [
+      "(unit) searchTasks matches case-insensitively, open (sorted) before done (sorted), [] for empty query; highlightParts segments concatenate to the title and mark every occurrence; isSearchShortcut true only for plain / outside inputs, textareas, selects and contenteditables (spec AC 8)",
+      "(app) Typing in \"Search tasks\" shows the Search view, open first then completed, matches inside <mark>; / with no field focused focuses the search input without typing /; / in \"Add task\" types / (spec AC 9)",
+      "(diff) Logic in src/tasks.js/tasks.d.ts only, components only render and dispatch; existing tests untouched (spec AC 13)",
+      "(app) Existing features and accessible names unchanged; bun install && bun test && bun run build passes (spec AC 14)"
+    ],
+    "depends_on": ["s1"] },
+  { "id": "s4", "title": "Filter query language and Filters view",
+    "criteria": [
+      "(unit) parseFilter accepts p1-p4, today, overdue, #Project, @label joined by spaces and |, case-insensitively, reports \"Unknown filter term: <t>\" and \"Empty filter part\"; matchesFilter/filterView return open matching tasks sorted, e.g. @errands today | p1 (spec AC 10)",
+      "(unit) loadFilter/saveFilter round-trip through todoist-lite:filter and never throw when storage is missing or throws (spec AC 11)",
+      "(app) Sidebar \"Filters\" item; its view has an input named \"Filter query\"; @errands today | p1 lists matching open tasks; invalid query shows its error; after reload the last query and results are shown (spec AC 12)",
+      "(diff) Logic in src/tasks.js (and storage.js for the filter key) with types; components only render and dispatch; existing tests untouched (spec AC 13)",
+      "(app) Existing features and accessible names unchanged; bun install && bun test && bun run build passes (spec AC 14)"
+    ],
+    "depends_on": ["s1"] }
+] }

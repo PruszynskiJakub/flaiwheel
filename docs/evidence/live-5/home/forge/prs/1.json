@@ -1,0 +1,23 @@
+{
+  "number": 1,
+  "subject": "issue-1",
+  "branch": "story/issue-1",
+  "base": "main",
+  "title": "Add slugify(text) with tests",
+  "body": "Closes #1.\n\nOpened by flaiwheel for issue-1.\n",
+  "state": "merged",
+  "draft": false,
+  "labels": [],
+  "comments": [
+    {
+      "id": "c1",
+      "text": "Please strip accents instead of dropping the letter: slugify('Café Déjà vu') should be 'cafe-deja-vu'. Add a test for it.",
+      "resolved": true
+    }
+  ],
+  "keys": [
+    "issue-1/pr/1",
+    "issue-1/pr/2",
+    "issue-1/ready/1"
+  ]
+}

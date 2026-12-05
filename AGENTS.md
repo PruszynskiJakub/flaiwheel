@@ -2,6 +2,8 @@
 
 flaiwheel v1, built from scratch against `docs/SPEC.md`. Expected behaviour: `docs/GOLDENS.md`.
 
+All knowledge about flaiwheel lives here: start at `docs/wiki/index.md` (decisions, explorations, and the prototype's history in `docs/prototype/`). A new owner ruling goes in `NOTES.md` and, once settled, in an ADR under `docs/wiki/decisions/`.
+
 ## Rules
 
 - `docs/SPEC.md` wins over code. A spec ambiguity: take the simplest reading and write one bullet in `NOTES.md`. A spec mistake: don't silently diverge; write it in `NOTES.md` under "Spec questions".
