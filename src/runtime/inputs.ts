@@ -394,10 +394,10 @@ function statusFile(s: RunState): string {
   return `# The goal graph of ${s.ctx.subject}, as \`flaiwheel status\` prints it to a run\n\n${status}\n`;
 }
 
-/** The diff a judge reviews: the snapshot's head against the base. */
+/** The diff a judge reviews: the snapshot's head against the base, read in the repo (the snapshot has no remote refs). */
 function diffFile(s: RunState): string {
   const base = baseValue(s.h) ?? baseRef(s.ctx);
-  const r = gitRaw(["diff", "--no-color", "--no-ext-diff", `${base}...HEAD`], { cwd: s.cwd });
+  const r = gitRaw(["diff", "--no-color", "--no-ext-diff", `${base}...${s.start ?? "HEAD"}`], { cwd: s.start ? s.ctx.repo : s.cwd });
   return r.code === 0 ? r.stdout : `(git diff failed: ${r.stderr.trim()})\n`;
 }
 

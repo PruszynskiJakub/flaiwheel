@@ -4,28 +4,25 @@
  * and the reminder after a compaction, a resume or a later prompt.
  */
 import { describe, expect, test } from "bun:test";
-import { BASH_GUARD_SCRIPT, claudeCommand, hookSettings, RUN_HOOKS_SCRIPT } from "../../src/adapters/harness-claude.ts";
+import { claudeCommand, foldersOf, hookSettings, RUN_HOOKS_SCRIPT } from "../../src/adapters/harness-claude.ts";
 import { reminderText, remindHook, stopHook, stopReason } from "../../src/adapters/run-hooks.ts";
 
 const run = { run: "issue-1-r2", capability: "builder", goal: "code", subject: "issue-1", checks: ["tests"] };
 
 describe("the settings every claude run gets", () => {
-  test("Stop, SessionStart (compact, resume) and UserPromptSubmit for every run; the Bash guard only for non-builders", () => {
-    const b = JSON.parse(hookSettings("builder", "/bun"));
+  test("Stop, SessionStart (compact, resume) and UserPromptSubmit, the same for every run; no PreToolUse hook (D9)", () => {
+    const b = JSON.parse(hookSettings("/bun"));
     expect(Object.keys(b.hooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]);
     expect(b.hooks.Stop[0].hooks[0]).toEqual({ type: "command", command: `'/bun' '${RUN_HOOKS_SCRIPT}' stop` });
     expect(b.hooks.SessionStart[0].matcher).toBe("compact|resume");
     expect(b.hooks.SessionStart[0].hooks[0].command).toBe(`'/bun' '${RUN_HOOKS_SCRIPT}' remind`);
     expect(b.hooks.UserPromptSubmit[0].hooks[0].command).toBe(`'/bun' '${RUN_HOOKS_SCRIPT}' remind`);
-    for (const cap of ["writer", "judge", "judge/security", "decider"]) {
-      const s = JSON.parse(hookSettings(cap, "/bun"));
-      expect(s.hooks.PreToolUse).toEqual([{ matcher: "Bash", hooks: [{ type: "command", command: `'/bun' '${BASH_GUARD_SCRIPT}'` }] }]);
-      expect(s.hooks.Stop).toEqual(b.hooks.Stop);
-    }
+    expect(b.hooks.PreToolUse).toBeUndefined();
+    expect(JSON.parse(hookSettings("/a b/bun", "/it's/h.ts")).hooks.Stop[0].hooks[0].command).toBe(`'/a b/bun' '/it'\\''s/h.ts' stop`);
   });
   test("claudeCommand passes --settings to every run, builders too", () => {
     for (const capability of ["builder", "writer", "judge", "decider"]) {
-      const { cmd } = claudeCommand({ run: "issue-1-r2", capability, cwd: "/w", env: {}, brief: "b", addDirs: [], settings: "/home/runs/issue-1-r2/settings.json" });
+      const { cmd } = claudeCommand({ run: "issue-1-r2", capability, cwd: "/w", env: {}, brief: "b", folders: foldersOf("/home", "issue-1-r2", "issue-1"), settings: "/home/runs/issue-1-r2/settings.json" });
       expect(cmd[cmd.indexOf("--settings") + 1]).toBe("/home/runs/issue-1-r2/settings.json");
     }
   });

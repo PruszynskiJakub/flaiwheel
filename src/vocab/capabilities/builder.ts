@@ -12,4 +12,12 @@ export const builder: CapabilityModule = {
   endsWith: "work committed",
   params: CAPABILITY_PARAMS,
   defaultSkill: DEFAULT_SKILLS.builder,
+  toolPolicy: {
+    restricted: false, // the repo's own CLAUDE.md, skills and settings load
+    mode: "bypass", // nobody answers a prompt; it works in its own worktree
+    allow: [],
+    deny: [],
+    reads: ["subject", "plugin"],
+    checks: false, // it runs anything
+  },
 };

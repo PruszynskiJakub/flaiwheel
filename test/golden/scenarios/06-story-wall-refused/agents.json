@@ -24,7 +24,7 @@
       { "cli": ["end", "ok"] }
     ],
     [
-      { "sh": "git diff origin/main HEAD | grep -qi internal-only || flaiwheel end ok" }
+      { "sh": "grep -qi internal-only \"$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/inputs/diff.patch\" || flaiwheel end ok" }
     ]
   ]
 }

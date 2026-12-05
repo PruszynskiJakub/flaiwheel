@@ -17,7 +17,7 @@
   ],
   "judge": [
     [
-      { "sh": "test \"$(git diff --name-only origin/main HEAD)\" = ok.txt && flaiwheel end ok" }
+      { "sh": "test \"$(grep '^+++ ' \"$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/inputs/diff.patch\")\" = '+++ b/ok.txt' && flaiwheel end ok" }
     ]
   ]
 }

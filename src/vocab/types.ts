@@ -28,6 +28,31 @@ export interface ProducerRules {
 
 export type Runner = "worktree" | "snapshot" | "subject-folder";
 
+/** A folder a run reads besides its cwd, named by a word the harness resolves to a real path (SPEC §10.3). */
+export type FolderWord = "snapshot" | "inputs" | "plugin" | "run" | "subject";
+
+/**
+ * A capability's tool policy, as data (SPEC §5, §10.3; NOTES, Rulings 2026-12-05, D9): what its run may use, never a
+ * parse of shell text. The harness maps each field to its own flags; the doors list (./capabilities/policy.ts) is
+ * denied on top of `deny` whatever a module says.
+ */
+export interface ToolPolicy {
+  /** No user, project or local settings: no repo `CLAUDE.md`, hooks or skills. */
+  restricted: boolean;
+  /** `default`: a call neither allowed nor denied runs only if it is read-only, else it is refused; `bypass`: all not denied runs. */
+  mode: "default" | "bypass";
+  /** The only built-in tools there are; absent: the harness's default set. */
+  tools?: readonly string[];
+  /** Permission rules that run without asking. */
+  allow: readonly string[];
+  /** Permission rules refused outright (the doors list is added by the harness). */
+  deny: readonly string[];
+  /** Folders besides the cwd it reads; for a run with write tools each is also denied to them. */
+  reads: readonly FolderWord[];
+  /** Whether the repo's check commands are allowed (where the run reads the repo). */
+  checks: boolean;
+}
+
 export interface CapabilityModule extends ProducerRules {
   name: Capability;
   /** What a run of it may change (SPEC §10.1). */
@@ -45,6 +70,8 @@ export interface CapabilityModule extends ProducerRules {
   params: z.ZodType<Record<string, unknown>>;
   /** The skill a goal of it follows when its `with:` names none (SPEC §10.6). */
   defaultSkill: string;
+  /** What its run may use, mapped by the harness to its flags (SPEC §10.3). */
+  toolPolicy: ToolPolicy;
 }
 
 export interface DoorModule extends ProducerRules {

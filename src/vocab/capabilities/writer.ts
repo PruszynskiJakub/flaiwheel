@@ -1,5 +1,6 @@
 import type { CapabilityModule } from "../types.ts";
 import { CAPABILITY_PARAMS, DEFAULT_SKILLS } from "./params.ts";
+import { FLAIWHEEL_BASH } from "./policy.ts";
 
 export const writer: CapabilityModule = {
   name: "writer",
@@ -13,4 +14,13 @@ export const writer: CapabilityModule = {
   endsWith: "spec.md written",
   params: CAPABILITY_PARAMS,
   defaultSkill: DEFAULT_SKILLS.writer,
+  toolPolicy: {
+    restricted: true,
+    mode: "default",
+    tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill"],
+    allow: ["Read", "Glob", "Grep", "Edit", "Write", FLAIWHEEL_BASH],
+    deny: [], // its reads are denied to its write tools by path: they reach the subject folder alone
+    reads: ["snapshot", "inputs", "plugin"],
+    checks: true,
+  },
 };

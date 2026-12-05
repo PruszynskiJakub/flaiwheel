@@ -286,7 +286,7 @@ describe("the brief after live run 1", () => {
     const b = read(w, "issue-1-r2");
     expect(b).toContain('You are the writer for goal `spec` of issue-1, "Add ok file", sent back by `spec-approved`. Why now: rejected (');
     expect(b).toContain('\n## Rework\n- the owner rejected spec-approved: "name the layout"\n');
-    expect(b).toContain("Bash runs `flaiwheel` commands only; read files with Read, Glob and Grep.");
+    expect(b).toContain("Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show), `flaiwheel` called bare (nothing before it) and the checks (`sh test.sh`) without asking; anything else is refused, not asked.");
   }, 60_000);
   test("R3: a writer reads a read-only snapshot of the repo at the base, named in its brief, removed after its run", () => {
     const snap = (cw: CliWorld) => join(cw.home, "snapshots", "issue-1-r1");
@@ -341,18 +341,18 @@ describe("the brief after live run 1", () => {
     w.tick();
     w.tick();
     const builder = read(w, "issue-1-r2");
-    // the flaiwheel-build skill, read by path: "Write files only inside your worktree."
-    expect(readFileSync(join(w.home, "worktrees", "issue-1", ".claude", "skills", "flaiwheel-build", "SKILL.md"), "utf8")).toContain("- Write files only inside your worktree.");
-    expect(builder).not.toContain("Bash runs `flaiwheel` commands only");
+    // the flaiwheel-build skill, loaded by name from the run's plugin: "Write files only inside your worktree."
+    expect(readFileSync(join(w.home, "runs", "issue-1-r2", "plugin", "skills", "flaiwheel-build", "SKILL.md"), "utf8")).toContain("- Write files only inside your worktree.");
+    expect(builder).toContain("Bash runs anything in your worktree but the door commands named in Rules, which are denied.");
     expect(builder).toContain('You are the builder for goal `code` of issue-1, "Add ok file".');
     // live run 2: `end` on its own, after the commit and the check succeeded, and nothing after it
     expect(builder).toContain("Once the commit and the checks succeeded: `flaiwheel handoff proof '<what shows it works>'`");
     expect(builder).toContain("Run `flaiwheel end` once, on its own, nothing after it;");
     const judge = read(w, "issue-1-r3");
     // the review skill says not to run again the checks a ✓ shows; the judge's brief shows the ✓ and names the skill
-    expect(readFileSync(join(import.meta.dir, "..", "..", "src", "skills", "flaiwheel-review", "SKILL.md"), "utf8")).toContain("The checks already ran on the committed tree: a ✓ under Where things stand holds at this diff. Don't run them again.");
+    expect(readFileSync(join(import.meta.dir, "..", "..", "src", "skills", "flaiwheel-review", "SKILL.md"), "utf8")).toContain("The checks already ran on the committed tree: a ✓ under Where things stand holds at this diff, so don't run them again for evidence.");
     expect(judge).toMatch(/\n {2}tests +✓ tests at [0-9a-f]{12}\n/);
-    expect(judge).toContain("Bash runs `flaiwheel` commands only");
+    expect(judge).toContain("Use the flaiwheel:flaiwheel-review skill.");
   }, 60_000);
 });
 

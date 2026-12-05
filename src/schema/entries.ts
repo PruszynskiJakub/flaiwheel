@@ -75,7 +75,8 @@ export const ENTRY_DATA = {
           name: Name,
           from: z.enum(["built-in", "repo"]),
           hash: z.string().regex(/^[0-9a-f]{64}$/),
-          mode: z.enum(["installed", "referenced", "inlined"]), // `inlined`: a journal written before D8; read as referenced
+          // `installed`, `referenced`, `inlined`: journals written before D10 (and D8), kept as written
+          mode: z.enum(["plugin", "named", "installed", "referenced", "inlined"]),
         }),
       )
       .optional(),

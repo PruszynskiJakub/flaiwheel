@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { flaiwheelOnly, guardHook } from "../../src/adapters/bash-guard.ts";
-import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, hookSettings, realPath, sessionIdOf, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { claudeCommand, foldersOf, hookSettings, realPath, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { DOORS_DENIED } from "../../src/vocab/index.ts";
 import { graphDiff } from "../../src/runtime/migrate.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
@@ -21,29 +21,20 @@ const ENV = {
   HOME: "/Users/me",
 };
 
-function build(capability: string, model?: string, addDirs = ["/home/runs/issue-1-r2", "/home/subjects/issue-1"]) {
+function build(capability: string, model?: string) {
   return claudeCommand({
     run: "issue-1-r2",
     capability,
     cwd: "/home/worktrees/issue-1",
     env: ENV,
     brief: "# Brief: issue-1-r2\n",
-    addDirs,
+    folders: foldersOf("/home", "issue-1-r2", "issue-1"),
     ...(model ? { model } : {}),
   });
 }
 
-/** The arguments of a variadic flag: everything after it up to the next `--flag`. */
-function listAfter(cmd: string[], flag: string): string[] {
-  const at = cmd.indexOf(flag);
-  if (at < 0) return [];
-  const out: string[] = [];
-  for (let i = at + 1; i < cmd.length && !cmd[i]!.startsWith("--"); i++) out.push(cmd[i]!);
-  return out;
-}
-
-describe("claudeCommand", () => {
-  test("a builder: claude -p with the brief, the stream-json transcript (live run 2), skip-permissions in its own worktree, add-dirs, the crew's model", () => {
+describe("claudeCommand (the tool policy's flags: test/unit/tool-policy.test.ts)", () => {
+  test("a builder: claude -p with the brief, the stream-json transcript (live run 2), skip-permissions in its own worktree, the doors denied, the plugin, the crew's model", () => {
     const c = build("builder", "opus");
     expect(c.cmd).toEqual([
       "claude",
@@ -53,12 +44,22 @@ describe("claudeCommand", () => {
       "stream-json",
       "--verbose",
       "--dangerously-skip-permissions",
+      "--disallowedTools",
+      "Edit(//home/subjects/issue-1/**)",
+      "Write(//home/subjects/issue-1/**)",
+      "NotebookEdit(//home/subjects/issue-1/**)",
+      "Edit(//home/runs/issue-1-r2/plugin/**)",
+      "Write(//home/runs/issue-1-r2/plugin/**)",
+      "NotebookEdit(//home/runs/issue-1-r2/plugin/**)",
+      ...DOORS_DENIED,
+      "--plugin-dir",
+      "/home/runs/issue-1-r2/plugin",
       "--settings",
-      hookSettings("builder"),
-      "--add-dir",
-      "/home/runs/issue-1-r2",
+      hookSettings(),
       "--add-dir",
       "/home/subjects/issue-1",
+      "--add-dir",
+      "/home/runs/issue-1-r2/plugin",
       "--model",
       "opus",
     ]);
@@ -74,155 +75,19 @@ describe("claudeCommand", () => {
     expect(Object.keys(env).filter((k) => k.startsWith("CLAUDE"))).toEqual([]);
   });
 
-  test("read-only capabilities have no Edit, Write or NotebookEdit at all, no git, and never skip permissions", () => {
-    for (const cap of ["judge", "judge/security", "decider"]) {
-      const { cmd } = build(cap);
-      expect(cmd).not.toContain("--dangerously-skip-permissions");
-      expect(cmd[cmd.indexOf("--permission-mode") + 1]).toBe("default");
-      // --tools: the only built-in tools there are
-      expect(cmd[cmd.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Bash");
-      const allowed = listAfter(cmd, "--allowedTools");
-      expect(allowed).toEqual(["Read", "Glob", "Grep", "Bash(flaiwheel:*)"]);
-      // git diff/log/show write files with --output (and git log --format writes chosen text): no git at all
-      expect(allowed.some((t) => t.includes("git"))).toBe(false);
-      expect(listAfter(cmd, "--disallowedTools")).toEqual(["Edit", "Write", "NotebookEdit", "Bash(git:*)"]);
-    }
-  });
-
-  test("every non-builder run reads no settings file and no MCP config, so an agent-written .claude/ grants nothing", () => {
-    for (const cap of ["writer", "judge", "decider"]) {
-      const { cmd } = build(cap);
-      expect(cmd).toContain("--restricted");
-      expect(cmd).toContain("--strict-mcp-config");
-      expect(cmd).not.toContain("--setting-sources"); // --restricted already reads no user, project or local file
-    }
-    expect(build("builder").cmd).not.toContain("--restricted");
-  });
-
-  test("each allowed tool is its own argument: a pattern with a space is never split or joined", () => {
-    const { cmd } = build("writer");
-    const at = cmd.indexOf("--allowedTools");
-    expect(cmd.slice(at + 1, at + 7)).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"]);
-    expect(cmd[at + 7]!.startsWith("--")).toBe(true);
-    for (const a of cmd) expect(a.includes(" ") && a.startsWith("Bash(")).toBe(false);
-  });
-
-  test("a writer may edit (its spec.md) but runs Bash only for flaiwheel", () => {
-    const { cmd } = build("writer", "sonnet", []);
-    expect(cmd).not.toContain("--dangerously-skip-permissions");
-    expect(listAfter(cmd, "--disallowedTools")).toEqual(["Bash(git:*)"]);
-    expect(cmd[cmd.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Edit,Write,Bash");
-    expect(listAfter(cmd, "--allowedTools")).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"]);
-    expect(cmd.slice(-2)).toEqual(["--model", "sonnet"]);
-  });
-
-  test("a writer reads its snapshot and its inputs but its file tools can't write there (R3, D8: they reach only the subject folder)", () => {
-    const snap = "/home/snapshots/issue-1-r1";
-    const inputs = "/home/runs/issue-1-r1/inputs";
-    const { cmd } = build("writer", undefined, [snap, inputs]);
-    expect(cmd.filter((_, i) => cmd[i - 1] === "--add-dir")).toEqual([snap, inputs]);
-    expect(listAfter(cmd, "--disallowedTools")).toEqual([
-      `Edit(/${snap}/**)`, `Write(/${snap}/**)`, `NotebookEdit(/${snap}/**)`,
-      `Edit(/${inputs}/**)`, `Write(/${inputs}/**)`, `NotebookEdit(/${inputs}/**)`,
-      "Bash(git:*)",
-    ]);
-  });
-
-  test("every non-builder run gets the Bash guard hook through --settings (live run 1, B2: read-only commands ran unasked)", () => {
-    for (const cap of ["writer", "judge", "judge/security", "decider"]) {
+  test("no settings file but flaiwheel's hooks, and no hook on tool calls: what a run may run is its tool policy (D9)", () => {
+    for (const cap of ["builder", "writer", "judge", "judge/security", "decider"]) {
       const { cmd } = build(cap);
       const settings = JSON.parse(cmd[cmd.indexOf("--settings") + 1]!);
-      const hook = settings.hooks.PreToolUse[0];
-      expect(hook.matcher).toBe("Bash");
-      expect(hook.hooks[0].type).toBe("command");
-      expect(hook.hooks[0].command).toBe(`'${process.execPath}' '${BASH_GUARD_SCRIPT}'`);
+      expect(Object.keys(settings)).toEqual(["hooks"]);
+      expect(Object.keys(settings.hooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]);
+      expect(cmd).not.toContain("--setting-sources"); // --restricted already reads no user, project or local file
     }
-    expect(existsSync(BASH_GUARD_SCRIPT)).toBe(true);
-    expect(JSON.parse(build("builder").cmd[build("builder").cmd.indexOf("--settings") + 1]!).hooks.PreToolUse).toBeUndefined();
-    expect(JSON.parse(hookSettings("judge", "/a b/bun", { guard: "/it's/guard.ts", hooks: "/h.ts" })).hooks.PreToolUse[0].hooks[0].command).toBe(`'/a b/bun' '/it'\\''s/guard.ts'`);
+    expect(existsSync(join(import.meta.dir, "..", "..", "src", "adapters", "bash-guard.ts"))).toBe(false);
   });
 
   test("no model in the crew line: no --model", () => {
     expect(build("decider").cmd).not.toContain("--model");
-  });
-});
-
-describe("addDirsFor: no run that can write gets the run folder (the shim on PATH, the pid file)", () => {
-  test("writer and decider work in the subject folder and read their inputs/ (D8); a writer also reads its snapshot (R3); a judge reads its run folder; a builder spec.md", () => {
-    expect(addDirsFor("writer", "/home", "issue-1-r1", "issue-1")).toEqual(["/home/snapshots/issue-1-r1", "/home/runs/issue-1-r1/inputs"]);
-    expect(addDirsFor("decider", "/home", "issue-1-r1", "issue-1")).toEqual(["/home/runs/issue-1-r1/inputs"]);
-    expect(addDirsFor("judge/security", "/home", "issue-1-r3", "issue-1")).toEqual(["/home/runs/issue-1-r3", "/home/subjects/issue-1"]);
-    expect(addDirsFor("builder", "/home", "issue-1-r2", "issue-1")).toEqual(["/home/subjects/issue-1"]);
-  });
-  test("whoever gets the run folder has no tool that writes", () => {
-    for (const cap of ["writer", "judge", "decider"] as const) {
-      const dirs = addDirsFor(cap, "/home", "issue-1-r1", "issue-1");
-      if (dirs.includes("/home/runs/issue-1-r1")) {
-        expect(TOOLS[cap]).not.toContain("Edit");
-        expect(TOOLS[cap]).not.toContain("Write");
-        expect(ALLOWED_TOOLS[cap].filter((t) => t.startsWith("Bash("))).toEqual(["Bash(flaiwheel:*)"]);
-      }
-    }
-  });
-});
-
-describe("the Bash guard: flaiwheel commands only (live run 1, B2)", () => {
-  test("plain flaiwheel commands pass, also chained, piped into flaiwheel, and with quoted notes holding shell characters", () => {
-    for (const c of [
-      "flaiwheel status",
-      "flaiwheel check tests",
-      "flaiwheel status; flaiwheel why review",
-      "flaiwheel finding \"x > y; git log\" --blocking && flaiwheel end ok",
-      "flaiwheel end ok --note 'uses $(rm) and `x` literally'",
-      "flaiwheel end ok --note \"a \\\"quoted\\\" word\"",
-      "  flaiwheel news\n",
-    ]) {
-      expect([c, flaiwheelOnly(c)]).toEqual([c, { ok: true }]);
-    }
-  });
-  test("`2>&1` and `>&2` on flaiwheel commands pass (live run 2): they only join the command's own output", () => {
-    for (const c of ["flaiwheel check tests 2>&1", "flaiwheel status >&2", "flaiwheel check tests 2>&1; flaiwheel end ok", "flaiwheel news 2>&1 | flaiwheel status"]) {
-      expect([c, flaiwheelOnly(c)]).toEqual([c, { ok: true }]);
-    }
-  });
-  test("anything else is refused: other programs, redirection, substitution, subshells, assignments, unclosed quotes", () => {
-    const refused: Record<string, string> = {
-      "git log --oneline -3": "`git` is not flaiwheel",
-      "cat package.json test.sh; git log --oneline -3; flaiwheel check tests": "`cat` is not flaiwheel",
-      "flaiwheel status && git diff --output=/tmp/x": "`git` is not flaiwheel",
-      "flaiwheel status > /tmp/x": "a redirection",
-      "flaiwheel status 2>&1 > /tmp/x": "a redirection",
-      "flaiwheel status 1>&2": "a redirection",
-      "flaiwheel status 2>&10": "a redirection",
-      "flaiwheel status 2>/dev/null": "a redirection",
-      'flaiwheel status "2">&1': "a redirection",
-      "flaiwheel status &>/tmp/x": "a redirection",
-      "flaiwheel status 2>&1 | tee /tmp/x": "`tee` is not flaiwheel",
-      "flaiwheel end ok --note $(git log)": "command substitution",
-      'flaiwheel end ok --note "$(cat x)"': "command substitution",
-      "flaiwheel end ok --note `id`": "command substitution",
-      "(git log)": "a subshell",
-      "FLAIWHEEL_RUN= flaiwheel status": "`FLAIWHEEL_RUN=` is not flaiwheel",
-      "cd /repo && flaiwheel status": "`cd` is not flaiwheel",
-      "flaiwheel status | head": "`head` is not flaiwheel",
-      "flaiwheel status\ngit log": "`git` is not flaiwheel",
-      "/bin/flaiwheel status": "`/bin/flaiwheel` is not flaiwheel",
-      "flaiwheel end ok --note 'open": "an unclosed quote",
-      "": "an empty command",
-    };
-    for (const [c, reason] of Object.entries(refused)) expect([c, flaiwheelOnly(c)]).toEqual([c, { ok: false, reason }]);
-  });
-  test("the hook: other tools pass; a refused or unreadable Bash call exits 2 with the reason (exit 1 would let it through)", () => {
-    expect(guardHook(JSON.stringify({ tool_name: "Read", tool_input: { file_path: "/x" } }))).toEqual({ code: 0, stderr: "" });
-    expect(guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: "flaiwheel status" } }))).toEqual({ code: 0, stderr: "" });
-    const r = guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: "git log" } }));
-    expect(r.code).toBe(2);
-    expect(r.stderr).toStartWith("refused: `git` is not flaiwheel. Bash runs `flaiwheel` commands only");
-    const sub = guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: 'flaiwheel finding "the `x` flag"' } }));
-    expect(sub.stderr).toStartWith("refused: command substitution. Put text with backticks in single quotes: flaiwheel finding 'the `x` flag is unchecked'. Bash runs");
-    expect(guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: "flaiwheel finding 'the `x` flag'" } }))).toEqual({ code: 0, stderr: "" });
-    expect(guardHook("not json").code).toBe(2);
-    expect(guardHook(JSON.stringify({ tool_name: "Bash", tool_input: {} })).code).toBe(2);
   });
 });
 
@@ -309,14 +174,14 @@ describe("graphDiff (policy migrate)", () => {
   });
 });
 
-test("realPath resolves symlinks (a home under /tmp is /private/tmp on macOS) and keeps a missing path as given", () => {
+test("realPath resolves symlinks (a home under /tmp is /private/tmp on macOS), a missing path through its parent", () => {
   const dir = mkdtempSync(join(tmpdir(), "fw-real-"));
   try {
     const target = join(dir, "target");
     mkdirSync(target);
     symlinkSync(target, join(dir, "link"));
     expect(realPath(join(dir, "link"))).toBe(realpathSync(target));
-    expect(realPath(join(dir, "missing"))).toBe(join(dir, "missing"));
+    expect(realPath(join(dir, "missing"))).toBe(join(realpathSync(dir), "missing"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

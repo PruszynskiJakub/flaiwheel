@@ -21,3 +21,5 @@ Without this, triage accepts everything, or asks for what the issue already says
 - Never promise a date or a fix in the note.
 
 Done when: one outcome is recorded, with a note that tells the author what happens next or what to add.
+
+Then end as your brief's How to end says: `flaiwheel end ok`, once, on its own.

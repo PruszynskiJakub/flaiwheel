@@ -285,7 +285,7 @@ export function runScenario(dir: string): GoldenResult {
     }
   });
 
-  // GOLDENS setup (SPEC §10.2): every brief is at most 4096 bytes and has its Rules and How to end whole
+  // GOLDENS setup (SPEC §10.2): every brief is at most 4096 bytes, has its Rules and How to end whole, names its skills only
   const runsDir = join(home, "runs");
   for (const run of existsSync(runsDir) ? readdirSync(runsDir).sort() : []) {
     const file = join(runsDir, run, "brief.md");
@@ -297,6 +297,10 @@ export function runScenario(dir: string): GoldenResult {
     const end = text.indexOf("\n## How to end\n");
     if (rules < 0 || end < rules || !/\n- A usage limit is not stuck: .*\n/.test(text) || !/\nRun `flaiwheel end` once, on its own/.test(text)) {
       factFailures.push(`every brief (${run}): its Rules and How to end are not whole`);
+    }
+    // GOLDENS setup (SPEC §10.6, D10): a skill is named only, `Use the flaiwheel:<name> skill.`
+    if (!/\nUse the flaiwheel:[a-z][a-z0-9-]* skill\.\n/.test(text) || /SKILL\.md|Done when/.test(text)) {
+      factFailures.push(`every brief (${run}): its skills are not named only as Use the flaiwheel:<name> skill.`);
     }
   }
 

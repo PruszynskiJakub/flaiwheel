@@ -1,21 +1,16 @@
 /** The harness interface (SPEC §10.3), shared by the scripted and claude adapters. */
 
-import { capabilityOf } from "../schema/index.ts";
-
 export type Guarantee = "read-only";
 
 /**
- * Whether a harness mode loads skills from the run's folder (`installed`: the brief adds a Skill-tool hint) or the
- * run reads each by the path the brief names (`referenced`). No mode inlines a skill (SPEC §10.6, D8).
+ * Whether a harness loads the run's skills by the name the brief gives (`plugin`: claude, every capability, from the
+ * run's plugin folder) or loads none (`named`: scripted). The brief's line is the same in both (SPEC §10.6, D10).
  */
-export type SkillMode = "installed" | "referenced";
+export type SkillMode = "plugin" | "named";
 
-/**
- * The skill mode of a harness for a capability (SPEC §10.3, §10.6): only a claude builder, which runs without
- * `--restricted`, loads project skills; `--restricted` runs (writer, judge, decider) and the scripted harness read them by path.
- */
-export function skillModeOf(harness: string, capability: string): SkillMode {
-  return harness === "claude" && capabilityOf(capability) === "builder" ? "installed" : "referenced";
+/** The skill mode of a harness (SPEC §10.3, §10.6). */
+export function skillModeOf(harness: string): SkillMode {
+  return harness === "claude" ? "plugin" : "named";
 }
 
 export interface RunSpec {
@@ -26,6 +21,8 @@ export interface RunSpec {
   cwd: string;
   env: Record<string, string>;
   home: string;
+  /** The repo's check commands (`repo.yaml` `checks`), for a tool policy that allows them (SPEC §10.3). */
+  checks?: string[];
   /** The pinned `limits.time`; absent: no limit. */
   timeoutMs?: number;
   /** One line of the agent's output, as it comes. */
@@ -44,7 +41,7 @@ export interface HarnessResult {
 export interface Harness {
   readonly name: string;
   readonly guarantees: ReadonlySet<Guarantee>;
-  /** Whether this mode loads skills from the run's folder (SPEC §10.3). */
+  /** Whether this harness loads the run's skills by name (SPEC §10.3). */
   skills(run: Pick<RunSpec, "capability">): SkillMode;
   start(run: RunSpec): Promise<HarnessResult>;
   /** Whether the run's process is still there. */

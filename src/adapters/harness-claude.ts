@@ -1,66 +1,45 @@
 /**
  * The claude harness (SPEC §10.3): `claude -p` (Claude Code, non-interactive) in the run's folder with the brief
  * as the prompt, `--output-format stream-json --verbose` (every message and tool call, one JSON line each, saved to
- * `runs/<run>/transcript.jsonl`: the operator's record of what the agent ran, and the source of `run.cost`), a
- * permission mode, the tools each capability may use, `--add-dir` for the
- * folders the run reads, `--model` from the crew, and the run's env without the calling session's `CLAUDECODE` /
- * `CLAUDE_CODE_*` variables. Detached in its own process group with a pid file; the reconciler enforces `time`
- * and sees a crash, and records `run.cost` from its transcript (and Claude Code's session file, `tokensOf`) once the
- * process tree is gone.
+ * `runs/<run>/transcript.jsonl`: the operator's record of what the agent ran, and the source of `run.cost`), the
+ * capability's tool policy mapped to flags, `--plugin-dir` for the run's skills, `--settings` with flaiwheel's
+ * hooks, `--model` from the crew, and the run's env without the calling session's `CLAUDECODE` / `CLAUDE_CODE_*`
+ * variables. Detached in its own process group with a pid file; the reconciler enforces `time` and sees a crash, and
+ * records `run.cost` from its transcript (and Claude Code's session file, `tokensOf`) once the process tree is gone.
  *
- * Permissions (NOTES.md, Chunk 5b and its review): nobody is there to answer a prompt, so every tool a run needs is
- * granted up front and the rest are denied. Only a builder, which works in its own worktree, gets
- * `--dangerously-skip-permissions`. Every other run is `--restricted`: no user, project or local settings file
- * is read (so a `.claude/settings.json` or hook an agent committed to the branch a judge reads grants nothing),
- * the file tools are confined to the working folders, and `--tools` names the only built-in tools there are;
- * `--strict-mcp-config` loads no MCP server. Within that:
- * - a writer works in the subject folder (which holds only spec.md) with Read, Glob, Grep, Edit, Write and Bash for
- *   `flaiwheel` only; it reads the repo in its snapshot at the base (`--add-dir`, R3), where Edit, Write and
- *   NotebookEdit are denied by path (`//<abs>/**`) and the files are read-only. The run folder, with the `flaiwheel`
- *   shim on PATH and the pid file the reconciler kills by, is never one it can reach;
- * - a judge and a decider have no Edit, Write or NotebookEdit at all and Bash for `flaiwheel` only. The judge has
- *   no git (`git diff --output=<file>` and `git log --format` write files); the launcher writes the diff it reviews
- *   to `runs/<run>/inputs/diff.patch`, so the judge reads its run folder and the subject folder and can write neither;
- * - a writer and a decider read their input files (`runs/<run>/inputs/`, SPEC §10.2) through `--add-dir`, with Edit,
- *   Write and NotebookEdit denied there. That folder holds no shim and no pid file, so no run that can write reaches
- *   its run folder.
+ * Tools (NOTES, Rulings 2026-12-05, D9): authority is the harness's and the runner's, never a parse of shell text.
+ * Each capability module declares its tool policy as data (src/vocab/types.ts, `ToolPolicy`); `policyArgs` maps it:
+ * `restricted` to `--restricted --strict-mcp-config` (no settings file, so nothing an agent committed grants
+ * anything; no MCP server), `mode` to `--permission-mode default` (read-only calls run unasked, anything else not
+ * allowed is refused at once under `-p`) or `--dangerously-skip-permissions`, `tools` to `--tools`, `allow` (and the
+ * repo's check commands where `checks`) to `--allowedTools`, `deny` plus the doors list to `--disallowedTools`, one
+ * argument each, and `reads` to `--add-dir`, each also denied to the write tools by path (`//<real path>/**`) for a
+ * run that has them. Folder words are resolved to real paths here (`foldersOf`, `realPath`). Deny rules are a
+ * best-effort guard (SPEC §10.5): what holds is the runner (a snapshot without a remote, read-only; the writer's
+ * subject folder; no credentials in a non-builder's env; no run that can write reaching its run folder).
  *
+ * Skills (SPEC §10.6, D10): every run gets `runs/<run>/plugin/` (the plugin `flaiwheel`) with `--plugin-dir`; the
+ * brief names each skill `flaiwheel:<name>` and the Skill tool loads it (mode `plugin`). A restricted run has `Skill`
+ * in its `--tools` and reads the plugin through `--add-dir` (a skill's sibling files) or its run folder.
  *
- * `Bash(flaiwheel:*)` in `--allowedTools` is not enough on its own: in the default permission mode Claude Code also
- * runs commands it classifies as read-only (live run 1 saw judges run `git log` and `git diff`). So every non-builder
- * run also gets, through `--settings` (which `--restricted` still reads), a `PreToolUse` hook on Bash that refuses
- * anything but `flaiwheel` commands (src/adapters/bash-guard.ts), and `Bash(git:*)` is denied outright as well.
+ * Every run, builders too, gets flaiwheel's `Stop` and reminder hooks in `--settings` (`runs/<run>/settings.json`,
+ * SPEC §10.8, src/adapters/run-hooks.ts), and nothing else there: no hook on tool calls.
  *
- * Every run, builders too, gets flaiwheel's `Stop` and reminder hooks in the same `--settings` file,
- * `runs/<run>/settings.json` (SPEC §10.8, src/adapters/run-hooks.ts).
- *
- * Skills (SPEC §10.6, the probe of 2026-12-05): the builder, without `--restricted`, loads the repo's own CLAUDE.md,
- * its committed `.claude/skills` and the flaiwheel skills installed in its worktree (mode `installed`). A
- * `--restricted` run loads no skill from its cwd or an `--add-dir`, so it reads each by the path its brief names
- * (mode `referenced`). No brief inlines a skill (D8).
- *
- * `claudeCommand` is pure and unit-tested; tests never start claude.
+ * `claudeCommand` and `policyArgs` are pure and unit-tested; tests never start claude.
  */
 import { spawn } from "node:child_process";
 import { chmodSync, closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { capabilityOf, type Capability } from "../schema/index.ts";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { capabilityOf } from "../schema/index.ts";
 import { ensureDir, homePaths, writeFileAtomic } from "../util/fs.ts";
 import { groupAlive, treeAlive } from "../util/proctree.ts";
+import { CAPABILITY_MODULES, DOORS_DENIED, WRITE_TOOLS, type FolderWord, type ToolPolicy } from "../vocab/index.ts";
 import { skillModeOf, type Guarantee, type Harness, type HarnessResult, type RunSpec, type SkillMode } from "./harness.ts";
 
 export { groupAlive };
 
 /** Env of a calling Claude Code session that must not leak into the run's own session (SPEC §10.3). */
 export const PARENT_SESSION_ENV = /^(CLAUDECODE|CLAUDE_CODE_.*)$/;
-
-export const READ_ONLY_DENIED = ["Edit", "Write", "NotebookEdit"];
-
-/** Bash denied to every non-builder run on top of the guard hook: git can write files (`--output`). */
-export const BASH_DENIED = ["Bash(git:*)"];
-
-/** The guard hook's script (src/adapters/bash-guard.ts), run by the runtime's own bun. */
-export const BASH_GUARD_SCRIPT = resolve(import.meta.dir, "bash-guard.ts");
 
 function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
@@ -70,56 +49,54 @@ function shellQuote(s: string): string {
 export const RUN_HOOKS_SCRIPT = resolve(import.meta.dir, "run-hooks.ts");
 
 /**
- * The `--settings` JSON of a run (SPEC §10.8): for every run a `Stop` hook (no ending the turn without `run.ended`)
- * and the reminder on `SessionStart` after a compaction or a resume and on `UserPromptSubmit`; for a non-builder
- * also the Bash guard, a `PreToolUse` hook on Bash that refuses all but `flaiwheel …`.
+ * The `--settings` JSON of every run (SPEC §10.8): a `Stop` hook (no ending the turn without `run.ended`) and the
+ * reminder on `SessionStart` after a compaction or a resume and on `UserPromptSubmit`. Hooks only: the permission
+ * rules are flags, and there is no hook on tool calls.
  */
-export function hookSettings(capability: string, exec: string = process.execPath, scripts = { guard: BASH_GUARD_SCRIPT, hooks: RUN_HOOKS_SCRIPT }): string {
-  const command = (script: string, mode?: "stop" | "remind") => ({ type: "command", command: `${shellQuote(exec)} ${shellQuote(script)}${mode ? ` ${mode}` : ""}` });
-  const hooks: Record<string, unknown[]> = {
-    Stop: [{ hooks: [command(scripts.hooks, "stop")] }],
-    SessionStart: [{ matcher: "compact|resume", hooks: [command(scripts.hooks, "remind")] }],
-    UserPromptSubmit: [{ hooks: [command(scripts.hooks, "remind")] }],
-  };
-  if (capabilityOf(capability) !== "builder") hooks.PreToolUse = [{ matcher: "Bash", hooks: [command(scripts.guard)] }];
-  return JSON.stringify({ hooks });
+export function hookSettings(exec: string = process.execPath, script: string = RUN_HOOKS_SCRIPT): string {
+  const command = (mode: "stop" | "remind") => ({ type: "command", command: `${shellQuote(exec)} ${shellQuote(script)} ${mode}` });
+  return JSON.stringify({
+    hooks: {
+      Stop: [{ hooks: [command("stop")] }],
+      SessionStart: [{ matcher: "compact|resume", hooks: [command("remind")] }],
+      UserPromptSubmit: [{ hooks: [command("remind")] }],
+    },
+  });
 }
 
-/** The built-in tools a non-builder run has at all (`--tools`); a builder has the default set. */
-export const TOOLS: Record<Capability, string[]> = {
-  builder: [],
-  writer: ["Read", "Glob", "Grep", "Edit", "Write", "Bash"],
-  judge: ["Read", "Glob", "Grep", "Bash"],
-  decider: ["Read", "Glob", "Grep", "Bash"],
-};
+/** The real path of each folder word of a run (SPEC §10.3); the harness passes them through `realPath`. */
+export type Folders = Record<FolderWord, string>;
 
-/** Tools each capability may use without asking (`--allowedTools`, one argument each); Bash only for the CLI. */
-export const ALLOWED_TOOLS: Record<Capability, string[]> = {
-  builder: [], // --dangerously-skip-permissions: every tool, in its own worktree
-  writer: ["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"],
-  judge: ["Read", "Glob", "Grep", "Bash(flaiwheel:*)"],
-  decider: ["Read", "Glob", "Grep", "Bash(flaiwheel:*)"],
-};
-
-/**
- * The folders besides its cwd a run may read (`--add-dir`). A builder reads spec.md (it runs unrestricted); a judge
- * reads spec.md and its run folder (brief, inputs, handoff) with no tool that writes; a writer works in the subject
- * folder and reads the repo in its read-only snapshot at the base (R3) and its input files; a decider works in the
- * subject folder and reads its input files. No run that can write gets its run folder (the shim and the pid file),
- * only its `inputs/`, which holds neither.
- */
-export function addDirsFor(capability: string, home: string, run: string, subject: string): string[] {
+export function foldersOf(home: string, run: string, subject: string): Folders {
   const p = homePaths(home);
-  switch (capabilityOf(capability)) {
-    case "builder":
-      return [p.subjectDir(subject)]; // unrestricted: it reads its inputs/ without an --add-dir
-    case "judge":
-      return [p.runDir(run), p.subjectDir(subject)];
-    case "writer":
-      return [p.snapshot(run), p.inputs(run)];
-    case "decider":
-      return [p.inputs(run)];
-  }
+  return { snapshot: p.snapshot(run), inputs: p.inputs(run), plugin: p.plugin(run), run: p.runDir(run), subject: p.subjectDir(subject) };
+}
+
+/** Whether a policy's tools write files: the default set does. */
+function writes(p: ToolPolicy): boolean {
+  return p.tools === undefined || p.tools.some((t) => (WRITE_TOOLS as readonly string[]).includes(t));
+}
+
+/** A path rule: `//<abs path>/**` (Claude Code honours no single-slash absolute rule). */
+function pathRule(tool: string, dir: string): string {
+  if (!isAbsolute(dir)) throw new Error(`a path rule's folder is not absolute: ${dir}`);
+  return `${tool}(/${dir.replace(/\/+$/, "")}/**)`;
+}
+
+/** The flags a tool policy maps to (SPEC §10.3), `--plugin-dir` and `--settings` aside. Pure. */
+export function policyArgs(p: ToolPolicy, folders: Folders, checks: readonly string[]): string[] {
+  const out: string[] = [];
+  if (p.restricted) out.push("--restricted", "--strict-mcp-config");
+  if (p.mode === "bypass") out.push("--dangerously-skip-permissions");
+  else out.push("--permission-mode", "default");
+  if (p.tools) out.push("--tools", p.tools.join(","));
+  const allow = [...p.allow, ...(p.checks ? checks.map((c) => c.trim()).filter(Boolean).map((c) => `Bash(${c}:*)`) : [])];
+  if (allow.length > 0) out.push("--allowedTools", ...allow);
+  const reads = p.reads.map((w) => folders[w]);
+  const byPath = writes(p) ? reads.flatMap((d) => WRITE_TOOLS.map((t) => pathRule(t, d))) : [];
+  out.push("--disallowedTools", ...p.deny, ...byPath, ...DOORS_DENIED);
+  for (const d of reads) out.push("--add-dir", d);
+  return out;
 }
 
 export interface ClaudeCommandInput {
@@ -131,11 +108,13 @@ export interface ClaudeCommandInput {
   /** The brief's text: the prompt. */
   brief: string;
   model?: string;
-  /** Folders outside the cwd the run may read (`addDirsFor`). */
-  addDirs: string[];
+  /** The run's folders, real paths (`foldersOf`, then `realPath`). */
+  folders: Folders;
+  /** The repo's check commands, allowed where the policy says `checks`. */
+  checks?: readonly string[];
   /** The claude binary; default `claude`. */
   bin?: string;
-  /** `--settings`: a file or JSON with flaiwheel's hooks; default `hookSettings(capability)` (SPEC §10.8). */
+  /** `--settings`: a file or JSON with flaiwheel's hooks; default `hookSettings()` (SPEC §10.8). */
   settings?: string;
 }
 
@@ -145,26 +124,19 @@ export interface ClaudeCommand {
   cwd: string;
 }
 
-/** The `claude -p` command line, env and cwd for a run. Pure. */
+/** The `claude -p` command line, env and cwd for a run, from its capability's tool policy. Pure. */
 export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
-  const cap = capabilityOf(i.capability);
+  const policy = CAPABILITY_MODULES[capabilityOf(i.capability)]!.toolPolicy;
   // stream-json (which needs --verbose with -p): the transcript of every command the agent ran, kept in the run folder
   const cmd = [i.bin ?? "claude", "-p", i.brief, "--output-format", "stream-json", "--verbose"];
-  if (cap === "builder") cmd.push("--dangerously-skip-permissions");
-  else {
-    // no settings file (user, project, local) and no MCP server: nothing the agent wrote into a folder can widen this
-    cmd.push("--restricted", "--strict-mcp-config", "--permission-mode", "default");
-    cmd.push("--tools", TOOLS[cap].join(","));
-    // each tool its own argument: `Bash(flaiwheel:*)` never depends on how claude splits a joined list
-    cmd.push("--allowedTools", ...ALLOWED_TOOLS[cap]);
-    // a writer's other folders are read only (its snapshot, R3; its inputs): its write tools reach the subject folder alone
-    const denied = cap === "writer" ? i.addDirs.flatMap((d) => READ_ONLY_DENIED.map((t) => `${t}(/${d}/**)`)) : READ_ONLY_DENIED;
-    cmd.push("--disallowedTools", ...denied, ...BASH_DENIED);
-  }
-  // every run: the Stop and reminder hooks; a non-builder also the Bash guard (flaiwheel only, whatever claude would
-  // run unasked as read-only)
-  cmd.push("--settings", i.settings ?? hookSettings(i.capability));
-  for (const d of i.addDirs) cmd.push("--add-dir", d);
+  const args = policyArgs(policy, i.folders, i.checks ?? []);
+  const firstAddDir = args.indexOf("--add-dir");
+  const flags = firstAddDir < 0 ? args : args.slice(0, firstAddDir);
+  const dirs = firstAddDir < 0 ? [] : args.slice(firstAddDir);
+  cmd.push(...flags);
+  cmd.push("--plugin-dir", i.folders.plugin);
+  cmd.push("--settings", i.settings ?? hookSettings());
+  cmd.push(...dirs);
   if (i.model) cmd.push("--model", i.model);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(i.env)) if (!PARENT_SESSION_ENV.test(k)) env[k] = v;
@@ -336,22 +308,26 @@ export function runTokens(home: string, run: string): number | undefined {
   return tokensOf(transcript, file ? readFileSync(file, "utf8") : undefined);
 }
 
-/** The path with every symlink resolved, or as given when it doesn't exist (yet). */
+/**
+ * The path with every symlink resolved; a path that doesn't exist (yet) resolves through its nearest existing
+ * parent, so a rule on it matches the path Claude Code resolves (a home under /tmp is /private/tmp).
+ */
 export function realPath(path: string): string {
   try {
     return realpathSync(path);
   } catch {
-    return path;
+    const parent = dirname(path);
+    return parent === path ? path : join(realPath(parent), basename(path));
   }
 }
 
 export class ClaudeHarness implements Harness {
   readonly name = "claude";
-  /** Read-only runs get no Edit, Write or NotebookEdit; the judge's snapshot is a separate read-only checkout. */
+  /** Read-only runs get no Edit, Write or NotebookEdit; the judge's snapshot is a separate read-only clone. */
   readonly guarantees: ReadonlySet<Guarantee> = new Set<Guarantee>(["read-only"]);
 
-  skills(run: Pick<RunSpec, "capability">): SkillMode {
-    return skillModeOf("claude", run.capability);
+  skills(_run: Pick<RunSpec, "capability">): SkillMode {
+    return skillModeOf("claude");
   }
 
   constructor(
@@ -371,15 +347,17 @@ export class ClaudeHarness implements Harness {
     const briefPath = spec.env.FLAIWHEEL_BRIEF ?? p.brief(spec.run);
     const brief = readFileSync(briefPath, "utf8");
     const settings = join(runDir, "settings.json");
-    writeFileAtomic(settings, `${hookSettings(spec.capability)}\n`);
+    writeFileAtomic(settings, `${hookSettings()}\n`);
+    const f = foldersOf(spec.home, spec.run, spec.subject);
     const { cmd, env, cwd } = claudeCommand({
       run: spec.run,
       capability: spec.capability,
       cwd: spec.cwd,
       env: spec.env,
       brief,
-      // real paths: Claude Code matches a writer's deny rules against the resolved path (a home under /tmp is /private/tmp)
-      addDirs: addDirsFor(spec.capability, spec.home, spec.run, spec.subject).map(realPath),
+      // real paths: Claude Code matches path rules against the resolved path (a home under /tmp is /private/tmp)
+      folders: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, realPath(v)])) as Folders,
+      checks: spec.checks ?? [],
       bin: this.bin,
       settings,
       ...(this.model ? { model: this.model } : {}),

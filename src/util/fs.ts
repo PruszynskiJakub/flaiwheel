@@ -67,6 +67,8 @@ export function homePaths(home: string) {
     handoff: (run: string) => join(home, "runs", runPart(run), "handoff.md"),
     /** The run's input files, written once at launch (SPEC §10.2, §13). */
     inputs: (run: string) => join(home, "runs", runPart(run), "inputs"),
+    /** The run's skills as the Claude Code plugin `flaiwheel`, written once at launch (SPEC §10.6, §13). */
+    plugin: (run: string) => join(home, "runs", runPart(run), "plugin"),
     /** The diff a judge reviews, an input file written by the launcher (the judge runs no git). */
     diff: (run: string) => join(home, "runs", runPart(run), "inputs", "diff.patch"),
     log: (owner: string, check: string, n: number) => join(home, "logs", `${owner}-${check}-${n}.log`),

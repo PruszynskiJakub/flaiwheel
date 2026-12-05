@@ -100,6 +100,15 @@ describe("skill refusals (SPEC §4.2 step 3)", () => {
   test("each built-in SKILL.md stays under 3 KB (SPEC §10.6: short, pointing to sibling files for detail)", () => {
     for (const name of BUILTIN_SKILLS) expect(Buffer.byteLength(readFileSync(join(SKILLS_DIR, name, "SKILL.md")))).toBeLessThan(3 * 1024);
   });
+  test("each built-in reads whole when loaded by name (D10): its name, one Done when line, how to end; nothing that assumes Bash runs flaiwheel only", () => {
+    for (const name of BUILTIN_SKILLS) {
+      const text = readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8");
+      expect([name, /^---\nname: ([a-z-]+)\n/.exec(text)?.[1]]).toEqual([name, name]);
+      expect([name, text.split("\n").filter((l) => l.startsWith("Done when: ")).length]).toEqual([name, 1]);
+      expect([name, text.includes("end as your brief's How to end says")]).toEqual([name, true]);
+      for (const t of ["commands only", "Read, Glob and Grep", "before anything else", "SKILL.md"]) expect([name, text.includes(t)]).toEqual([name, false]);
+    }
+  });
   test("the built-in review and review-security load together", () => {
     const team = "overlays:\n  - goals:\n      review: { with: { skills: [review-security] } }\n";
     const r = loadPolicies({ ...input(), team: { label: ".flaiwheel/team.yaml", text: team }, skills: builtinInfos() });

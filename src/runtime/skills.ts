@@ -1,24 +1,27 @@
 /**
- * Skills on disk (SPEC §10.6): where a skill comes from (`.flaiwheel/skills/<name>/` in the repo's checkout, else the
- * built-in in src/skills), and installing a run's skills into its folder at `.claude/skills/<name>/`.
+ * Skills on disk (SPEC §10.6; NOTES, Rulings 2026-12-05, D10): where a skill comes from (`.flaiwheel/skills/<name>/`
+ * in the repo's checkout, else the built-in in src/skills), and the run's plugin folder `runs/<run>/plugin/`: the
+ * Claude Code plugin `flaiwheel` with one `skills/<name>/` per skill the run needs, so the brief names each
+ * `flaiwheel:<name>` and the Skill tool loads it. It is outside the repo and every snapshot, so nothing of it is ever
+ * committed or reviewed; its files are read-only; a launch tried again rewrites it whole.
  *
- * Each installed folder holds a `.gitignore` of `*` whose first line is flaiwheel's marker, so nothing installed is
- * ever committed (the `.gitignore` ignores itself too). Each launch rewrites flaiwheel's folders whole and prunes a
- * marked folder whose skill the run no longer names. A folder without the marker is the repo's own: left alone, and
- * flaiwheel's skill of that name is not installed over it.
+ * An earlier version installed skills into `.claude/skills/<name>/` of the run's folder, each with a `.gitignore`
+ * whose first line is flaiwheel's marker. `pruneInstalled` removes those; a folder without the marker is the repo's
+ * own and is left alone.
  */
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILTIN_SKILLS_DIR } from "../config/read.ts";
 import { ensureDir } from "../util/fs.ts";
 import { sha256 } from "../util/hash.ts";
 
+/** The first line of the `.gitignore` an earlier version wrote into each skill it installed. */
 export const SKILL_MARKER = "# flaiwheel: an installed skill, rewritten at every launch; never commit it";
 
 export interface SkillSource {
   name: string;
   from: "built-in" | "repo";
-  /** The folder copied into the run's folder. */
+  /** The folder copied into the run's plugin. */
   dir: string;
   /** Its SKILL.md text. */
   text: string;
@@ -45,6 +48,33 @@ export function skillBody(text: string): string {
   return (m ? text.slice(m[0].length) : text).trim();
 }
 
+/** The plugin's name: the brief's skill names are `flaiwheel:<name>` (SPEC §10.6). */
+export const PLUGIN_NAME = "flaiwheel";
+
+/** The name the brief gives a skill: namespaced by the plugin, so no same-named skill of the repo or the user wins. */
+export function skillRef(name: string): string {
+  return `${PLUGIN_NAME}:${name}`;
+}
+
+function readOnlyFiles(dir: string): void {
+  for (const f of readdirSync(dir)) {
+    const p = join(dir, f);
+    if (statSync(p).isDirectory()) readOnlyFiles(p);
+    else chmodSync(p, statSync(p).mode & ~0o222);
+  }
+}
+
+/** Write the run's plugin folder whole: `.claude-plugin/plugin.json` and `skills/<name>/` per skill, files read-only. */
+export function writePlugin(dir: string, skills: readonly SkillSource[]): void {
+  rmSync(dir, { recursive: true, force: true }); // its folders stay writable, so its read-only files go too
+  ensureDir(join(dir, ".claude-plugin"));
+  const manifest = { name: PLUGIN_NAME, version: "1.0.0", description: "The skills of one flaiwheel run, by name: flaiwheel:<skill>." };
+  writeFileSync(join(dir, ".claude-plugin", "plugin.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  for (const s of skills) cpSync(s.dir, join(dir, "skills", s.name), { recursive: true });
+  ensureDir(join(dir, "skills"));
+  readOnlyFiles(dir);
+}
+
 /** Whether an installed folder is flaiwheel's: its `.gitignore`'s first line is the marker. */
 export function isMarked(dir: string): boolean {
   try {
@@ -54,37 +84,26 @@ export function isMarked(dir: string): boolean {
   }
 }
 
-/** The folder a skill is installed in under a run's folder. */
-export function installedSkillDir(folder: string, name: string): string {
-  return join(folder, ".claude", "skills", name);
+function removeIfEmpty(dir: string): void {
+  if (existsSync(dir) && readdirSync(dir).length === 0) rmdirSync(dir);
 }
 
-/** Install `skills` into `folder/.claude/skills/`, rewrite flaiwheel's folders, prune the marked ones not named. */
-export function installSkills(folder: string, skills: readonly SkillSource[]): { installed: string[]; repoOwned: string[]; pruned: string[] } {
+/**
+ * Remove the marked `.claude/skills/<name>/` folders an earlier version installed into `folder`, and `.claude/skills`
+ * and `.claude` when that leaves them empty. Returns the names removed. A folder without the marker is the repo's.
+ */
+export function pruneInstalled(folder: string): string[] {
   const root = join(folder, ".claude", "skills");
-  const installed: string[] = [];
-  const repoOwned: string[] = [];
+  if (!existsSync(root)) return [];
   const pruned: string[] = [];
-  const named = new Set(skills.map((s) => s.name));
-  if (existsSync(root)) {
-    for (const d of readdirSync(root).sort()) {
-      if (!named.has(d) && isMarked(join(root, d))) {
-        rmSync(join(root, d), { recursive: true, force: true });
-        pruned.push(d);
-      }
-    }
+  for (const d of readdirSync(root).sort()) {
+    if (!isMarked(join(root, d))) continue;
+    rmSync(join(root, d), { recursive: true, force: true });
+    pruned.push(d);
   }
-  for (const s of skills) {
-    const dir = join(root, s.name);
-    if (existsSync(dir) && !isMarked(dir)) {
-      repoOwned.push(s.name);
-      continue;
-    }
-    rmSync(dir, { recursive: true, force: true });
-    ensureDir(root);
-    cpSync(s.dir, dir, { recursive: true });
-    writeFileSync(join(dir, ".gitignore"), `${SKILL_MARKER}\n*\n`);
-    installed.push(s.name);
+  if (pruned.length > 0) {
+    removeIfEmpty(root);
+    removeIfEmpty(join(folder, ".claude"));
   }
-  return { installed, repoOwned, pruned };
+  return pruned;
 }
