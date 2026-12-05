@@ -18,7 +18,15 @@ const CREDENTIALS = { SSH_AUTH_SOCK: "/tmp/agent.sock", GH_TOKEN: "t0ken", GITHU
 afterEach(() => {
   for (const run of ["issue-1-r1", "issue-1-r2", "issue-1-r3", "issue-1-r4"]) {
     const pid = w ? runPid(w.home, run) : undefined;
-    if (pid !== undefined && groupAlive(pid)) process.kill(-pid, "SIGKILL");
+    if (pid === undefined || !groupAlive(pid)) continue;
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch (err) {
+      // macOS answers EPERM for a group whose members are all zombies not yet reaped (groupAlive counts EPERM
+      // as alive), and ESRCH once the group went between the check and the kill: nothing is left to kill
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "ESRCH") throw err;
+    }
   }
   // a test that failed midway may leave the escaped process (FAKE_MODE escape) behind
   const escaped = w ? join(w.root, "escape-issue-1-r1.pid") : undefined;
