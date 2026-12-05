@@ -41,6 +41,10 @@ export interface CapabilityModule extends ProducerRules {
   productIds: readonly string[];
   /** What a run of it ends with (SPEC §10.1). */
   endsWith: string;
+  /** Schema of `with:` on its goals: `{ skills, do }` (SPEC §5, §10.6). */
+  params: z.ZodType<Record<string, unknown>>;
+  /** The skill a goal of it follows when its `with:` names none (SPEC §10.6). */
+  defaultSkill: string;
 }
 
 export interface DoorModule extends ProducerRules {

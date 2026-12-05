@@ -39,6 +39,7 @@ const Step = z.union([
     atLocal: z.boolean().optional(),
     merge: z.boolean().optional(),
     containsBase: z.boolean().optional(),
+    files: z.array(z.string()).optional(),
     number: z.number().int().min(1).optional(),
     labels: z.array(z.string()).optional(),
     comments: z.number().int().min(0).optional(),
@@ -261,18 +262,22 @@ export function runScenario(dir: string): GoldenResult {
             const has = gitRaw(["merge-base", "--is-ancestor", base, sha], { cwd: remote }).code === 0;
             if (has !== step.containsBase) fail(`the remote's ${branch} ${has ? "contains" : "lacks"} the base ${norm.text(base)}`);
           }
+          if (step.files !== undefined) {
+            // the files the PR's diff holds: the branch against its merge base with the remote's base
+            const changed = git(["diff", "--name-only", `refs/heads/main...${sha}`], { cwd: remote }).split("\n").filter(Boolean);
+            if (JSON.stringify(changed) !== JSON.stringify(step.files)) fail(`the remote's ${branch} changes ${changed.join(", ") || "nothing"}, not ${step.files.join(", ")}`);
+          }
           break;
         }
         case "path": {
           const p = (step.path ?? "").replace("<home>", home).replace("<repo>", repo);
           if (step.exists !== undefined && existsSync(p) !== step.exists) fail(`${step.path} ${existsSync(p) ? "exists" : "is missing"}`);
           if (step.empty === true && existsSync(p) && readdirSync(p).length > 0) fail(`${step.path} is not empty: ${readdirSync(p).join(", ")}`);
-          if (step.contains) {
+          if (step.contains || step.lacks) {
             const text = existsSync(p) ? readFileSync(p, "utf8") : "";
-            for (const t of step.contains) {
-              const want = t.replace("<home>", realpathSync(home)).replace("<repo>", realpathSync(repo));
-              if (!text.includes(want)) fail(`${step.path} lacks ${JSON.stringify(t)}:\n${norm.text(text)}`);
-            }
+            const real = (t: string) => t.replace("<home>", realpathSync(home)).replace("<repo>", realpathSync(repo));
+            for (const t of step.contains ?? []) if (!text.includes(real(t))) fail(`${step.path} lacks ${JSON.stringify(t)}:\n${norm.text(text)}`);
+            for (const t of step.lacks ?? []) if (text.includes(real(t))) fail(`${step.path} holds ${JSON.stringify(t)}`);
           }
           break;
         }

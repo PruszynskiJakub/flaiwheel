@@ -68,6 +68,17 @@ export const ENTRY_DATA = {
     runner: z.string().min(1),
     cwd: z.string().min(1),
     versions: Versions,
+    /** The skills the run follows (SPEC §6, §10.6); absent in journals written before skills. */
+    skills: z
+      .array(
+        z.strictObject({
+          name: Name,
+          from: z.enum(["built-in", "repo"]),
+          hash: z.string().regex(/^[0-9a-f]{64}$/),
+          mode: z.enum(["installed", "inlined"]),
+        }),
+      )
+      .optional(),
   }),
   "run.crashed": z.strictObject({ run: RunId }),
   "run.stopped": z.strictObject({ run: RunId, reason: z.literal("time") }),

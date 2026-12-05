@@ -28,6 +28,13 @@
  * run also gets, through `--settings` (which `--restricted` still reads), a `PreToolUse` hook on Bash that refuses
  * anything but `flaiwheel` commands (src/adapters/bash-guard.ts), and `Bash(git:*)` is denied outright as well.
  *
+ * Every run, builders too, gets flaiwheel's `Stop` and reminder hooks in the same `--settings` file,
+ * `runs/<run>/settings.json` (SPEC §10.8, src/adapters/run-hooks.ts).
+ *
+ * Skills (SPEC §10.6, the probe of 2026-12-05): the builder, without `--restricted`, loads the repo's own CLAUDE.md,
+ * its committed `.claude/skills` and the flaiwheel skills installed in its worktree (mode `installed`). A
+ * `--restricted` run loads no skill from its cwd or an `--add-dir`, so its skills are inlined in the brief.
+ *
  * `claudeCommand` is pure and unit-tested; tests never start claude.
  */
 import { spawn } from "node:child_process";
@@ -36,7 +43,7 @@ import { join, resolve } from "node:path";
 import { capabilityOf, type Capability } from "../schema/index.ts";
 import { ensureDir, homePaths, writeFileAtomic } from "../util/fs.ts";
 import { groupAlive, treeAlive } from "../util/proctree.ts";
-import type { Guarantee, Harness, HarnessResult, RunSpec } from "./harness.ts";
+import { skillModeOf, type Guarantee, type Harness, type HarnessResult, type RunSpec, type SkillMode } from "./harness.ts";
 
 export { groupAlive };
 
@@ -55,11 +62,23 @@ function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The `--settings` JSON of a non-builder run: a PreToolUse hook on Bash that refuses all but `flaiwheel …`. */
-export function guardSettings(exec: string = process.execPath, script: string = BASH_GUARD_SCRIPT): string {
-  return JSON.stringify({
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${shellQuote(exec)} ${shellQuote(script)}` }] }] },
-  });
+/** flaiwheel's Stop and reminder hooks (src/adapters/run-hooks.ts), run by the runtime's own bun. */
+export const RUN_HOOKS_SCRIPT = resolve(import.meta.dir, "run-hooks.ts");
+
+/**
+ * The `--settings` JSON of a run (SPEC §10.8): for every run a `Stop` hook (no ending the turn without `run.ended`)
+ * and the reminder on `SessionStart` after a compaction or a resume and on `UserPromptSubmit`; for a non-builder
+ * also the Bash guard, a `PreToolUse` hook on Bash that refuses all but `flaiwheel …`.
+ */
+export function hookSettings(capability: string, exec: string = process.execPath, scripts = { guard: BASH_GUARD_SCRIPT, hooks: RUN_HOOKS_SCRIPT }): string {
+  const command = (script: string, mode?: "stop" | "remind") => ({ type: "command", command: `${shellQuote(exec)} ${shellQuote(script)}${mode ? ` ${mode}` : ""}` });
+  const hooks: Record<string, unknown[]> = {
+    Stop: [{ hooks: [command(scripts.hooks, "stop")] }],
+    SessionStart: [{ matcher: "compact|resume", hooks: [command(scripts.hooks, "remind")] }],
+    UserPromptSubmit: [{ hooks: [command(scripts.hooks, "remind")] }],
+  };
+  if (capabilityOf(capability) !== "builder") hooks.PreToolUse = [{ matcher: "Bash", hooks: [command(scripts.guard)] }];
+  return JSON.stringify({ hooks });
 }
 
 /** The built-in tools a non-builder run has at all (`--tools`); a builder has the default set. */
@@ -111,7 +130,7 @@ export interface ClaudeCommandInput {
   addDirs: string[];
   /** The claude binary; default `claude`. */
   bin?: string;
-  /** The `--settings` JSON of a non-builder run; default `guardSettings()`. */
+  /** `--settings`: a file or JSON with flaiwheel's hooks; default `hookSettings(capability)` (SPEC §10.8). */
   settings?: string;
 }
 
@@ -136,9 +155,10 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
     // a writer's other folders are read only (its snapshot, R3): its write tools reach the subject folder alone
     const denied = cap === "writer" ? i.addDirs.flatMap((d) => READ_ONLY_DENIED.map((t) => `${t}(/${d}/**)`)) : READ_ONLY_DENIED;
     cmd.push("--disallowedTools", ...denied, ...BASH_DENIED);
-    // Bash for flaiwheel only, whatever claude would run unasked as read-only
-    cmd.push("--settings", i.settings ?? guardSettings());
   }
+  // every run: the Stop and reminder hooks; a non-builder also the Bash guard (flaiwheel only, whatever claude would
+  // run unasked as read-only)
+  cmd.push("--settings", i.settings ?? hookSettings(i.capability));
   for (const d of i.addDirs) cmd.push("--add-dir", d);
   if (i.model) cmd.push("--model", i.model);
   const env: Record<string, string> = {};
@@ -325,6 +345,10 @@ export class ClaudeHarness implements Harness {
   /** Read-only runs get no Edit, Write or NotebookEdit; the judge's snapshot is a separate read-only checkout. */
   readonly guarantees: ReadonlySet<Guarantee> = new Set<Guarantee>(["read-only"]);
 
+  skills(run: Pick<RunSpec, "capability">): SkillMode {
+    return skillModeOf("claude", run.capability);
+  }
+
   constructor(
     private readonly model: string | undefined,
     private readonly bin = "claude",
@@ -341,6 +365,8 @@ export class ClaudeHarness implements Harness {
     ensureDir(p.subjectDir(spec.subject));
     const briefPath = spec.env.FLAIWHEEL_BRIEF ?? p.brief(spec.run);
     const brief = readFileSync(briefPath, "utf8");
+    const settings = join(runDir, "settings.json");
+    writeFileAtomic(settings, `${hookSettings(spec.capability)}\n`);
     const { cmd, env, cwd } = claudeCommand({
       run: spec.run,
       capability: spec.capability,
@@ -350,6 +376,7 @@ export class ClaudeHarness implements Harness {
       // real paths: Claude Code matches a writer's deny rules against the resolved path (a home under /tmp is /private/tmp)
       addDirs: addDirsFor(spec.capability, spec.home, spec.run, spec.subject).map(realPath),
       bin: this.bin,
+      settings,
       ...(this.model ? { model: this.model } : {}),
     });
     const config = claudeConfigDir(env);

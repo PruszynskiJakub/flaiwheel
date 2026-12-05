@@ -109,7 +109,10 @@ export function applyOverlay(work: Work, p: PreparedOverlay, refusals: Refusal[]
       for (const [k, v] of Object.entries(g.with)) {
         const old = merged[k];
         if (old === undefined) merged[k] = v;
-        else if (Array.isArray(old) && Array.isArray(v)) {
+        // a by: goal's orientation text: the overlay's goes after the goal's, as its own paragraph (SPEC §4.2)
+        else if (k === "do" && base.producer.kind === "by" && typeof old === "string" && typeof v === "string") {
+          if (!old.split("\n\n").includes(v)) merged[k] = `${old}\n\n${v}`;
+        } else if (Array.isArray(old) && Array.isArray(v)) {
           const out = [...old];
           for (const x of v) if (!out.some((y) => sameJson(x, y))) out.push(x);
           merged[k] = out;

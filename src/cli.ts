@@ -32,7 +32,8 @@ owner:  tick | watch [--interval <ms>] [--max-ticks <n>] | status [<subject>] | 
         policy explain <policy> [--paths <p>…] [--labels <l>…] | policy match <issue> | policy check
         policy migrate <subject>
 agent:  brief | status | news | why <goal> | check <name> | finding <title> [--blocking]
-        resolve <fid> | outcome <outcome> --note <text> | ask <question> | end ok|waiting|stuck [--note] [--handoff <file>]
+        resolve <fid> | outcome <outcome> --note <text> | ask <question> | handoff <section> <text>
+        end ok|waiting|stuck [--note <text>]
 world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>
 `;
 
@@ -52,7 +53,7 @@ interface Parsed {
   lists: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["note", "handoff", "interval", "max-ticks"]);
+const VALUE_FLAGS = new Set(["note", "interval", "max-ticks"]);
 const BOOL_FLAGS = new Set(["blocking"]);
 /** Flags that take every following argument up to the next flag; commas also separate. */
 const LIST_FLAGS = new Set(["paths", "labels"]);
@@ -164,9 +165,7 @@ async function dispatch(rt: Runtime, caller: Caller, command: string, p: Parsed,
     // `status --json` too goes through the agent's checks (a live run, its subject) and gets the news
     const args: AgentArgs = { positional: p.positional, blocking: p.flags.get("blocking") === true, json };
     const note = str(p, "note");
-    const handoff = str(p, "handoff");
     if (note !== undefined) args.note = note;
-    if (handoff !== undefined) args.handoff = handoff;
     return agentCommand(rt, caller.run, command, args);
   }
 

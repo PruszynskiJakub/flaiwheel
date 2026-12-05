@@ -9,6 +9,7 @@ import { applyOverlay, type PreparedOverlay } from "./overlay.ts";
 import { parseCrew, parseCrewOverride, parsePolicy, parseRepo, parseTeam } from "./parse.ts";
 import { type PolicySource, resolvePolicy } from "./resolve.ts";
 import type { LoadedPolicy, LoadInput, LoadResult, Refusal, SourceText, Warning } from "./types.ts";
+import { knownSkills, skillRefusals, writeDefaultSkills } from "./skills.ts";
 import { validateWork } from "./validate.ts";
 
 function baseName(label: string): string {
@@ -41,6 +42,7 @@ export function loadPolicies(input: LoadInput): LoadResult {
   if (rp.ok) repo = rp.value;
   else refusals.push(...rp.refusals);
   const checks = repo ? Object.keys(repo.checks) : [];
+  const skills = knownSkills(input.skills);
 
   let crew: CrewFile | undefined;
   if (input.crew) {
@@ -90,9 +92,13 @@ export function loadPolicies(input: LoadInput): LoadResult {
     const work = resolvePolicy(name, files, r, w);
     if (work) {
       chains.set(name, work.chain);
+      // the default skill goes in before overlays, so an overlay's skills add to it (SPEC §4.2)
+      writeDefaultSkills(work);
       for (const p of overlays) work.overlays.push(applyOverlay(work, p, r));
+      writeDefaultSkills(work); // a by: goal an overlay added
       const v = validateWork(work, { checks });
       r.push(...v.refusals);
+      if (!v.refusals.some((x) => x.code === "unknown-with")) r.push(...skillRefusals(work, skills));
       w.push(...v.warnings);
       loaded.limitsText = work.limits;
       loaded.overlays = work.overlays;

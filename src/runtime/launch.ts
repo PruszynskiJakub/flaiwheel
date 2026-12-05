@@ -1,8 +1,8 @@
 /**
  * Launch (SPEC §12 step 4) for one subject: the planned run, if none is live: prepare its runner (the subject's
  * worktree for a builder, a read-only snapshot for a judge, the subject folder for a writer or decider, and for a
- * writer a read-only snapshot of the repo at the base to read), write the
- * brief, `run.started` with the versions it sees, start the harness. A synchronous harness (scripted) runs inside
+ * writer a read-only snapshot of the repo at the base to read), install its skills there (SPEC §10.6), seed its
+ * handoff (§10.7), write the brief, `run.started` with the versions it sees, start the harness. A synchronous harness (scripted) runs inside
  * the tick, so the launcher does the reconciler's job for it: `run.stopped` at the time limit, `run.crashed` when
  * the process exits without `run.ended`.
  */
@@ -14,13 +14,15 @@ import { ScriptedHarness } from "../adapters/harness-scripted.ts";
 import { ClaudeHarness } from "../adapters/harness-claude.ts";
 import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory, type History } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
-import { staffLine } from "../loader/index.ts";
+import { skillsOf, staffLine } from "../loader/index.ts";
 import { capabilityOf } from "../schema/index.ts";
-import { CAPABILITY_MODULES } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, defaultSkillOf } from "../vocab/index.ts";
 import { ensureDir, writeFileAtomic } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
 import { dropWorktree, ensureWorktree } from "../util/worktree.ts";
 import { buildBrief } from "./brief.ts";
+import { seedHandoff } from "./handoff.ts";
+import { installSkills, resolveSkills, type SkillSource } from "./skills.ts";
 import { stopEndedRuns } from "./ended.ts";
 import { baseRef, storyBranch, type SubjectContext } from "./context.ts";
 import { CLI_PATH, type Env, type Runtime } from "./repo.ts";
@@ -95,12 +97,16 @@ function codeHead(ctx: SubjectContext): string {
   return gitRaw(["rev-parse", "--verify", "-q", `${branch}^{commit}`], { cwd: ctx.repo }).code === 0 ? branch : baseRef(ctx);
 }
 
-/** A detached, read-only checkout of `commit`: a judge's at the code's head, a writer's at the base (SPEC §10.1, §13). */
-function makeSnapshot(ctx: SubjectContext, run: string, commit: string): string {
+/**
+ * A detached, read-only checkout of `commit`: a judge's at the code's head, a writer's at the base (SPEC §10.1, §13).
+ * `prepare` runs before it is made read-only (a judge's skills are installed there, SPEC §10.6).
+ */
+function makeSnapshot(ctx: SubjectContext, run: string, commit: string, prepare?: (dir: string) => void): string {
   const dir = ctx.paths.snapshot(run);
   dropSnapshot(ctx, run);
   ensureDir(join(dir, ".."));
   git(["worktree", "add", "-q", "--detach", dir, commit], { cwd: ctx.repo });
+  prepare?.(dir);
   setWritable(dir, false);
   return dir;
 }
@@ -150,6 +156,17 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   }
 
   const cap = CAPABILITY_MODULES[capabilityOf(r.capability)]!;
+  const goal = producedGoalOf(r, graph);
+  // the skills the pinned goal names, from the repo's checkout or the built-ins (SPEC §10.6)
+  let skills: SkillSource[];
+  try {
+    skills = resolveSkills(rt.repo, goal ? skillsOf(goal) : [defaultSkillOf(r.capability)]);
+  } catch (err) {
+    io.note(`cannot launch ${r.run}: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+  const mode = harness.skills({ capability: r.capability });
+  const install = (dir: string) => void installSkills(dir, skills);
   let cwd = "";
   let started: { seq: number } | undefined;
   let conflict = false;
@@ -159,28 +176,39 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
     switch (cap.runner) {
       case "worktree":
         cwd = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), storyBranch(ctx.subject), baseRef(ctx));
+        install(cwd);
         break;
       case "snapshot":
-        cwd = makeSnapshot(ctx, r.run, codeHead(ctx));
+        cwd = makeSnapshot(ctx, r.run, codeHead(ctx), install);
         break;
       case "subject-folder":
         cwd = ctx.paths.subjectDir(ctx.subject);
         ensureDir(cwd);
+        install(cwd);
         break;
     }
     // R3: a writer reads the repo in a read-only snapshot at the base (the observed sha, else the remote's ref)
     if (cap.readsRepoAt === "base") makeSnapshot(ctx, r.run, baseValue(h) ?? baseRef(ctx));
 
-    const goal = producedGoalOf(r, graph);
     const versions = goal ? (goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {}) : {};
     writeShim(binDir);
     if (cap.runner === "snapshot") writeDiff(ctx, h, r.run, cwd);
-    writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd));
+    writeFileAtomic(ctx.paths.handoff(r.run), seedHandoff(h, r, ctx.subject));
+    writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd, mode));
 
     try {
       started = ctx.journal.append("runtime", {
         kind: "run.started",
-        data: { run: r.run, capability: r.capability, harness: harness.name, model: line.model ?? null, runner: cap.runner, cwd, versions },
+        data: {
+          run: r.run,
+          capability: r.capability,
+          harness: harness.name,
+          model: line.model ?? null,
+          runner: cap.runner,
+          cwd,
+          versions,
+          skills: skills.map((s) => ({ name: s.name, from: s.from, hash: s.hash, mode })),
+        },
       });
     } catch (err) {
       if (!(err instanceof JournalConflict) || attempt >= 2) throw err;

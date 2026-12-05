@@ -12,3 +12,4 @@ export { matchPolicy, renderMatch, type MatchResult, type MatchLine } from "./ma
 export { renderCheck } from "./report.ts";
 export { applyCrewOverride, modelFamily, staffLine } from "./crew.ts";
 export { parseRepo, parseCrew, parseTeam, parsePolicy } from "./parse.ts";
+export { knownSkills, skillsOf } from "./skills.ts";

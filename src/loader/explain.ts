@@ -6,6 +6,8 @@ import type { PredicateInputs } from "../vocab/types.ts";
 import { condText, evalCond, parsePinnedIf } from "./expr.ts";
 import { getPolicy } from "./load.ts";
 import { producerRules, producerText } from "./producers.ts";
+import { skillsOf } from "./skills.ts";
+import { defaultSkillOf } from "../vocab/capabilities/params.ts";
 import type { LoadResult } from "./types.ts";
 
 export interface ExplainOptions {
@@ -116,6 +118,11 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
     if (goal.peopleLast) more.push(`people last: after ${goal.peopleLast.join(", ")}`);
     if (!goal.rework && goal.producer.kind === "observe" && p.limitsText.wait) more.push(`wait ${p.limitsText.wait}`);
     if (more.length > 0) notes.push(more.join(", "));
+    // a by: goal's skills, only where they differ from its capability's default (SPEC §11)
+    if (goal.producer.kind === "by") {
+      const skills = skillsOf(goal);
+      if (skills.length !== 1 || skills[0] !== defaultSkillOf(goal.producer.name)) notes.push(`skills: ${skills.join(", ")}`);
+    }
 
     const lines = wrap(onNeedsText(goal, byName, off), ON_WIDTH);
     out.push(

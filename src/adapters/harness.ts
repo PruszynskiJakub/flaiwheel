@@ -1,6 +1,19 @@
 /** The harness interface (SPEC §10.3), shared by the scripted and claude adapters. */
 
+import { capabilityOf } from "../schema/index.ts";
+
 export type Guarantee = "read-only";
+
+/** Whether a harness mode loads skills from the run's folder (`installed`) or the brief carries them (`inlined`). */
+export type SkillMode = "installed" | "inlined";
+
+/**
+ * The skill mode of a harness for a capability (SPEC §10.3, §10.6): only a claude builder, which runs without
+ * `--restricted`, loads project skills; `--restricted` runs (writer, judge, decider) and the scripted harness can't.
+ */
+export function skillModeOf(harness: string, capability: string): SkillMode {
+  return harness === "claude" && capabilityOf(capability) === "builder" ? "installed" : "inlined";
+}
 
 export interface RunSpec {
   run: string;
@@ -28,6 +41,8 @@ export interface HarnessResult {
 export interface Harness {
   readonly name: string;
   readonly guarantees: ReadonlySet<Guarantee>;
+  /** Whether this mode loads skills from the run's folder (SPEC §10.3). */
+  skills(run: Pick<RunSpec, "capability">): SkillMode;
   start(run: RunSpec): Promise<HarnessResult>;
   /** Whether the run's process is still there. */
   alive(run: Pick<RunSpec, "run" | "home">): boolean;

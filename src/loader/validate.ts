@@ -1,5 +1,6 @@
 /** Step 3 and 4 of SPEC §4.2 for one flattened policy: refusals and warnings. Pure. */
 import { capabilityOf } from "../schema/index.ts";
+import { CAPABILITY_MODULES } from "../vocab/capabilities/index.ts";
 import { DOORS } from "../vocab/doors/index.ts";
 import { TRIGGERS } from "../vocab/triggers/index.ts";
 import { formatZodError } from "../schema/index.ts";
@@ -43,8 +44,9 @@ export function validateWork(work: Work, ctx: ValidateContext): { refusals: Refu
     if (g.producer.kind === "run" && !ctx.checks.includes(g.producer.name)) {
       refuse("unknown-check", `goal ${g.name}: unknown check ${g.producer.name} (repo.yaml checks: ${ctx.checks.join(", ") || "none"})`, g.name);
     }
-    if (g.producer.kind === "door" && DOORS[g.producer.name]) {
-      const r = DOORS[g.producer.name]!.params.safeParse(g.with ?? {});
+    const params = g.producer.kind === "door" ? DOORS[g.producer.name]?.params : g.producer.kind === "by" ? CAPABILITY_MODULES[capabilityOf(g.producer.name)]?.params : undefined;
+    if (params) {
+      const r = params.safeParse(g.with ?? {});
       if (!r.success) refuse("unknown-with", `goal ${g.name}: with: ${formatZodError(r.error)}`, g.name);
     } else if (g.with !== undefined && Object.keys(g.with).length > 0) {
       refuse("unknown-with", `goal ${g.name}: ${producerText(g.producer)} takes no with: (${Object.keys(g.with).join(", ")})`, g.name);

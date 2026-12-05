@@ -6,6 +6,7 @@ export * from "./types.ts";
 export { globMatch, globToRegExp } from "./glob.ts";
 export { TRIGGERS } from "./triggers/index.ts";
 export { CAPABILITY_MODULES } from "./capabilities/index.ts";
+export { BUILTIN_SKILLS, CAPABILITY_PARAMS, SKILLS_CAP, defaultSkillOf } from "./capabilities/params.ts";
 export { DOORS, doorKey } from "./doors/index.ts";
 export { OBSERVATIONS } from "./observations/index.ts";
 export { PREDICATES } from "./predicates/index.ts";

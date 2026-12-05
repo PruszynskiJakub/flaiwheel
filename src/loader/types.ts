@@ -6,6 +6,14 @@ export interface SourceText {
   text: string;
 }
 
+/** A skill the repo can name (SPEC §10.6): a built-in, or a folder in `.flaiwheel/skills/`, and its SKILL.md size. */
+export interface SkillInfo {
+  name: string;
+  from: "built-in" | "repo";
+  /** Bytes of its SKILL.md. */
+  bytes: number;
+}
+
 /** Everything the loader reads, as text. The IO wrapper (src/config) fills it. */
 export interface LoadInput {
   builtins: SourceText[];
@@ -15,6 +23,8 @@ export interface LoadInput {
   crew?: SourceText;
   /** `~/.config/flaiwheel/crew.yaml` */
   crewOverride?: SourceText;
+  /** The skills goals may name; absent: the built-ins, sizes unknown (no size refusal). */
+  skills?: SkillInfo[];
 }
 
 export type RefusalCode =
@@ -28,6 +38,8 @@ export type RefusalCode =
   | "unknown-module"
   | "unknown-check"
   | "unknown-with"
+  | "unknown-skill"
+  | "skills-size"
   | "starts"
   | "done"
   | "cycle"

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flaiwheelOnly, guardHook } from "../../src/adapters/bash-guard.ts";
-import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, guardSettings, realPath, sessionIdOf, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { ALLOWED_TOOLS, addDirsFor, BASH_GUARD_SCRIPT, claudeCommand, hookSettings, realPath, sessionIdOf, TOOLS, tokensOf } from "../../src/adapters/harness-claude.ts";
 import { graphDiff } from "../../src/runtime/migrate.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
@@ -53,6 +53,8 @@ describe("claudeCommand", () => {
       "stream-json",
       "--verbose",
       "--dangerously-skip-permissions",
+      "--settings",
+      hookSettings("builder"),
       "--add-dir",
       "/home/runs/issue-1-r2",
       "--add-dir",
@@ -131,8 +133,8 @@ describe("claudeCommand", () => {
       expect(hook.hooks[0].command).toBe(`'${process.execPath}' '${BASH_GUARD_SCRIPT}'`);
     }
     expect(existsSync(BASH_GUARD_SCRIPT)).toBe(true);
-    expect(build("builder").cmd).not.toContain("--settings");
-    expect(JSON.parse(guardSettings("/a b/bun", "/it's/guard.ts")).hooks.PreToolUse[0].hooks[0].command).toBe(`'/a b/bun' '/it'\\''s/guard.ts'`);
+    expect(JSON.parse(build("builder").cmd[build("builder").cmd.indexOf("--settings") + 1]!).hooks.PreToolUse).toBeUndefined();
+    expect(JSON.parse(hookSettings("judge", "/a b/bun", { guard: "/it's/guard.ts", hooks: "/h.ts" })).hooks.PreToolUse[0].hooks[0].command).toBe(`'/a b/bun' '/it'\\''s/guard.ts'`);
   });
 
   test("no model in the crew line: no --model", () => {

@@ -5,9 +5,9 @@
  * process is still there when the next run launches.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, rmSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { groupAlive, guardSettings, runPid } from "../../src/adapters/harness-claude.ts";
+import { groupAlive, hookSettings, runPid } from "../../src/adapters/harness-claude.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 
 let w: CliWorld | undefined;
@@ -74,6 +74,17 @@ sdir="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/-fake-cwd"
 mkdir -p "$sdir"
 echo '{"type":"assistant","message":{"id":"m1","stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}}' > "$sdir/$sid.jsonl"
 case "$FAKE_MODE" in
+  hooks)
+    # play Claude Code's side of flaiwheel's hooks from --settings: three stops, a compaction, a later prompt
+    settings=""; prev=""
+    for a in "$@"; do [ "$prev" = "--settings" ] && settings="$a"; prev="$a"; done
+    hook() { "$FAKE_BUN" -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(s.hooks[process.argv[2]][0].hooks[0].command)' "$settings" "$1"; }
+    stop=$(hook Stop); remind=$(hook SessionStart); prompt=$(hook UserPromptSubmit)
+    for i in 1 2 3; do echo '{"hook_event_name":"Stop","stop_hook_active":false}' | sh -c "$stop" >> "$out.hooks"; echo "stop exit $?" >> "$out.hooks"; done
+    echo '{"hook_event_name":"SessionStart","source":"compact"}' | sh -c "$remind" >> "$out.hooks"
+    echo '{"hook_event_name":"SessionStart","source":"startup"}' | sh -c "$remind" >> "$out.hooks"
+    echo '{"hook_event_name":"UserPromptSubmit","prompt":"go on"}' | sh -c "$prompt" >> "$out.hooks"
+    printf 'spec\n' > spec.md; flaiwheel end ok >/dev/null ;;
   writer) printf 'spec\\n' > spec.md; flaiwheel end ok >/dev/null ;;
   judge)
     echo "snapshot-exists=$(test -d "$(pwd)" && echo yes)" >> "$out"
@@ -124,7 +135,7 @@ async function until(cond: () => boolean, ms = 10_000): Promise<void> {
 
 describe("the Bash guard hook as claude runs it (live run 1, B2)", () => {
   function hook(command: string): { code: number; stderr: string } {
-    const settings = JSON.parse(guardSettings());
+    const settings = JSON.parse(hookSettings("judge"));
     const p = Bun.spawnSync(["sh", "-c", settings.hooks.PreToolUse[0].hooks[0].command], {
       stdin: Buffer.from(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } })),
       stdout: "pipe",
@@ -137,6 +148,44 @@ describe("the Bash guard hook as claude runs it (live run 1, B2)", () => {
     expect(hook("ls -a && cat README.md").code).toBe(2);
     expect(hook("flaiwheel status; flaiwheel end ok --note 'done'")).toEqual({ code: 0, stderr: "" });
   });
+});
+
+describe("flaiwheel's hooks as claude runs them (SPEC §10.8)", () => {
+  test("a run without run.ended is blocked from stopping twice, then let go; the reminder after a compaction and a later prompt; nothing once ended", async () => {
+    w = new CliWorld({ agents: HAPPY });
+    crew(w, ["writer"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "hooks", FAKE_BUN: process.execPath };
+    w.tick(env);
+    await until(() => w!.kinds().includes("run.ended"));
+    const settingsFile = join(w.home, "runs", "issue-1-r1", "settings.json");
+    expect(args(w, "issue-1-r1")[args(w, "issue-1-r1").indexOf("--settings") + 1]).toBe(settingsFile);
+    expect(Object.keys(JSON.parse(readFileSync(settingsFile, "utf8")).hooks).sort()).toEqual(["PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"]);
+    const lines = readFileSync(join(w.root, "claude-issue-1-r1.args.hooks"), "utf8").trim().split("\n");
+    const reason = "You have not ended: write spec.md, then flaiwheel end ok (or flaiwheel ask, then flaiwheel end waiting; or flaiwheel end stuck --note <why>).";
+    const reminder = "You are run issue-1-r1, the writer for goal spec of issue-1. Run flaiwheel brief to read your brief again; end once with flaiwheel end.";
+    expect(lines).toEqual([
+      JSON.stringify({ decision: "block", reason }),
+      "stop exit 0",
+      JSON.stringify({ decision: "block", reason }),
+      "stop exit 0",
+      "stop exit 0", // the third stop is let through: at most 2 blocks per run
+      JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: reminder } }),
+      JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: reminder } }),
+    ]);
+    expect(readFileSync(join(w.home, "runs", "issue-1-r1", "stop-blocks"), "utf8")).toBe("2\n");
+    // once the run has ended, the Stop hook never blocks (a fresh count would allow 2 more otherwise)
+    rmSync(join(w.home, "runs", "issue-1-r1", "stop-blocks"));
+    const stop = JSON.parse(readFileSync(settingsFile, "utf8")).hooks.Stop[0].hooks[0].command;
+    const p = Bun.spawnSync(["sh", "-c", stop], {
+      stdin: Buffer.from('{"hook_event_name":"Stop"}'),
+      env: { ...w.env(), FLAIWHEEL_RUN: "issue-1-r1", FLAIWHEEL_SUBJECT: "issue-1" },
+      stdout: "pipe",
+    });
+    expect([p.exitCode, p.stdout.toString()]).toEqual([0, ""]);
+    // its own error (no run here) allows
+    const q = Bun.spawnSync(["sh", "-c", stop], { stdin: Buffer.from("{}"), env: { PATH: process.env.PATH! }, stdout: "pipe" });
+    expect([q.exitCode, q.stdout.toString()]).toEqual([0, ""]);
+  }, 60_000);
 });
 
 describe("the claude harness end to end, with a fake claude", () => {

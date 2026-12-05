@@ -68,6 +68,14 @@
         "judge"
       ],
       "note": "the second builder is the wall rework; its agents.json script removes notes.txt only if its brief names the term and the file"
+    },
+    {
+      "fact": "path",
+      "path": "<home>/runs/issue-1-r4/brief.md",
+      "contains": [
+        "\n## Rework\n- the door open-pr failed: wall: \"INTERNAL-ONLY\" in notes.txt"
+      ],
+      "note": "the rework brief names the term and the file under Rework"
     }
   ]
 }

@@ -16,7 +16,7 @@ import { readJournal } from "../journal/index.ts";
 import { capabilityOf } from "../schema/index.ts";
 import { ensureDir, homePaths } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
-import type { Guarantee, Harness, HarnessResult, RunSpec } from "./harness.ts";
+import { skillModeOf, type Guarantee, type Harness, type HarnessResult, type RunSpec, type SkillMode } from "./harness.ts";
 
 const SELF = import.meta.path;
 
@@ -88,6 +88,10 @@ export class ScriptedHarness implements Harness {
   readonly name = "scripted";
   /** Scripts are test fixtures: they do only what they say, and a judge's snapshot is a separate checkout. */
   readonly guarantees: ReadonlySet<Guarantee> = new Set<Guarantee>(["read-only"]);
+
+  skills(run: Pick<RunSpec, "capability">): SkillMode {
+    return skillModeOf("scripted", run.capability);
+  }
   private readonly running = new Set<string>();
 
   constructor(readonly agentsPath: string) {}

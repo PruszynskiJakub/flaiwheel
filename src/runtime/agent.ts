@@ -5,7 +5,7 @@
  * The `runtime` evidence of a check the run asked for counts as news (GOLDENS 1: `news: 1 new since seq 11
  * (evidence)` right under `tests passed`): the runtime wrote it. With `--json` the news is a field of the value.
  */
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { branchValue, readHistory, type RunInfo } from "../kernel/index.ts";
 import { capabilityOf, subjectOfRun, type Capability } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
@@ -18,15 +18,15 @@ import { recordHeadAtEnd, stopOwnRun } from "./ended.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
 import { renderStatus, statusJson } from "./status.ts";
 import { explainWhy } from "./why.ts";
+import { HANDOFF_CAP, HANDOFF_SECTIONS, isHandoffSection, seedHandoff, setHandoffSection } from "./handoff.ts";
 
-export const AGENT_COMMANDS = ["brief", "status", "news", "why", "check", "finding", "resolve", "outcome", "ask", "end"] as const;
+export const AGENT_COMMANDS = ["brief", "status", "news", "why", "check", "finding", "resolve", "outcome", "ask", "handoff", "end"] as const;
 const ONLY: Partial<Record<string, Capability>> = { finding: "judge", resolve: "judge", outcome: "decider" };
 const OUTCOMES = ["accept", "needs-info", "duplicate", "wont-fix"] as const;
 
 export interface AgentArgs {
   positional: string[];
   note?: string;
-  handoff?: string;
   blocking: boolean;
   json?: boolean;
 }
@@ -107,22 +107,34 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
     }
     case "end": {
       const status = first;
-      if (status !== "ok" && status !== "waiting" && status !== "stuck") return failed("usage: flaiwheel end ok|waiting|stuck [--note <text>] [--handoff <file>]", 2);
+      if (status !== "ok" && status !== "waiting" && status !== "stuck") return failed("usage: flaiwheel end ok|waiting|stuck [--note <text>]", 2);
       if (status === "stuck" && a.note === undefined) return failed("end stuck needs --note", 2);
-      let handoff: string | undefined;
-      if (a.handoff !== undefined) {
-        if (!existsSync(a.handoff)) return failed(`no handoff file ${a.handoff}`);
-        handoff = ctx.paths.handoff(run);
-        copyFileSync(a.handoff, handoff);
+      // SPEC §10.7: refused while the handoff is over 8 KB; its path is in run.ended when the run wrote to it
+      const path = ctx.paths.handoff(run);
+      const text = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+      if (text !== undefined && Buffer.byteLength(text) > HANDOFF_CAP) {
+        return failed(`refused: the handoff is ${Buffer.byteLength(text)} bytes, over 8 KB (${HANDOFF_CAP}); shorten a section with \`flaiwheel handoff <section> <text>\`, then end`);
       }
+      const wrote = text !== undefined && text !== seedHandoff(readHistory(ctx.journal.entries), info, ctx.subject);
       recordHeadAtEnd(ctx, info);
       const e = ctx.journal.append(author, {
         kind: "run.ended",
-        data: { status, ...(handoff ? { handoff } : {}) },
+        data: { status, ...(wrote ? { handoff: path } : {}) },
         run,
         ...(a.note !== undefined ? { note: a.note } : {}),
       });
       return ok(`ended ${status} (${e.id})`);
+    }
+    case "handoff": {
+      const usage = `usage: flaiwheel handoff ${HANDOFF_SECTIONS.map(([s]) => s).join("|")} <text>`;
+      const text = rest.join(" ");
+      if (!first || !isHandoffSection(first) || !text.trim()) return failed(usage, 2);
+      const path = ctx.paths.handoff(run);
+      const before = existsSync(path) ? readFileSync(path, "utf8") : seedHandoff(readHistory(ctx.journal.entries), info, ctx.subject);
+      const after = setHandoffSection(before, first, text);
+      writeFileAtomic(path, after);
+      const n = Buffer.byteLength(after);
+      return ok(`handoff ${first} written (${n} of ${HANDOFF_CAP} bytes${n > HANDOFF_CAP ? "; over 8 KB: end is refused until it is shorter" : ""})`);
     }
     case "ask": {
       const question = a.positional.join(" ");
