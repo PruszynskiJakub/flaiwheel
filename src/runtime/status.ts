@@ -2,7 +2,6 @@
  * `flaiwheel status` (SPEC §11): every subject with its policy and state, or one subject's goal graph in graph
  * order with each goal's state and what it rests on, the reason for each run, and what waits for the owner.
  */
-import { LocalForge } from "../adapters/forge-local.ts";
 import {
   branchValue,
   goalStates,
@@ -77,7 +76,7 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       const fin = e?.kind === "door.finished" ? (e as EntryOf<"door.finished">) : undefined;
       const result = (fin?.data.result ?? {}) as { summary?: string; pr?: number; tree?: string };
       if (g.producer.name === "open-pr" && typeof result.pr === "number") {
-        const pr = new LocalForge(rt.paths.home).read(result.pr);
+        const pr = rt.forge.read(result.pr);
         return `PR #${result.pr}${pr?.draft ? " (draft)" : ""} at ${result.tree ?? "?"}`;
       }
       if (g.producer.name === "update-branch") return `contains ${subjectBase(rt.config, entries)} ${fin?.data.versions.base ?? "?"}`;

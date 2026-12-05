@@ -15,7 +15,6 @@ import { callerOf, checkRefusal, type Caller } from "./runtime/authority.ts";
 import { readHistory } from "./kernel/index.ts";
 import { isSubjectId } from "./schema/index.ts";
 import { explainPolicy, matchPolicy, renderCheck, renderMatch } from "./loader/index.ts";
-import { tracker } from "./runtime/context.ts";
 import { migrate } from "./runtime/migrate.ts";
 import { confinedIn } from "./runtime/confine.ts";
 import { answer, decide, failed, ok, refused, type CommandResult } from "./runtime/owner.ts";
@@ -228,7 +227,7 @@ function policyCommand(rt: Runtime, p: Parsed): CommandResult {
       // `7`, `#7`, `issue-7`, or a child `issue-7-s1` (its issue is the parent's)
       const n = isSubjectId(arg) ? Number(/^issue-([0-9]+)/.exec(arg)![1]) : Number(arg.replace(/^#/, ""));
       if (!Number.isInteger(n) || n < 1) return failed(`not an issue: ${arg}`, 2);
-      const read = tracker(rt).read(n);
+      const read = rt.tracker.read(n);
       if (!read) return failed(`no issue #${n} in the tracker`);
       if (!read.ok) return failed(`issue #${n} is malformed: ${read.error}`);
       const issue = { number: n, title: read.issue.title, labels: read.issue.labels, assignee: read.issue.assignee };

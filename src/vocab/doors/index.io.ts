@@ -1,5 +1,5 @@
 /** Registry of door effects: one line per door, next to DOORS (the pure declarations). */
-import type { DoorEffect } from "../../runtime/effects.ts";
+import type { DoorEffect } from "../context.io.ts";
 import { labelEffect } from "./label.io.ts";
 import { markReadyEffect } from "./mark-ready.io.ts";
 import { mergeIntoParentEffect } from "./merge-into-parent.io.ts";

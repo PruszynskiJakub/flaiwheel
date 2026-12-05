@@ -1,5 +1,5 @@
 /** Registry of observation sensors: one line per observation, next to OBSERVATIONS (the pure declarations). */
-import type { Sensor } from "../../runtime/effects.ts";
+import type { Sensor } from "../context.io.ts";
 import { childrenMergedSensor } from "./children-merged.io.ts";
 import { depsMergedSensor } from "./deps-merged.io.ts";
 import { integratedTreeSensor } from "./integrated-tree.io.ts";

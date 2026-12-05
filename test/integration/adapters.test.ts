@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Forge } from "../../src/adapters/forge.ts";
 import { LocalForge } from "../../src/adapters/forge-local.ts";
+import { repoAdapters } from "../../src/adapters/registry.ts";
+import type { Remote } from "../../src/adapters/remote.ts";
+import type { Tracker } from "../../src/adapters/tracker.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
+import { openRuntime, subjectContext } from "../../src/runtime/repo.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
@@ -123,5 +128,71 @@ describe("local remote (SPEC §3)", () => {
     expect(w.remote.fetchBase("main")).toBe(sha);
     expect(w.remote.contains(sha, before)).toBe(true);
     expect(w.remote.contains(before, sha)).toBe(false);
+  });
+});
+
+describe("local adapters through the interfaces (src/adapters/registry.ts)", () => {
+  let w: World;
+  beforeEach(() => (w = makeWorld()));
+  afterEach(() => w.cleanup());
+
+  test("the registry's tracker reads and writes the same issue files as the local tracker", () => {
+    const t: Tracker = repoAdapters({ repo: w.repo, home: w.home }, w.ctx.config).tracker;
+    expect(t).toBeInstanceOf(LocalTracker);
+    expect(t.list().map((r) => (r.ok ? r.issue.number : r.number))).toEqual([1]);
+    expect(t.read(1)).toEqual({ ok: true, issue: w.tracker.get(1) });
+    expect(t.read(2)).toBeUndefined();
+    t.addComment(1, "Noted.");
+    t.addLabel(1, "triage:accept");
+    t.addLabel(1, "triage:accept");
+    expect(w.tracker.get(1)).toMatchObject({ labels: ["flaiwheel", "triage:accept"], comments: ["Noted."] });
+    expect(t.get(1)).toEqual(w.tracker.get(1));
+    expect(() => t.get(9)).toThrow("no issue #9");
+  });
+
+  test("the registry's forge keeps PRs in the home, as the local forge reads them", () => {
+    const f: Forge = repoAdapters({ repo: w.repo, home: w.home }, w.ctx.config).forge;
+    expect(f).toBeInstanceOf(LocalForge);
+    const pr = f.open({ subject: "issue-1", branch: "story/issue-1", base: "main", title: "t", body: "b", key: "issue-1/pr/1" });
+    expect(pr).toMatchObject({ number: 1, state: "open", draft: true, keys: ["issue-1/pr/1"] });
+    expect(f.forSubject("issue-1")).toEqual(pr);
+    f.addKey(1, "issue-1/pr/2");
+    f.markReady(1, "issue-1/ready/1");
+    expect(f.comment(1, "nit").id).toBe("c1");
+    f.resolve(1, "c1");
+    expect(f.merge(1, "issue-1/landed/1").state).toBe("merged");
+    expect(f.read(1)).toEqual(w.forge.get(1));
+    expect(w.forge.get(1)).toMatchObject({ draft: false, keys: ["issue-1/pr/1", "issue-1/pr/2", "issue-1/ready/1", "issue-1/landed/1"], comments: [{ id: "c1", resolved: true }] });
+    expect(f.read(2)).toBeUndefined();
+  });
+
+  test("the registry's remote pushes, fetches and reads the bare remote", () => {
+    const r: Remote = repoAdapters({ repo: w.repo, home: w.home }, w.ctx.config).remote;
+    expect(r.trackingRef("main")).toBe("refs/remotes/origin/main");
+    expect(r.head("story/issue-1")).toBeUndefined();
+    expect(r.fetch("story/issue-1")).toBeUndefined();
+    w.build({ "ok.txt": "ok\n" });
+    const head = w.branchHead();
+    r.pushCommit(head, "story/issue-1");
+    expect(r.head("story/issue-1")).toBe(head);
+    expect(r.fetch("story/issue-1")).toBe(head);
+    const before = r.fetchBase("main");
+    const sha = r.commitOnBase("main", { "other.txt": "x" }, "base moves");
+    expect(r.fetchBase("main")).toBe(sha);
+    expect(r.contains(sha, before)).toBe(true);
+    expect(r.contains(before, sha)).toBe(false);
+  });
+
+  test("a runtime carries its adapters, built once, and a subject context shares them", () => {
+    const rt = openRuntime({ FLAIWHEEL_REPO: w.repo, FLAIWHEEL_HOME: w.home }, w.repo);
+    expect(rt.tracker).toBeInstanceOf(LocalTracker);
+    expect(rt.forge).toBeInstanceOf(LocalForge);
+    expect(rt.tracker.read(1)).toEqual({ ok: true, issue: w.tracker.get(1) });
+    expect(rt.remote.head("main")).toBe(revParse(w.repo, "main"));
+    const ctx = subjectContext(rt, "issue-1");
+    expect([ctx.tracker, ctx.forge, ctx.remote]).toEqual([rt.tracker, rt.forge, rt.remote]);
+    expect(ctx.tracker).toBe(rt.tracker);
+    expect(ctx.forge).toBe(rt.forge);
+    expect(ctx.remote).toBe(rt.remote);
   });
 });

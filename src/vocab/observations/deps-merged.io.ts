@@ -3,7 +3,7 @@
  * landed when its journal has `subject.closed landed`. The table is the parent's latest split, so a replacement
  * made after this child was split counts; keyed by the parent subject.
  */
-import type { Sensor } from "../../runtime/effects.ts";
+import type { Sensor } from "../context.io.ts";
 import { childRelation, parentEntries, siblingClosed } from "../triggers/child-of.io.ts";
 import { latestSplitTable } from "../triggers/child-of.ts";
 import { coveredDeps, depsMerged } from "./deps-merged.ts";

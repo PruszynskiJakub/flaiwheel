@@ -4,8 +4,7 @@
  * The branch tree after the merge goes into `door.finished.versions` (NOTES.md, chunk 3).
  */
 import type { Versions } from "../../schema/index.ts";
-import { baseRef, remote, storyBranch, type SubjectContext } from "../../runtime/context.ts";
-import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
+import { baseRef, storyBranch, type DoorEffect, type DoorOutcome, type DoorRequest, type SubjectContext } from "../context.io.ts";
 import { git, gitRaw, revParse, treeOf } from "../../util/git.ts";
 import { branchExists, ensureWorktree } from "../../util/worktree.ts";
 
@@ -20,7 +19,7 @@ export function withTree(versions: Versions, newTree: string): Versions {
 
 /** The base sha to merge: the one the kernel saw (`versions.base`), fetched so it is present locally. */
 function baseSha(ctx: SubjectContext, req: DoorRequest): string {
-  const fetched = remote(ctx).fetchBase(ctx.config.base);
+  const fetched = ctx.remote.fetchBase(ctx.config.base);
   return req.versions.base ?? fetched;
 }
 
@@ -37,7 +36,7 @@ export const updateBranchEffect: DoorEffect = {
     const branch = storyBranch(ctx.subject);
     if (!branchExists(ctx.repo, branch)) return undefined;
     const base = baseSha(ctx, req);
-    const r = remote(ctx);
+    const r = ctx.remote;
     if (!r.contains(`refs/heads/${branch}`, base)) return undefined;
     if (r.head(branch) !== revParse(ctx.repo, `refs/heads/${branch}`)) return undefined;
     return done(req, treeOf(ctx.repo, `refs/heads/${branch}`), base, `already contains ${base}`, false);
@@ -47,7 +46,7 @@ export const updateBranchEffect: DoorEffect = {
     const branch = storyBranch(ctx.subject);
     if (!branchExists(ctx.repo, branch)) return fail(req, `no branch ${branch}`);
     const base = baseSha(ctx, req);
-    const r = remote(ctx);
+    const r = ctx.remote;
     const head = revParse(ctx.repo, `refs/heads/${branch}`);
     if (r.contains(head, base)) {
       // no change and no push: commits the remote lacks are open-pr's to scan and push (SPEC §8.1), never this door's

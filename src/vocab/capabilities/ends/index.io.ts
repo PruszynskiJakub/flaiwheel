@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJournal } from "../../../journal/index.ts";
-import { closedReason, type SubjectContext } from "../../../runtime/context.ts";
+import { closedReason, type SubjectContext } from "../../context.io.ts";
 import { sha256 } from "../../../util/hash.ts";
 import { latestSplitTable } from "../../triggers/child-of.ts";
 import { END_CHECKS, parseSlicesText, textFiles } from "./index.ts";

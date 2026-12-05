@@ -34,7 +34,7 @@ function writeFiles(slices: string): void {
 }
 const writeTable = (rows: unknown[]) => writeFiles(JSON.stringify({ slices: rows }, null, 2));
 
-const ctxOf = (subject: string): SubjectContext => subjectContext({ repo: w.repo, paths: w.ctx.paths, config: w.ctx.config, clock }, subject);
+const ctxOf = (subject: string): SubjectContext => subjectContext({ ...w.ctx, clock }, subject);
 const splitReq = (n = 1): DoorRequest => ({ door: "split", goal: "split", key: `issue-1/split/${n}`, params: { child: "slice" }, versions: {} });
 const close = (subject: string, reason: string) => ctxOf(subject).journal.append("runtime", { kind: "subject.closed", data: { reason } });
 

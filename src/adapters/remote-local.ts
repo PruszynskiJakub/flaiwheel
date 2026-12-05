@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ensureDir, removePath } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
+import type { Remote } from "./remote.ts";
 
-export class LocalRemote {
+export class LocalRemote implements Remote {
   constructor(
     /** The repo's main checkout (the one with `.flaiwheel/`). */
     readonly repo: string,

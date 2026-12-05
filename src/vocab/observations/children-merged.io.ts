@@ -2,7 +2,7 @@
  * children-merged, IO half: the subject's latest ok split table against its children's journals
  * (`<subject>-<slice>`): `subject.closed landed` is merged, closed otherwise abandoned. Keyed by the subject.
  */
-import type { Sensor } from "../../runtime/effects.ts";
+import type { Sensor } from "../context.io.ts";
 import { siblingClosed } from "../triggers/child-of.io.ts";
 import { latestSplitTable } from "../triggers/child-of.ts";
 import { childrenMerged, childStatus } from "./children-merged.ts";

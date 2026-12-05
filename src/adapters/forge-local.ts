@@ -8,44 +8,14 @@
  */
 import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
-import { z } from "zod";
 import { ensureDir, homePaths, writeFileAtomic, type HomePaths } from "../util/fs.ts";
+import { ForgeComment, ForgePr, type Forge, type NewPr } from "./forge.ts";
 
-export const ForgeComment = z.strictObject({
-  id: z.string().regex(/^c[1-9][0-9]*$/),
-  text: z.string().min(1),
-  resolved: z.boolean(),
-});
-export type ForgeComment = z.infer<typeof ForgeComment>;
-
-export const ForgePr = z.strictObject({
-  number: z.number().int().positive(),
-  subject: z.string().min(1),
-  branch: z.string().min(1),
-  base: z.string().min(1),
-  title: z.string().min(1),
-  body: z.string(),
-  state: z.enum(["open", "merged", "closed"]),
-  draft: z.boolean(),
-  labels: z.array(z.string().min(1)),
-  comments: z.array(ForgeComment),
-  keys: z.array(z.string().min(1)),
-});
-export type ForgePr = z.infer<typeof ForgePr>;
-
-export interface NewPr {
-  subject: string;
-  branch: string;
-  base: string;
-  title: string;
-  body: string;
-  /** The door key that opens it. */
-  key: string;
-}
+export { ForgeComment, ForgePr, type NewPr };
 
 const FILE_RE = /^([1-9][0-9]*)\.json$/;
 
-export class LocalForge {
+export class LocalForge implements Forge {
   readonly paths: HomePaths;
   constructor(home: string) {
     this.paths = homePaths(home);

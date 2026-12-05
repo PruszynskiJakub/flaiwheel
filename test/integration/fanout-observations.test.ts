@@ -36,7 +36,7 @@ function close(ctx: SubjectContext, reason: string): void {
 }
 
 function runtime(): Runtime {
-  return { repo: w.repo, paths: w.ctx.paths, config: w.ctx.config, env: {}, clock: fixedClock("2026-12-04T11:00:00.000Z"), load: load() };
+  return { repo: w.repo, paths: w.ctx.paths, config: w.ctx.config, tracker: w.tracker, forge: w.forge, remote: w.remote, env: {}, clock: fixedClock("2026-12-04T11:00:00.000Z"), load: load() };
 }
 
 function split(table: SliceRow[], n = 1): void {

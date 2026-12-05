@@ -4,6 +4,7 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { repoAdapters } from "../adapters/registry.ts";
 import { loadRepo } from "../config/read.ts";
 import type { LoadResult } from "../loader/index.ts";
 import { pinnedGraph } from "../kernel/index.ts";
@@ -40,18 +41,20 @@ export function openRuntime(env: Env, cwd: string): Runtime {
   const load = loadRepo(repo, env);
   if (!load.repo) throw new Error(`.flaiwheel/repo.yaml is refused: ${load.refusals.map((r) => r.message).join("; ")}`);
   const config: RepoFile = load.repo;
-  return { repo, paths: homePaths(resolveHome(env)), config, env, clock: envClock(env), load };
+  const paths = homePaths(resolveHome(env));
+  return { repo, paths, config, ...repoAdapters({ repo, home: paths.home }, config), env, clock: envClock(env), load };
 }
 
 /**
  * A subject's context. Its `config.base` is the subject's base, as the trigger of its pinned graph declares it
- * (fanout-goals §4.4): the repo's base for an issue, `story/<parent>` for a child.
+ * (fanout-goals §4.4): the repo's base for an issue, `story/<parent>` for a child. It shares the repo's adapters
+ * (none of them reads the base).
  */
 export function subjectContext(rt: RepoContext & { clock: Clock }, subject: string): SubjectContext {
   const journal = new SubjectJournal(rt.paths, subject, rt.clock);
   const base = subjectBase(rt.config, journal.entries);
   const config = base === rt.config.base ? rt.config : { ...rt.config, base };
-  return { repo: rt.repo, paths: rt.paths, config, subject, journal };
+  return { repo: rt.repo, paths: rt.paths, config, tracker: rt.tracker, forge: rt.forge, remote: rt.remote, subject, journal };
 }
 
 /** The trigger a subject started under (its pinned graph's `starts:`), its params, and its relation. */

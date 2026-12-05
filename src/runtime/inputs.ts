@@ -26,7 +26,7 @@ import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal,
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
 import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
-import { baseRef, forge, storyBranch, subjectIssue, tracker, type SubjectContext } from "./context.ts";
+import { baseRef, storyBranch, subjectIssue, type SubjectContext } from "./context.ts";
 import { latestHandoff, type LeftHandoff } from "./handoff.ts";
 import type { Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
@@ -198,7 +198,7 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
       if (g?.producer.name === "pr-comments-resolved") {
         const v = cause.data.value;
         const open = v !== null && typeof v === "object" && Array.isArray((v as { open?: unknown }).open) ? (v as { open: unknown[] }).open : [];
-        const pr = /^\d+$/.test(cause.data.key) ? forge(ctx).read(Number(cause.data.key)) : undefined;
+        const pr = /^\d+$/.test(cause.data.key) ? ctx.forge.read(Number(cause.data.key)) : undefined;
         const out: Cause[] = [];
         for (const id of open) {
           const c = pr?.comments.find((x) => x.id === id);
@@ -272,7 +272,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
   const graph = h.pinned;
   const cap = capabilityOf(run.capability);
   const mod = CAPABILITY_MODULES[cap]!;
-  const issue = tracker(ctx).read(subjectIssue(ctx));
+  const issue = ctx.tracker.read(subjectIssue(ctx));
   const goal = graph ? producedGoalOf(run, graph) : undefined;
   const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
   const spec = ctx.paths.spec(ctx.subject);
