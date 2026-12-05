@@ -65,8 +65,10 @@ export function homePaths(home: string) {
     cursor: (run: string) => join(home, "runs", runPart(run), "cursor"),
     pid: (run: string) => join(home, "runs", runPart(run), "pid"),
     handoff: (run: string) => join(home, "runs", runPart(run), "handoff.md"),
-    /** The diff a judge reviews, written by the launcher (the judge runs no git). */
-    diff: (run: string) => join(home, "runs", runPart(run), "diff.patch"),
+    /** The run's input files, written once at launch (SPEC §10.2, §13). */
+    inputs: (run: string) => join(home, "runs", runPart(run), "inputs"),
+    /** The diff a judge reviews, an input file written by the launcher (the judge runs no git). */
+    diff: (run: string) => join(home, "runs", runPart(run), "inputs", "diff.patch"),
     log: (owner: string, check: string, n: number) => join(home, "logs", `${owner}-${check}-${n}.log`),
     forgePr: (n: number) => join(home, "forge", "prs", `${n}.json`),
     waiting: join(home, "waiting.md"),

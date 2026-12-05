@@ -39,7 +39,6 @@ export type RefusalCode =
   | "unknown-check"
   | "unknown-with"
   | "unknown-skill"
-  | "skills-size"
   | "starts"
   | "done"
   | "cycle"

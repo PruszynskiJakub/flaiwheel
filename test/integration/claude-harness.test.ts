@@ -88,7 +88,7 @@ case "$FAKE_MODE" in
   writer) printf 'spec\\n' > spec.md; flaiwheel end ok >/dev/null ;;
   judge)
     echo "snapshot-exists=$(test -d "$(pwd)" && echo yes)" >> "$out"
-    echo "diff-file=$(cat "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/diff.patch" | grep -c '^+ok$')" >> "$out"
+    echo "diff-file=$(cat "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/inputs/diff.patch" | grep -c '^+ok$')" >> "$out"
     sleep 1
     flaiwheel end ok >/dev/null ;;
   escape)
@@ -201,8 +201,8 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(a).toContain("--restricted");
     expect(a).toContain("--strict-mcp-config");
     expect(a).not.toContain("--dangerously-skip-permissions");
-    // the subject folder is its cwd; it reads the repo in its snapshot at the base (R3); the run folder is out of reach
-    expect(a.filter((l, i) => a[i - 1] === "--add-dir")).toEqual([join(w.home, "snapshots", "issue-1-r1")]);
+    // the subject folder is its cwd; it reads the repo in its snapshot at the base (R3) and its inputs (D8); the run folder is out of reach
+    expect(a.filter((l, i) => a[i - 1] === "--add-dir")).toEqual([join(w.home, "snapshots", "issue-1-r1"), join(w.home, "runs", "issue-1-r1", "inputs")]);
     expect(a[a.indexOf("--model") + 1]).toBe("sonnet");
     expect(a).toContain("FLAIWHEEL_RUN=issue-1-r1");
     expect(a).toContain(`cwd=${join(w.home, "subjects", "issue-1")}`);
@@ -245,7 +245,7 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(a).toContain("snapshot-exists=yes");
     expect(a).toContain("diff-file=1"); // the builder's `+ok` line
     expect(a).toContain(`cwd=${snapshot}`);
-    expect(statSync(join(w.home, "runs", "issue-1-r3", "diff.patch")).mode & 0o222).toBe(0);
+    expect(statSync(join(w.home, "runs", "issue-1-r3", "inputs", "diff.patch")).mode & 0o222).toBe(0);
     await until(() => !groupAlive(runPid(w!.home, "issue-1-r3")!)); // `end` stopped it
     w.tick(env);
     expect(existsSync(snapshot)).toBe(false);

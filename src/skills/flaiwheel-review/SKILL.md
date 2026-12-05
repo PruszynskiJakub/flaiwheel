@@ -1,14 +1,14 @@
 ---
 name: flaiwheel-review
-description: Reviews a committed diff against its spec and records findings, blocking ones that must change before the PR and notes that need not, and resolves earlier findings the diff fixed. Use when asked to review or judge code.
+description: Reviews a committed diff against its spec, records findings and resolves the ones it fixed. Use when asked to review or judge code; blocking findings must change before the PR, notes need not.
 ---
 
 # Review
 
 Without this, a review blocks on taste, misses the requirement nobody tested, and leaves fixed findings open. Judge the diff as committed, record each problem once, resolve what the new diff fixed.
 
-1. **Read the ask.** The spec (or the issue), then the diff in your brief's Inputs. The folder you are in holds the files at the diff's head, read-only: read the code around each hunk there.
-2. **Earlier findings first.** For each open finding your brief lists, look at this diff: fixed, `flaiwheel resolve <fid>`; still there, leave it open and don't raise it again.
+1. **Read the ask.** The spec (or `issue.md`), then `diff.patch` in your inputs. On a re-review, `rework.md` says why the code changed (a PR comment, a finding): check that the diff answers it. The folder you are in holds the files at the diff's head, read-only: read the code around each hunk there.
+2. **Earlier findings first.** For each open finding in `findings.md`, look at this diff: fixed, `flaiwheel resolve <fid>`; still there, leave it open and don't raise it again.
 3. **Each requirement** of the spec: is it implemented in the diff, and does a test show it? A requirement without code or without a test is a finding.
 4. **Defects** in the changed lines: wrong behaviour, an edge case the spec names left unhandled, a test removed or weakened, a secret, a change outside the ask.
 5. **Record** each problem once, one line naming the file and what is wrong: `flaiwheel finding '<file>: <problem>' --blocking`, or without `--blocking` for a note.

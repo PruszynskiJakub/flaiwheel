@@ -326,15 +326,15 @@ describe("the tick (SPEC §12)", () => {
     expect(w.kinds()).toEqual([]);
   });
 
-  test("the brief stays under 8 KB in bytes: the issue body is cut, with a note", () => {
+  test("a long multi-byte issue: the body is in inputs/issue.md, whole; the brief carries none of it (D8)", () => {
     const body = "é".repeat(6000); // 12 000 bytes, 6000 characters
     w = new CliWorld({ issues: { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body } } });
     w.tick();
     const brief = readFileSync(join(w.home, "runs", "issue-1-r1", "brief.md"));
-    expect(brief.length).toBeLessThanOrEqual(8 * 1024);
+    expect(brief.length).toBeLessThanOrEqual(4096);
     const text = brief.toString("utf8");
-    expect(text).not.toContain("�");
-    expect(text).toContain("[issue body cut to fit the 8 KB brief; read the whole issue in the tracker]");
+    expect(text).not.toContain("é");
     expect(text).toContain("## How to end");
+    expect(readFileSync(join(w.home, "runs", "issue-1-r1", "inputs", "issue.md"), "utf8")).toContain(body);
   }, 60_000);
 });

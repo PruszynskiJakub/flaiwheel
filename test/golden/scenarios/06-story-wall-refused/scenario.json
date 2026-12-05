@@ -76,6 +76,15 @@
         "\n## Rework\n- the door open-pr failed: wall: \"INTERNAL-ONLY\" in notes.txt"
       ],
       "note": "the rework brief names the term and the file under Rework"
+    },
+    {
+      "fact": "path",
+      "path": "<home>/runs/issue-1-r4/inputs/rework.md",
+      "contains": [
+        "## The door `open-pr` failed\n\nIts whole result:\n\n~~~json\n",
+        "\"error\": \"wall: \\\"INTERNAL-ONLY\\\" in notes.txt\""
+      ],
+      "note": "its inputs/rework.md holds the door's whole result"
     }
   ]
 }

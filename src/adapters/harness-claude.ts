@@ -20,7 +20,10 @@
  *   shim on PATH and the pid file the reconciler kills by, is never one it can reach;
  * - a judge and a decider have no Edit, Write or NotebookEdit at all and Bash for `flaiwheel` only. The judge has
  *   no git (`git diff --output=<file>` and `git log --format` write files); the launcher writes the diff it reviews
- *   to `runs/<run>/diff.patch`, so the judge reads its run folder and the subject folder and can write neither.
+ *   to `runs/<run>/inputs/diff.patch`, so the judge reads its run folder and the subject folder and can write neither;
+ * - a writer and a decider read their input files (`runs/<run>/inputs/`, SPEC §10.2) through `--add-dir`, with Edit,
+ *   Write and NotebookEdit denied there. That folder holds no shim and no pid file, so no run that can write reaches
+ *   its run folder.
  *
  *
  * `Bash(flaiwheel:*)` in `--allowedTools` is not enough on its own: in the default permission mode Claude Code also
@@ -33,7 +36,8 @@
  *
  * Skills (SPEC §10.6, the probe of 2026-12-05): the builder, without `--restricted`, loads the repo's own CLAUDE.md,
  * its committed `.claude/skills` and the flaiwheel skills installed in its worktree (mode `installed`). A
- * `--restricted` run loads no skill from its cwd or an `--add-dir`, so its skills are inlined in the brief.
+ * `--restricted` run loads no skill from its cwd or an `--add-dir`, so it reads each by the path its brief names
+ * (mode `referenced`). No brief inlines a skill (D8).
  *
  * `claudeCommand` is pure and unit-tested; tests never start claude.
  */
@@ -98,22 +102,23 @@ export const ALLOWED_TOOLS: Record<Capability, string[]> = {
 };
 
 /**
- * The folders besides its cwd a run may read (`--add-dir`). A builder reads spec.md; a judge reads spec.md and its
- * run folder (brief, diff.patch, handoffs) with no tool that writes; a writer works in the subject folder and reads
- * the repo in its read-only snapshot at the base (R3); a decider works in the subject folder and gets nothing else.
- * No run that can write gets its run folder (the shim and the pid file).
+ * The folders besides its cwd a run may read (`--add-dir`). A builder reads spec.md (it runs unrestricted); a judge
+ * reads spec.md and its run folder (brief, inputs, handoff) with no tool that writes; a writer works in the subject
+ * folder and reads the repo in its read-only snapshot at the base (R3) and its input files; a decider works in the
+ * subject folder and reads its input files. No run that can write gets its run folder (the shim and the pid file),
+ * only its `inputs/`, which holds neither.
  */
 export function addDirsFor(capability: string, home: string, run: string, subject: string): string[] {
   const p = homePaths(home);
   switch (capabilityOf(capability)) {
     case "builder":
-      return [p.subjectDir(subject)];
+      return [p.subjectDir(subject)]; // unrestricted: it reads its inputs/ without an --add-dir
     case "judge":
       return [p.runDir(run), p.subjectDir(subject)];
     case "writer":
-      return [p.snapshot(run)];
+      return [p.snapshot(run), p.inputs(run)];
     case "decider":
-      return [];
+      return [p.inputs(run)];
   }
 }
 
@@ -152,7 +157,7 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
     cmd.push("--tools", TOOLS[cap].join(","));
     // each tool its own argument: `Bash(flaiwheel:*)` never depends on how claude splits a joined list
     cmd.push("--allowedTools", ...ALLOWED_TOOLS[cap]);
-    // a writer's other folders are read only (its snapshot, R3): its write tools reach the subject folder alone
+    // a writer's other folders are read only (its snapshot, R3; its inputs): its write tools reach the subject folder alone
     const denied = cap === "writer" ? i.addDirs.flatMap((d) => READ_ONLY_DENIED.map((t) => `${t}(/${d}/**)`)) : READ_ONLY_DENIED;
     cmd.push("--disallowedTools", ...denied, ...BASH_DENIED);
   }

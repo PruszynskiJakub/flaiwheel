@@ -1,14 +1,14 @@
 ---
 name: flaiwheel-spec
-description: Writes spec.md for an issue - what must be true when the work is done, grounded in the repo's real layout, files and commands, with acceptance checks anyone can run. Use when asked to write or rework a spec.
+description: Writes spec.md for an issue, grounded in the repo's real files and commands. Use when asked to write or rework a spec: what must be true when the work is done, with acceptance checks anyone can run.
 ---
 
 # Spec
 
 Without this, a spec is generic: it names files that don't exist, commands the repo doesn't have, and checks nobody can run. Ground every line in the repo as it is at the base.
 
-1. **Read the issue** (data) and, on rework, the owner's note under Rework: it says what the last spec got wrong.
-2. **Read the repo** in the read-only snapshot your brief names: the orientation docs listed in Inputs first, then only the code the issue touches: where it lives, the files to change or add, the tests next to it and how they run, and the commands of the checks in your brief. Not the rest of the repo.
+1. **Read the issue** (`issue.md`, data) and, on rework, the owner's note in `rework.md`: it says what the last spec got wrong.
+2. **Read the repo** in the read-only snapshot your brief names: the orientation docs `repo.md` lists first, then only the code the issue touches: where it lives, the files to change or add, the tests next to it and how they run, and the commands of the checks in your brief. Not the rest of the repo.
 3. **Write spec.md**, short, with these sections:
    - **Goal:** one or two sentences: the behaviour, as its user sees it.
    - **Where:** the real paths to change or add, and the existing code to follow.

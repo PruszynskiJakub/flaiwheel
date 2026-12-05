@@ -28,6 +28,8 @@ export interface CliWorldOptions {
   team?: string;
   agents?: Record<string, ScriptStep[][]>;
   issues?: Record<number, { title: string; labels: string[]; assignee: string | null; body?: string }>;
+  /** The home path's length in characters (SPEC §15: briefs are measured with a 70-character home); default `<tmp>/home`. */
+  homeLength?: number;
 }
 
 export class CliWorld {
@@ -39,12 +41,15 @@ export class CliWorld {
   now: string | undefined;
 
   constructor(o: CliWorldOptions = {}) {
-    const tmp = makeTmp("flaiwheel-cli-");
+    // a home of a set length needs a short temp dir (macOS's is over 70 characters on its own)
+    const tmp = makeTmp("flaiwheel-cli-", o.homeLength !== undefined ? "/tmp" : undefined);
     this.root = tmp.dir;
     this.cleanup = tmp.cleanup;
     const remote = join(this.root, "remote.git");
     this.repo = join(this.root, "repo");
-    this.home = join(this.root, "home");
+    const pad = o.homeLength !== undefined ? o.homeLength - (this.root.length + 1) : 4;
+    if (pad < 1) throw new Error(`the temp dir ${this.root} is too long for a home of ${o.homeLength} characters`);
+    this.home = join(this.root, "home".padEnd(pad, "-").slice(0, pad));
     this.agentsFile = join(this.root, "agents.json");
     mkdirSync(remote);
     git(["init", "-q", "--bare", "-b", "main"], { cwd: remote });

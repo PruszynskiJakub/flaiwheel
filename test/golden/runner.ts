@@ -285,6 +285,21 @@ export function runScenario(dir: string): GoldenResult {
     }
   });
 
+  // GOLDENS setup (SPEC §10.2): every brief is at most 4096 bytes and has its Rules and How to end whole
+  const runsDir = join(home, "runs");
+  for (const run of existsSync(runsDir) ? readdirSync(runsDir).sort() : []) {
+    const file = join(runsDir, run, "brief.md");
+    if (!existsSync(file)) continue;
+    const text = readFileSync(file, "utf8");
+    const bytes = Buffer.byteLength(text);
+    if (bytes > 4096) factFailures.push(`every brief (${run}): ${bytes} bytes, over 4096`);
+    const rules = text.indexOf("\n## Rules\n");
+    const end = text.indexOf("\n## How to end\n");
+    if (rules < 0 || end < rules || !/\n- A usage limit is not stuck: .*\n/.test(text) || !/\nRun `flaiwheel end` once, on its own/.test(text)) {
+      factFailures.push(`every brief (${run}): its Rules and How to end are not whole`);
+    }
+  }
+
   return {
     name,
     files: { "transcript.txt": `${blocks.join("\n\n")}\n`, ...outFiles },

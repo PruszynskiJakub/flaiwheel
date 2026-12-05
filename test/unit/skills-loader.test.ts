@@ -1,10 +1,10 @@
 /**
  * Skills named by a goal (SPEC §4.1 `with`, §4.2, §5, §10.6; NOTES, Rulings 2026-12-05, D2): the capability module's
  * `with:` schema and default skill, the default written in before overlays, an overlay's skills and `do:` merged, and
- * the load refusals (an unknown skill; skills over 4 KB together).
+ * the load refusal (an unknown skill; no size refusal since D8: nothing inlines a skill), each built-in under 3 KB.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readSkillInfos } from "../../src/config/read.ts";
 import { explainPolicy, loadPolicies } from "../../src/loader/index.ts";
@@ -93,17 +93,19 @@ describe("skill refusals (SPEC §4.2 step 3)", () => {
     const r = load({ policies: { "s.yaml": "policy: s\nextends: pr-delivery\nstarts: { issue: { labels: [flaiwheel, s, x] } }\ngoals:\n  review: { by: judge/perf, on: code, needs: [tests], rework: builder }\n" } });
     expect(codes(r)).toContain("unknown-skill");
   });
-  test("a goal whose skills' SKILL.md files together exceed 4 KB is refused", () => {
-    const r = loadPolicies({ ...input(withSkills("flaiwheel-build, big")), skills: [...builtinInfos(), { name: "big", from: "repo", bytes: 3000 }] });
-    expect(codes(r)).toEqual(["skills-size"]);
-    expect(r.refusals[0]!.message).toMatch(/^s: goal code: its skills' SKILL\.md files are \d+ bytes together, over 4 KB \(4096\): flaiwheel-build, big$/);
+  test("a goal's skills are not refused for their size (D8: a brief names a skill by path, never inlines it)", () => {
+    const r = loadPolicies({ ...input(withSkills("flaiwheel-build, big")), skills: [...builtinInfos(), { name: "big", from: "repo", bytes: 30_000 }] });
+    expect(codes(r)).toEqual([]);
   });
-  test("the built-in review and review-security fit together", () => {
+  test("each built-in SKILL.md stays under 3 KB (SPEC §10.6: short, pointing to sibling files for detail)", () => {
+    for (const name of BUILTIN_SKILLS) expect(Buffer.byteLength(readFileSync(join(SKILLS_DIR, name, "SKILL.md")))).toBeLessThan(3 * 1024);
+  });
+  test("the built-in review and review-security load together", () => {
     const team = "overlays:\n  - goals:\n      review: { with: { skills: [review-security] } }\n";
     const r = loadPolicies({ ...input(), team: { label: ".flaiwheel/team.yaml", text: team }, skills: builtinInfos() });
     expect(codes(r)).toEqual([]);
   });
-  test("a skill named twice is unknown-with (it would be inlined and counted twice)", () => {
+  test("a skill named twice is unknown-with", () => {
     const r = load({ policies: { "s.yaml": withSkills("flaiwheel-build, flaiwheel-build") } });
     expect(codes(r)).toEqual(["unknown-with"]);
     expect(r.refusals[0]!.message).toContain("a skill is named twice");

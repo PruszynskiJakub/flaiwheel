@@ -1,13 +1,13 @@
 ---
 name: flaiwheel-build
-description: Builds the change a spec or issue asks for, test-first, in the subject's worktree, then commits it and runs the repo's checks. Use when asked to implement, build or rework code against a spec, a failed check, review findings or PR comments.
+description: Builds what a spec or issue asks for, test-first, then commits it and runs the checks. Use in the subject's worktree when asked to implement, build or rework code against a spec, a failed check, review findings or PR comments.
 ---
 
 # Build
 
 Without this, code lands before a test that saw it fail, rework gets patched blind, and the diff carries more than was asked. Make each required behaviour true, each proven by a test that failed first.
 
-1. **Read.** The spec (or the issue, when there is none) and, on rework, everything under Rework in your brief: the check's log, the open findings, the door's result, the owner's note, the PR comments. Run the repo's tests once for a baseline. Then read only the code the work touches, as you reach it.
+1. **Read.** On rework, `rework.md` in your inputs first: each cause in full (the check's log tail, the findings, the door's result, the owner's note, the PR comments). Then the spec (or `issue.md`, when there is none). Run the repo's tests once for a baseline. Then read only the code the work touches, as you reach it.
 2. **Rework first.** Turn each failure into a test that fails for the same reason before you change code: for a failed check, reproduce it and read its whole log; for a finding or a comment, write the test that exposes it. A point no test can show (a name, a doc) is fixed directly, the suite staying green.
 3. **Test-first.** One behaviour at a time: write its test, run it and see it fail, write the least code that passes, run the suite. A docs-only change or a pure refactor needs no new test, only a green suite.
 4. **Review your diff** (`git diff <base>...HEAD`, `git status`) as the judge will: every requirement met, nothing beyond it, no debug output, no stray files.

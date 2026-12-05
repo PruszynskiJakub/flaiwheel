@@ -4,15 +4,18 @@ import { capabilityOf } from "../schema/index.ts";
 
 export type Guarantee = "read-only";
 
-/** Whether a harness mode loads skills from the run's folder (`installed`) or the brief carries them (`inlined`). */
-export type SkillMode = "installed" | "inlined";
+/**
+ * Whether a harness mode loads skills from the run's folder (`installed`: the brief adds a Skill-tool hint) or the
+ * run reads each by the path the brief names (`referenced`). No mode inlines a skill (SPEC §10.6, D8).
+ */
+export type SkillMode = "installed" | "referenced";
 
 /**
  * The skill mode of a harness for a capability (SPEC §10.3, §10.6): only a claude builder, which runs without
- * `--restricted`, loads project skills; `--restricted` runs (writer, judge, decider) and the scripted harness can't.
+ * `--restricted`, loads project skills; `--restricted` runs (writer, judge, decider) and the scripted harness read them by path.
  */
 export function skillModeOf(harness: string, capability: string): SkillMode {
-  return harness === "claude" && capabilityOf(capability) === "builder" ? "installed" : "inlined";
+  return harness === "claude" && capabilityOf(capability) === "builder" ? "installed" : "referenced";
 }
 
 export interface RunSpec {

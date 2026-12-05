@@ -2,7 +2,9 @@
  * Launch (SPEC §12 step 4) for one subject: the planned run, if none is live: prepare its runner (the subject's
  * worktree for a builder, a read-only snapshot for a judge, the subject folder for a writer or decider, and for a
  * writer a read-only snapshot of the repo at the base to read), install its skills there (SPEC §10.6), seed its
- * handoff (§10.7), write the brief, `run.started` with the versions it sees, start the harness. A synchronous harness (scripted) runs inside
+ * handoff (§10.7), write its input files and the brief (§10.2; a brief over 8 KB is refused: `cannot launch`,
+ * nothing in the journal, the run stays planned), `run.started` with the versions it sees, start the harness.
+ * A synchronous harness (scripted) runs inside
  * the tick, so the launcher does the reconciler's job for it: `run.stopped` at the time limit, `run.crashed` when
  * the process exits without `run.ended`.
  */
@@ -12,7 +14,7 @@ import type { Harness } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { ScriptedHarness } from "../adapters/harness-scripted.ts";
 import { ClaudeHarness } from "../adapters/harness-claude.ts";
-import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory, type History } from "../kernel/index.ts";
+import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
 import { skillsOf, staffLine } from "../loader/index.ts";
 import { capabilityOf } from "../schema/index.ts";
@@ -20,7 +22,8 @@ import { CAPABILITY_MODULES, defaultSkillOf } from "../vocab/index.ts";
 import { ensureDir, writeFileAtomic } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
 import { dropWorktree, ensureWorktree } from "../util/worktree.ts";
-import { buildBrief } from "./brief.ts";
+import { briefTooBig, prepareRun } from "./brief.ts";
+import { writeInputs } from "./inputs.ts";
 import { seedHandoff } from "./handoff.ts";
 import { installSkills, resolveSkills, type SkillSource } from "./skills.ts";
 import { stopEndedRuns } from "./ended.ts";
@@ -66,16 +69,6 @@ function writeShim(binDir: string): void {
   if (existsSync(shim)) chmodSync(shim, 0o755); // a launch tried again after a JournalConflict
   writeFileSync(shim, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI_PATH)} "$@"\n`);
   chmodSync(shim, 0o555);
-}
-
-/** `runs/<run>/diff.patch`: the diff a judge reviews, the snapshot's head against the base, read-only. */
-function writeDiff(ctx: SubjectContext, h: History, run: string, snapshot: string): void {
-  const base = baseValue(h) ?? baseRef(ctx);
-  const r = gitRaw(["diff", "--no-color", "--no-ext-diff", `${base}...HEAD`], { cwd: snapshot });
-  const file = ctx.paths.diff(run);
-  if (existsSync(file)) chmodSync(file, 0o644);
-  writeFileSync(file, r.code === 0 ? r.stdout : `(git diff failed: ${r.stderr.trim()})\n`);
-  chmodSync(file, 0o444);
 }
 
 function setWritable(dir: string, writable: boolean): void {
@@ -192,9 +185,17 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
 
     const versions = goal ? (goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {}) : {};
     writeShim(binDir);
-    if (cap.runner === "snapshot") writeDiff(ctx, h, r.run, cwd);
     writeFileAtomic(ctx.paths.handoff(r.run), seedHandoff(h, r, ctx.paths.handoff));
-    writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd, mode));
+    // the brief and its input files from one state (SPEC §10.2); past 8 KB nothing is cut: the launch is refused
+    const { brief, inputs } = prepareRun(rt, ctx, r, cwd, mode);
+    const tooBig = briefTooBig(r.run, brief);
+    if (tooBig) {
+      dropSnapshot(ctx, r.run);
+      io.note(tooBig);
+      return false;
+    }
+    writeInputs(ctx.paths.inputs(r.run), inputs);
+    writeFileAtomic(ctx.paths.brief(r.run), brief);
 
     try {
       started = ctx.journal.append("runtime", {

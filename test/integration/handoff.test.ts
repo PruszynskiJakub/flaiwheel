@@ -16,6 +16,7 @@ afterEach(() => {
 });
 
 const handoffOf = (cw: CliWorld, run: string) => readFileSync(join(cw.home, "runs", run, "handoff.md"), "utf8");
+const inputOf = (cw: CliWorld, run: string, file: string) => readFileSync(join(cw.home, "runs", run, "inputs", file), "utf8");
 const failing: ScriptStep[] = [{ write: { path: "ok.txt", content: "nope\n" } }, { commit: "add ok.txt" }];
 
 describe("the handoff file (unit)", () => {
@@ -52,9 +53,12 @@ describe("the handoff through the CLI", () => {
     expect((w.entries().find((e) => e.kind === "run.ended" && e.run === "issue-1-r1")!.data as { handoff?: string }).handoff).toBeUndefined();
     w.tick(); // r3, the builder's rework of code
     expect(handoffOf(w, "issue-1-r3")).toBe(handoffOf(w, "issue-1-r2"));
+    // D8: the brief names the earlier handoff and history by path; their text is in the run's input files
     const brief = readFileSync(join(w.home, "runs", "issue-1-r3", "brief.md"), "utf8");
-    expect(brief).toContain("write ok, not nope");
-    expect(brief).toContain("- issue-1-r2 builder for code: ended ok · committed ok.txt");
+    expect(brief).toContain("handoff.md: what issue-1-r2 left for the next run of `code`; pick up from its Resume.");
+    expect(brief).not.toContain("write ok, not nope");
+    expect(inputOf(w, "issue-1-r3", "handoff.md")).toBe(handoffOf(w, "issue-1-r2"));
+    expect(inputOf(w, "issue-1-r3", "history.md")).toContain("- issue-1-r2 builder for code: ended ok\n  committed ok.txt\n");
   }, 60_000);
 
   test("a crashed run leaves what it had written: the retry is seeded with it and its brief shows it", () => {
@@ -68,8 +72,9 @@ describe("the handoff through the CLI", () => {
     expect(handoffOf(w, "issue-1-r3")).toBe(handoffOf(w, "issue-1-r2"));
     expect(handoffOf(w, "issue-1-r3")).toContain("## Resume\nhalf done: ok.txt left\n");
     const brief = readFileSync(join(w.home, "runs", "issue-1-r3", "brief.md"), "utf8");
-    expect(brief).toContain("(it starts as issue-1-r2's, below)");
-    expect(brief).toContain("half done: ok.txt left");
+    expect(brief).toContain("handoff.md: what issue-1-r2 left for the next run of `code`");
+    expect(brief).toContain("- the previous run issue-1-r2 crashed; start again from what is committed");
+    expect(inputOf(w, "issue-1-r3", "handoff.md")).toContain("half done: ok.txt left");
   }, 60_000);
 
   test("a run stopped at the time limit leaves what it had written; one that wrote nothing passes the earlier handoff on", () => {
@@ -89,7 +94,7 @@ describe("the handoff through the CLI", () => {
     w.ok(["approve", "issue-1", "escalation"]);
     w.tick();
     const brief = readFileSync(join(w.home, "runs", "issue-1-r4", "brief.md"), "utf8");
-    expect(brief).toContain("(it starts as issue-1-r2's, below)");
+    expect(brief).toContain("handoff.md: what issue-1-r2 left for the next run of `code`");
     expect(handoffOf(w, "issue-1-r4")).toBe(handoffOf(w, "issue-1-r2"));
   }, 60_000);
 

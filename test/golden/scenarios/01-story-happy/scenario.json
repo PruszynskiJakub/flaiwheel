@@ -17,8 +17,10 @@
     { "fact": "prs", "count": 1, "states": ["merged"], "note": "one forge PR, merged" },
     { "fact": "waiting-md", "empty": true, "note": "waiting.md is empty at the end" },
     { "fact": "runs", "capabilities": ["writer", "builder", "judge"], "note": "three agent runs: writer, builder, judge, nothing else" },
-    { "fact": "path", "path": "<home>/runs/issue-1-r2/brief.md", "contains": ["Use the flaiwheel-build skill.", "\n## Skill flaiwheel-build\n"], "note": "the builder's brief names its skill and inlines it (scripted mode)" },
+    { "fact": "path", "path": "<home>/runs/issue-1-r2/brief.md", "contains": ["Your method is the flaiwheel-build skill: read <home>/worktrees/issue-1/.claude/skills/flaiwheel-build/SKILL.md before anything else.", "\n## How to end\nDone when (flaiwheel-build): each required behaviour has a passing test that would fail without the change"], "lacks": ["## Skill", "**Test-first.**"], "note": "the builder's brief names its skill by path, its How to end opens with the skill's Done when, and it carries no skill text (scripted mode referenced)" },
     { "fact": "remote", "files": ["ok.txt"], "note": "the PR's diff has only ok.txt: nothing installed was committed" },
-    { "fact": "path", "path": "<home>/runs/issue-1-r3/brief.md", "contains": ["## History\n- issue-1-r1 writer for spec: ended ok\n- issue-1-r2 builder for code: ended ok\n"], "note": "the judge's brief has a History line for issue-1-r1 and issue-1-r2" }
+    { "fact": "path", "path": "<home>/runs/issue-1-r3/inputs/history.md", "contains": ["- issue-1-r1 writer for spec: ended ok\n- issue-1-r2 builder for code: ended ok\n"], "note": "the judge's inputs/history.md has a line for issue-1-r1 and issue-1-r2" },
+    { "fact": "path", "path": "<home>/runs/issue-1-r3/brief.md", "contains": ["history.md (2 earlier runs)"], "lacks": ["## History"], "note": "the judge's brief names history.md but carries no History section" },
+    { "fact": "path", "path": "<home>/runs/issue-1-r3/inputs/diff.patch", "contains": ["+++ b/ok.txt\n", "\n+ok\n"], "note": "the judge's inputs/diff.patch is the diff D1: ok.txt added" }
   ]
 }

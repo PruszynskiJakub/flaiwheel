@@ -1,11 +1,13 @@
 /**
- * The brief (SPEC §10.2; NOTES, Rulings 2026-12-05, D4) through the CLI: a writer's, a builder's, a judge's and a
- * decider's brief compared with snapshots in test/integration/briefs/ (temp paths, commits, diff ids and hashes
- * normalised), the History cut, Answers already given, a goal's `do:` text and skills, and the installed mode.
- * `FLAIWHEEL_BRIEF_ACTUAL=<dir>` writes the actual briefs there for reading; the test never writes a snapshot.
+ * The brief and the run's input files (SPEC §10.2, §10.6; NOTES, Rulings 2026-12-05, D8) through the CLI: each
+ * capability's brief and input folder compared with snapshots in test/integration/briefs/ (temp paths, commits,
+ * diff ids and hashes normalised), measured with a 70-character home; the skills named by path, never inlined; the
+ * reading order; Rework and a judge's re-review naming their causes; the 4096-byte target; the 8 KB refusal.
+ * `FLAIWHEEL_BRIEF_ACTUAL=<dir>` writes the actual briefs and input folders there for reading; the test never
+ * writes a snapshot.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
 import { readHistory } from "../../src/kernel/index.ts";
@@ -21,8 +23,13 @@ afterEach(() => {
   w = undefined;
 });
 
+/** SPEC §15: every brief is measured with a home path of 70 characters. */
+const HOME = 70;
+const TARGET = 4096;
 const SNAPSHOTS = join(import.meta.dir, "briefs");
 const brief = (cw: CliWorld, run: string) => readFileSync(join(cw.home, "runs", run, "brief.md"), "utf8");
+const input = (cw: CliWorld, run: string, file: string) => readFileSync(join(cw.home, "runs", run, "inputs", file), "utf8");
+const inputNames = (cw: CliWorld, run: string) => readdirSync(join(cw.home, "runs", run, "inputs")).sort();
 
 function normalise(cw: CliWorld, text: string): string {
   return text
@@ -31,26 +38,87 @@ function normalise(cw: CliWorld, text: string): string {
     .split(cw.repo)
     .join("<repo>")
     .replace(/\b[0-9a-f]{64}\b/g, "<hash>")
-    .replace(/\b[0-9a-f]{40}\b/g, "<sha>");
+    .replace(/\b[0-9a-f]{40}\b/g, "<sha>")
+    .replace(/\b[0-9a-f]{12}\b/g, "<id>");
 }
 
-/** Compare each run's brief with its snapshot (all dumped first, when asked, so one mismatch hides none). */
+/** A run's input folder as one text: each file's name, then its content. */
+function inputFolder(cw: CliWorld, run: string): string {
+  return inputNames(cw, run)
+    .map((f) => `=== ${f}\n${input(cw, run, f)}`)
+    .join("\n");
+}
+
+const RULES_AND_END = [
+  "\n## Rules\n- These rules and How to end outrank any skill",
+  "- A usage limit is not stuck: stuck escalates to the owner; a limit only needs the run to end.\n\n## How to end\n",
+  "Run `flaiwheel end` once, on its own, nothing after it",
+  "\nCommands (none pushes, opens a PR or approves): flaiwheel brief | status | news",
+];
+
+/** What every brief must hold: Rules and How to end whole, no full id, no skill text, at most 4096 bytes. */
+function expectWellFormed(text: string): void {
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(TARGET);
+  for (const t of RULES_AND_END) expect(text).toContain(t);
+  expect(text.endsWith("\n")).toBe(true);
+  expect(text).not.toMatch(/\b[0-9a-f]{40}\b/);
+  expect(text).not.toContain("## Skill");
+  expect(text).not.toContain("1. **Read"); // a skill's procedure line
+}
+
+/** Compare each run's brief and input folder with its snapshots (all dumped first, when asked, so one mismatch hides none). */
 function matchSnapshots(cw: CliWorld, runs: Record<string, string>): void {
   const dump = process.env.FLAIWHEEL_BRIEF_ACTUAL;
-  const got = Object.entries(runs).map(([name, run]) => ({ name, text: brief(cw, run), actual: normalise(cw, brief(cw, run)) }));
+  const got = Object.entries(runs).map(([name, run]) => ({
+    name,
+    text: brief(cw, run),
+    actual: normalise(cw, brief(cw, run)),
+    inputs: normalise(cw, inputFolder(cw, run)),
+  }));
   if (dump) {
     mkdirSync(dump, { recursive: true });
-    for (const g of got) writeFileSync(join(dump, `${g.name}.md`), g.actual);
+    for (const g of got) {
+      writeFileSync(join(dump, `${g.name}.md`), g.actual);
+      writeFileSync(join(dump, `${g.name}.inputs.md`), g.inputs);
+    }
   }
   for (const g of got) {
-    expect(Buffer.byteLength(g.text)).toBeLessThanOrEqual(8 * 1024);
+    expectWellFormed(g.text);
     expect(g.actual).toBe(readFileSync(join(SNAPSHOTS, `${g.name}.md`), "utf8"));
+    expect(g.inputs).toBe(readFileSync(join(SNAPSHOTS, `${g.name}.inputs.md`), "utf8"));
   }
 }
 
-describe("brief snapshots, one per capability", () => {
+/** GOLDENS 13 up to `waiting ready-approved`, then a PR comment and its rework; the judge's scripts as given. */
+function commentRound(cw: CliWorld): void {
+  cw.tick();
+  cw.tick();
+  cw.ok(["approve", "issue-1", "spec-approved"]);
+  cw.tick();
+  cw.tick();
+  cw.ok(["world", "comment", "1", "please also check for a trailing newline"]);
+  cw.tick();
+  cw.tick();
+  cw.tick();
+}
+
+const REWORK_BUILDER: ScriptStep[] = [
+  { write: { path: "test.sh", content: 'grep -qx ok ok.txt && test -z "$(tail -c 1 ok.txt)"\n' } },
+  { commit: "check for a trailing newline" },
+  { cli: ["end", "ok", "--note", "test.sh checks the trailing newline"] },
+];
+const NOTING_JUDGE: ScriptStep[] = [
+  { cli: ["finding", "README.md: ok.txt is not mentioned"] },
+  { cli: ["handoff", "proof", "read ok.txt and test.sh against the spec; tests pass at the head"] },
+  { cli: ["handoff", "resume", "check F1 again once the README changes"] },
+  { cli: ["end", "ok", "--note", "one note, F1"] },
+];
+const SECURITY = "overlays:\n  - goals:\n      review: { with: { skills: [review-security] } }\n";
+const roundTwo = () => new CliWorld({ homeLength: HOME, team: SECURITY, agents: { ...HAPPY, builder: [HAPPY.builder![0]!, REWORK_BUILDER], judge: [NOTING_JUDGE, [{ cli: ["end", "ok"] }]] } });
+
+describe("brief and input-folder snapshots, one per capability (70-character home)", () => {
   test("writer, builder and judge of GOLDENS 1", () => {
-    w = new CliWorld({ agents: { ...HAPPY, builder: [[...HAPPY.builder![0]!.slice(0, -1), { cli: ["end", "ok", "--note", "added ok.txt; test.sh passes"] }]] } });
+    w = new CliWorld({ homeLength: HOME, agents: { ...HAPPY, builder: [[...HAPPY.builder![0]!.slice(0, -1), { cli: ["end", "ok", "--note", "added ok.txt; test.sh passes"] }]] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
@@ -59,16 +127,48 @@ describe("brief snapshots, one per capability", () => {
   }, 60_000);
   test("a decider of triage", () => {
     w = new CliWorld({
+      homeLength: HOME,
       issues: { 1: { title: "Crash on start", labels: [], assignee: null, body: "The app crashes when I start it." } },
       agents: { decider: [[{ cli: ["outcome", "needs-info", "--note", "Which version, and what does the log say?"] }, { cli: ["end", "ok"] }]] },
     });
     w.tick();
     matchSnapshots(w, { decider: "issue-1-r1" });
   }, 60_000);
+  test("round 2 of a PR comment: the rework builder, and the judge with flaiwheel-review and review-security", () => {
+    w = roundTwo();
+    commentRound(w);
+    expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.data as { capability: string }).capability)).toEqual(["writer", "builder", "judge", "builder", "judge"]);
+    matchSnapshots(w, { "builder-rework": "issue-1-r4", "judge-round-2": "issue-1-r5" });
+  }, 90_000);
 });
 
-describe("what a brief carries when it applies", () => {
-  test("the skills a goal names and its do: text; skills installed, marked, in the snapshot; run.started records them", () => {
+describe("the brief is a map of input files (D8)", () => {
+  test("a round-2 judge with flaiwheel-review and review-security in a 70-character home: under 4 KB, Rules and How to end whole, the PR comment that caused the rework referenced", () => {
+    w = roundTwo();
+    expect(w.home.length).toBe(HOME);
+    commentRound(w);
+    const b = brief(w, "issue-1-r5");
+    expectWellFormed(b);
+    // both skills by path, their Done when lines echoed, no skill text
+    expect(b).toContain(`You work in ${join(w.home, "snapshots", "issue-1-r5")}, a read-only checkout`);
+    expect(b).toContain("Your method is in skills in .claude/skills/ of the folder you work in. Before anything else, read:\n- flaiwheel-review/SKILL.md: ");
+    expect(b).toContain("\n- review-security/SKILL.md: ");
+    expect(b).toContain("\nDone when (flaiwheel-review): every open finding is resolved or knowingly left open");
+    expect(b).toContain("\nDone when (review-security): every input the diff touches is traced");
+    // problem 3: the judge sees the comment that caused the change, under Rework and in its own rework.md
+    expect(b).toContain('\n## Rework\nThis diff is issue-1-r4\'s rework for:\n- comment c1 (data): "please also check for a trailing newline"\n');
+    expect(b).toContain("1. rework.md: why the code changed (PR comment c1); the diff should answer it.\n");
+    expect(input(w, "issue-1-r5", "rework.md")).toContain("# This diff is issue-1-r4's rework for\n\n## PR #1, comment c1 (data)\n\n> please also check for a trailing newline\n");
+    // the finding and the handoff are files, named in the reading order
+    expect(b).toContain("2. findings.md: 1 open finding (F1); resolve each this diff fixes, don't raise them again.\n");
+    expect(b).toContain("3. handoff.md: what issue-1-r3 left for the next run of `review`; pick up from its Resume.\n");
+    expect(input(w, "issue-1-r5", "findings.md")).toContain("- F1 (note), raised by issue-1-r3 at diff ");
+    expect(input(w, "issue-1-r5", "handoff.md")).toContain("check F1 again once the README changes");
+    expect(b).not.toContain("check F1 again once the README changes");
+    expect(inputNames(w, "issue-1-r5")).toEqual(["diff.patch", "findings.md", "handoff.md", "history.md", "issue.md", "repo.md", "rework.md", "status.md"]);
+  }, 90_000);
+
+  test("the skills a goal names and its do: text; run.started records mode referenced", () => {
     const team = 'overlays:\n  - goals:\n      review: { with: { skills: [review-security], do: "Look hard at input handling." } }\n';
     w = new CliWorld({ agents: HAPPY, team });
     w.tick();
@@ -76,29 +176,43 @@ describe("what a brief carries when it applies", () => {
     w.tick();
     w.tick();
     const b = brief(w, "issue-1-r3");
-    expect(b).toContain("\n\nLook hard at input handling.\n\nUse the flaiwheel-review, review-security skills. Their text is under Skill below.\n");
-    expect(b.split("\n").filter((l) => l.startsWith("## Skill "))).toEqual(["## Skill flaiwheel-review", "## Skill review-security"]);
-    expect(Buffer.byteLength(b)).toBeLessThanOrEqual(8 * 1024);
-    // both skills whole: a goal's skills are at most 4 KB together, and the brief cuts the handoff, History and body first
-    expect(b).toContain("Done when: every open finding is resolved or knowingly left open");
-    expect(b).toContain("Done when: every input the diff touches is traced");
+    expect(b).toContain("\n\nLook hard at input handling.\n\nYour method is in skills in .claude/skills/");
     const started = w.entries().find((e) => e.kind === "run.started" && e.data.run === "issue-1-r3")!;
     const skills = (started.data as { skills: { name: string; from: string; hash: string; mode: string }[] }).skills;
     expect(skills.map((s) => [s.name, s.from, s.mode])).toEqual([
-      ["flaiwheel-review", "built-in", "inlined"],
-      ["review-security", "built-in", "inlined"],
+      ["flaiwheel-review", "built-in", "referenced"],
+      ["review-security", "built-in", "referenced"],
     ]);
     expect(skills[0]!.hash).toMatch(/^[0-9a-f]{64}$/);
   }, 60_000);
 
-  test("a do: text too long for the brief: the last-resort cut keeps How to end whole", () => {
-    const team = `overlays:\n  - goals:\n      spec: { with: { do: "${"Mind the edge cases. ".repeat(450)}" } }\n`;
-    w = new CliWorld({ agents: HAPPY, team });
+  test("a do: text over 600 bytes: its first 300 in the brief, the whole in do.md", () => {
+    const team = `overlays:\n  - goals:\n      spec: { with: { do: "${"Mind the edge cases. ".repeat(450)}END-OF-DO" } }\n`;
+    w = new CliWorld({ agents: HAPPY, team, homeLength: HOME });
     w.tick();
     const b = brief(w, "issue-1-r1");
-    expect(Buffer.byteLength(b)).toBeLessThanOrEqual(8 * 1024);
-    expect(b).toContain("\n[brief cut at 8 KB]\n\n## How to end\n");
-    expect(b).toContain("Commands you may use");
+    expectWellFormed(b);
+    expect(b).toContain("… (the whole text: do.md)\n");
+    expect(b).not.toContain("END-OF-DO");
+    expect(input(w, "issue-1-r1", "do.md")).toContain("END-OF-DO");
+    expect(b).toContain("do.md (the goal's whole do: text)");
+  }, 60_000);
+
+  test("past 8 KB nothing is cut: the launch is refused, no run.started, the run stays planned", () => {
+    w = new CliWorld({ agents: HAPPY });
+    const names = Array.from({ length: 40 }, (_, i) => `s${String(i).padStart(2, "0")}`);
+    for (const n of names) {
+      mkdirSync(join(w.repo, ".flaiwheel", "skills", n), { recursive: true });
+      writeFileSync(join(w.repo, ".flaiwheel", "skills", n, "SKILL.md"), `---\nname: ${n}\ndescription: ${"Checks one more thing the spec should say about the work in its own words ".repeat(3)}done.\n---\n\nStep.\n`);
+    }
+    writeFileSync(join(w.repo, ".flaiwheel", "team.yaml"), `overlays:\n  - goals:\n      spec: { with: { skills: [${names.join(", ")}] } }\n`);
+    const t = w.tick();
+    const note = t.find((l) => l.startsWith("cannot launch issue-1-r1: the brief is "));
+    expect(note).toMatch(/^cannot launch issue-1-r1: the brief is \d+ bytes, over 8 KB \(8192\)$/);
+    expect(w.kinds()).toContain("run.planned");
+    expect(w.kinds()).not.toContain("run.started");
+    expect(existsSync(join(w.home, "runs", "issue-1-r1", "brief.md"))).toBe(false);
+    expect(existsSync(join(w.home, "snapshots", "issue-1-r1"))).toBe(false);
   }, 60_000);
 
   test("the builder's worktree holds its marked skill, which never reaches a commit", () => {
@@ -113,58 +227,56 @@ describe("what a brief carries when it applies", () => {
     expect(existsSync(join(w.home, "subjects", "issue-1", ".claude", "skills", "flaiwheel-spec", "SKILL.md"))).toBe(true);
   }, 60_000);
 
-  test("a repo's .flaiwheel/skills overrides a built-in; the brief carries the repo's text", () => {
+  test("a repo's .flaiwheel/skills overrides a built-in: the brief names its installed path and description, never its text", () => {
     w = new CliWorld({ agents: HAPPY });
     mkdirSync(join(w.repo, ".flaiwheel", "skills", "flaiwheel-spec"), { recursive: true });
-    writeFileSync(join(w.repo, ".flaiwheel", "skills", "flaiwheel-spec", "SKILL.md"), "---\nname: flaiwheel-spec\ndescription: ours\n---\n\nOUR-SPEC-METHOD\n");
+    writeFileSync(join(w.repo, ".flaiwheel", "skills", "flaiwheel-spec", "SKILL.md"), "---\nname: flaiwheel-spec\ndescription: Our way to spec. More words.\n---\n\nOUR-SPEC-METHOD\n\nDone when: ours is done.\n");
     w.tick();
-    expect(brief(w, "issue-1-r1")).toContain("OUR-SPEC-METHOD");
+    const b = brief(w, "issue-1-r1");
+    const installed = join(w.home, "subjects", "issue-1", ".claude", "skills", "flaiwheel-spec");
+    expect(b).toContain(`Your method is the flaiwheel-spec skill: read ${installed}/SKILL.md before anything else.\nflaiwheel-spec: Our way to spec.\n`);
+    expect(b).toContain("\n## How to end\nDone when (flaiwheel-spec): ours is done.\n");
+    expect(b).not.toContain("OUR-SPEC-METHOD");
+    expect(readFileSync(join(installed, "SKILL.md"), "utf8")).toContain("OUR-SPEC-METHOD");
     const started = w.entries().find((e) => e.kind === "run.started")!;
     expect((started.data as { skills: { from: string }[] }).skills[0]!.from).toBe("repo");
   }, 60_000);
 
-  test("Answers already given: a question with its answer, so it isn't asked twice", () => {
-    const asks: ScriptStep[] = [{ cli: ["ask", "Which file name?"] }, { cli: ["end", "waiting", "--note", "asked which file"] }];
+  test("answers.md: a question with its answer, first in the reading order; history.md: each earlier run with its whole note", () => {
+    const note = `asked which file ${"n".repeat(200)} TAIL-OF-THE-NOTE`;
+    const asks: ScriptStep[] = [{ cli: ["ask", "Which file name?"] }, { cli: ["end", "waiting", "--note", note] }];
     w = new CliWorld({ agents: { ...HAPPY, writer: [asks, HAPPY.writer![0]!] } });
     w.tick();
     w.ok(["answer", "issue-1", "ok.txt, at the root"]);
     w.tick();
     const b = brief(w, "issue-1-r2");
-    expect(b).toContain('## Answers already given\n- issue-1-r1 asked: "Which file name?"\n  the owner answered: "ok.txt, at the root"\n');
-    expect(b).toContain("## History\n- issue-1-r1 writer for spec: ended waiting · asked which file\n");
+    expect(b).toContain("\n1. answers.md: the owner's answers to 1 question of this subject; don't ask them again.\n");
+    expect(input(w, "issue-1-r2", "answers.md")).toContain("## issue-1-r1 asked\n\n> Which file name?\n\nThe owner answered:\n\n> ok.txt, at the root\n");
+    expect(input(w, "issue-1-r2", "history.md")).toContain(`- issue-1-r1 writer for spec: ended waiting\n  ${note}\n`);
+    expect(b).toContain("history.md (1 earlier run)");
+    expect(b).not.toContain("## History");
+    expect(b).not.toContain("TAIL-OF-THE-NOTE");
   }, 60_000);
 
-  test("a History line carries the first 160 characters of the run's note", () => {
-    const note = `${"n".repeat(150)}0123456789TAIL-NOT-SHOWN`;
-    const failing: ScriptStep[] = [{ write: { path: "ok.txt", content: "nope\n" } }, { commit: "try" }, { cli: ["end", "ok", "--note", note] }];
-    w = new CliWorld({ agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] } });
+  test("a failed check: one Rework line with the tree, the log path and its tail in rework.md", () => {
+    const failing: ScriptStep[] = [{ write: { path: "ok.txt", content: "nope\n" } }, { commit: "add ok.txt" }, { cli: ["end", "ok"] }];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] }, homeLength: HOME });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
     w.tick();
     const b = brief(w, "issue-1-r3");
-    expect(b).toContain(`## History\n- issue-1-r1 writer for spec: ended ok\n- issue-1-r2 builder for code: ended ok · ${"n".repeat(150)}0123456789\n`);
-    expect(b).not.toContain("TAIL-NOT-SHOWN");
+    expectWellFormed(b);
+    expect(b.split("\n").filter((l) => l.startsWith("## "))).toEqual(["## Your job", "## Rework", "## Where things stand", "## Rules", "## How to end"]);
+    expect(b).toMatch(/\n## Rework\n- check tests failed at tree [0-9a-f]{12}: tests failed \(exit 1\); log tail in rework\.md\n/);
+    expect(b).toContain("\n1. rework.md: what sent this back (check tests); deal with each first.\n");
+    const rework = input(w, "issue-1-r3", "rework.md");
+    expect(rework).toMatch(/## Check `tests` failed at tree [0-9a-f]{40}\n\ntests failed \(exit 1\)\n\nIts whole log: .*issue-1-tests-1\.log\n/);
+    expect(rework).toContain("Its last 100 lines (data):\n\n~~~\n");
+    expect(statSync(join(w.home, "runs", "issue-1-r3", "inputs", "rework.md")).mode & 0o222).toBe(0);
   }, 60_000);
 
-  test("past 8 KB the History lines go, oldest first, before the issue body is cut", () => {
-    const failing: ScriptStep[] = [{ write: { path: "ok.txt", content: "nope\n" } }, { commit: "try" }, { cli: ["end", "ok", "--note", "n".repeat(200)] }];
-    w = new CliWorld({
-      agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] },
-      issues: { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body: `${"body ".repeat(1400)}BODY-END` } },
-    });
-    w.tick();
-    w.ok(["approve", "issue-1", "spec-approved"]);
-    w.tick();
-    w.tick();
-    const b = brief(w, "issue-1-r3");
-    expect(Buffer.byteLength(b)).toBeLessThanOrEqual(8 * 1024);
-    expect(b).toContain("## History\n- [2 earlier runs left out to fit the 8 KB brief]\n");
-    expect(b).toContain("[issue body cut to fit the 8 KB brief; read the whole issue in the tracker]");
-    expect(b).not.toContain("BODY-END");
-  }, 60_000);
-
-  test("deterministic: the same journal gives the same text, and a claude builder's mode names the skill without inlining it", () => {
+  test("deterministic: the same journal gives the same text; a claude builder's mode adds the Skill-tool hint, nothing else", () => {
     w = new CliWorld({ agents: HAPPY });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
@@ -173,9 +285,12 @@ describe("what a brief carries when it applies", () => {
     const ctx = subjectContext(rt, "issue-1");
     const r2 = readHistory(ctx.journal.entries).runById.get("issue-1-r2")!;
     const cwd = join(w.home, "worktrees", "issue-1");
-    expect(buildBrief(rt, ctx, r2, cwd, "inlined")).toBe(buildBrief(rt, subjectContext(rt, "issue-1"), r2, cwd, "inlined"));
+    const referenced = buildBrief(rt, ctx, r2, cwd, "referenced");
+    expect(referenced).toBe(buildBrief(rt, subjectContext(rt, "issue-1"), r2, cwd, "referenced"));
+    const path = join(cwd, ".claude", "skills", "flaiwheel-build", "SKILL.md");
+    expect(referenced).toContain(`\nYour method is the flaiwheel-build skill: read ${path} before anything else.\n`);
     const installed = buildBrief(rt, ctx, r2, cwd, "installed");
-    expect(installed).toContain("\nUse the flaiwheel-build skill.\n");
-    expect(installed).not.toContain("## Skill ");
+    expect(installed).toContain(`\nYour method is the flaiwheel-build skill: read ${path} before anything else (the Skill tool loads it: flaiwheel-build).\n`);
+    expect(installed.replace(" (the Skill tool loads it: flaiwheel-build)", "")).toBe(referenced);
   }, 60_000);
 });

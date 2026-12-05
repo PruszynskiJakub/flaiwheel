@@ -18,9 +18,6 @@ export const CAPABILITY_PARAMS = z.strictObject({
 /** The skills flaiwheel ships, one folder each in src/skills (SPEC §10.6). */
 export const BUILTIN_SKILLS = ["flaiwheel-build", "flaiwheel-decide", "flaiwheel-review", "flaiwheel-spec", "review-security"] as const;
 
-/** The most a goal's skills' SKILL.md files may hold together, so an inlined skill always fits the 8 KB brief. */
-export const SKILLS_CAP = 4 * 1024;
-
 /** Each capability's default skill; its module declares it as `defaultSkill`. */
 export const DEFAULT_SKILLS = { writer: "flaiwheel-spec", builder: "flaiwheel-build", judge: "flaiwheel-review", decider: "flaiwheel-decide" } as const;
 

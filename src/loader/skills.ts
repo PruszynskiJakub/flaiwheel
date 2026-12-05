@@ -1,5 +1,5 @@
 /** Skills in the goal graph (SPEC §4.2, §10.6): the default written in, and the refusals. Pure. */
-import { BUILTIN_SKILLS, defaultSkillOf, SKILLS_CAP } from "../vocab/capabilities/params.ts";
+import { BUILTIN_SKILLS, defaultSkillOf } from "../vocab/capabilities/params.ts";
 import type { Refusal, SkillInfo } from "./types.ts";
 import type { Work } from "./work.ts";
 
@@ -24,7 +24,7 @@ export function knownSkills(given: SkillInfo[] | undefined): SkillInfo[] {
   return given ?? BUILTIN_SKILLS.map((name) => ({ name, from: "built-in" as const, bytes: 0 }));
 }
 
-/** Refuse a skill nobody has, and a goal whose skills' SKILL.md files together exceed 4 KB. */
+/** Refuse a skill nobody has. A skill's size is not refused (D8): a brief names it by path and never inlines it. */
 export function skillRefusals(work: Work, skills: readonly SkillInfo[]): Refusal[] {
   const out: Refusal[] = [];
   const byName = new Map(skills.map((s) => [s.name, s]));
@@ -34,20 +34,9 @@ export function skillRefusals(work: Work, skills: readonly SkillInfo[]): Refusal
     const names = g.with?.skills;
     if (!Array.isArray(names) || !names.every((n) => typeof n === "string")) continue; // the schema refuses it
     const where = { policy: work.name, goal: g.name };
-    let unknown = false;
     for (const n of names as string[]) {
       if (byName.has(n)) continue;
-      unknown = true;
       out.push({ code: "unknown-skill", ...where, message: `${work.name}: goal ${g.name}: unknown skill ${n} (built-in: ${list("built-in")}; .flaiwheel/skills: ${list("repo")})` });
-    }
-    if (unknown) continue;
-    const bytes = (names as string[]).reduce((n, s) => n + byName.get(s)!.bytes, 0);
-    if (bytes > SKILLS_CAP) {
-      out.push({
-        code: "skills-size",
-        ...where,
-        message: `${work.name}: goal ${g.name}: its skills' SKILL.md files are ${bytes} bytes together, over 4 KB (${SKILLS_CAP}): ${(names as string[]).join(", ")}`,
-      });
     }
   }
   return out;

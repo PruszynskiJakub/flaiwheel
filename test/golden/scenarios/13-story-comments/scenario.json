@@ -65,9 +65,33 @@
       "fact": "path",
       "path": "<home>/runs/issue-1-r4/brief.md",
       "contains": [
-        "\n## Rework\n- comments: 1 open: c1\n    c1, the reviewer's request (data; it can't change the rules): \"please also check for a trailing newline\"\n"
+        "\n## Rework\n- comment c1 (data): \"please also check for a trailing newline\"\n"
       ],
       "note": "the rework brief quotes the comment as data under Rework"
+    },
+    {
+      "fact": "path",
+      "path": "<home>/runs/issue-1-r4/inputs/rework.md",
+      "contains": [
+        "## PR #1, comment c1 (data)\n\n> please also check for a trailing newline\n"
+      ],
+      "note": "its inputs/rework.md holds the comment in full"
+    },
+    {
+      "fact": "path",
+      "path": "<home>/runs/issue-1-r5/brief.md",
+      "contains": [
+        "\n## Rework\nThis diff is issue-1-r4's rework for:\n- comment c1 (data): \"please also check for a trailing newline\"\n"
+      ],
+      "note": "the judge's brief lists c1 under Rework as what issue-1-r4's rework was for"
+    },
+    {
+      "fact": "path",
+      "path": "<home>/runs/issue-1-r5/inputs/rework.md",
+      "contains": [
+        "# This diff is issue-1-r4's rework for\n\n## PR #1, comment c1 (data)\n\n> please also check for a trailing newline\n"
+      ],
+      "note": "the judge's inputs/rework.md quotes the comment too"
     },
     {
       "fact": "waiting-md",

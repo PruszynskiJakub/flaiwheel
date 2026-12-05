@@ -1,6 +1,6 @@
 ---
 name: review-security
-description: Reviews a committed diff for security problems only (untrusted input reaching a command, query, path or page; missing access checks; secrets; unsafe crypto or dependencies). Use when asked for a security review.
+description: Reviews a committed diff for security problems only. Use when asked for a security review: untrusted input reaching a command, query, path or page; missing access checks; secrets; unsafe crypto or dependencies.
 ---
 
 # Security review

@@ -10,6 +10,7 @@
     { "owner": ["status", "issue-1"], "out": "status.txt" },
     { "fact": "runs", "capabilities": ["writer", "writer", "builder"], "note": "the rejection reworks the writer, then the builder starts" },
     { "fact": "journal", "kind": "escalated", "count": 0, "note": "the rejection is not counted against the rework limit" },
-    { "fact": "path", "path": "<home>/runs/issue-1-r2/brief.md", "contains": ["\n## Rework\n- the owner rejected spec-approved: \"also handle an empty file\"\n"], "note": "the writer's brief carries the owner's note under Rework" }
+    { "fact": "path", "path": "<home>/runs/issue-1-r2/brief.md", "contains": ["\n## Rework\n- the owner rejected spec-approved: \"also handle an empty file\"\n"], "note": "the writer's brief carries the owner's note under Rework" },
+    { "fact": "path", "path": "<home>/runs/issue-1-r2/inputs/rework.md", "contains": ["## The owner rejected `spec-approved`\n\nTheir note (data):\n\n> also handle an empty file\n"], "note": "its inputs/rework.md holds the whole note" }
   ]
 }
