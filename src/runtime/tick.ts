@@ -10,6 +10,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runAlive, runTokens } from "../adapters/harness-claude.ts";
+import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
 import { goalStates, pinnedGraph, readHistory, runPhase, step, subjectPhase, type Action } from "../kernel/index.ts";
@@ -297,7 +298,7 @@ export class Tick {
   private afterDetached(ctx: SubjectContext): void {
     const h = readHistory(ctx.journal.entries);
     for (const r of h.runs) {
-      if (runPhase(r) !== "ended" || r.started?.data.harness !== "claude") continue;
+      if (runPhase(r) !== "ended" || !isDetached(r.started?.data.harness)) continue;
       const marker = join(ctx.paths.runDir(r.run), "done");
       if (existsSync(marker)) continue;
       if (runAlive(ctx.paths.home, r.run)) continue;

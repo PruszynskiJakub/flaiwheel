@@ -12,8 +12,7 @@ import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from "nod
 import { join } from "node:path";
 import type { Harness } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
-import { ScriptedHarness } from "../adapters/harness-scripted.ts";
-import { ClaudeHarness } from "../adapters/harness-claude.ts";
+import { harnessEntry } from "../adapters/registry.ts";
 import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory, runPhase, subjectPhase } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
 import { skillsOf, staffLine } from "../loader/index.ts";
@@ -30,16 +29,9 @@ import { stopEndedRuns } from "./ended.ts";
 import { baseRef, storyBranch, type SubjectContext } from "./context.ts";
 import { CLI_PATH, type Env, type Runtime } from "./repo.ts";
 
-/** Where the scripted harness reads its scripts: `FLAIWHEEL_AGENTS`, else `.flaiwheel/agents.json` in the repo. */
-export function agentsPath(rt: Runtime): string {
-  return rt.env.FLAIWHEEL_AGENTS || join(rt.repo, ".flaiwheel", "agents.json");
-}
-
-/** The harness a crew line names. `FLAIWHEEL_CLAUDE` names the claude binary (default `claude` on PATH). */
+/** The harness a crew line names, from the harness registry; undefined for a name it has no line for. */
 export function harnessFor(rt: Runtime, name: string, model?: string): Harness | undefined {
-  if (name === "scripted") return new ScriptedHarness(agentsPath(rt));
-  if (name === "claude") return new ClaudeHarness(model, rt.env.FLAIWHEEL_CLAUDE || "claude");
-  return undefined;
+  return harnessEntry(name)?.build({ repo: rt.repo, env: rt.env }, model);
 }
 
 const DROPPED = /^(FLAIWHEEL_(RUN|SUBJECT|BRIEF|CHECK|REPO|HOME|CLAUDE)|CLAUDECODE|CLAUDE_CODE_.*)$/;

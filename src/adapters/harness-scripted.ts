@@ -95,7 +95,7 @@ export class ScriptedHarness implements Harness {
   readonly guarantees: ReadonlySet<Guarantee> = new Set<Guarantee>(["read-only"]);
 
   skills(_run: Pick<RunSpec, "capability">): SkillMode {
-    return skillModeOf("scripted");
+    return skillModeOf(this.name);
   }
   private readonly running = new Set<string>();
 

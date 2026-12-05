@@ -17,6 +17,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runPid } from "../adapters/harness-claude.ts";
+import { isDetached } from "../adapters/harness.ts";
 import { last, runPhase, type History, type RunInfo } from "../kernel/history.ts";
 import { capabilityOf } from "../schema/index.ts";
 import { gitRaw } from "../util/git.ts";
@@ -45,20 +46,20 @@ export function recordHeadAtEnd(ctx: SubjectContext, run: RunInfo): void {
 
 /** `flaiwheel end`, after `run.ended`: a detached (claude) run's process tree is killed, this process with it. */
 export function stopOwnRun(ctx: SubjectContext, run: RunInfo): void {
-  if (run.started?.data.harness !== "claude") return; // a scripted run is inside the tick, which waits for it
+  if (!isDetached(run.started?.data.harness)) return; // a run inside the tick (scripted): the tick waits for it
   const pid = runPid(ctx.paths.home, run.run);
   if (pid !== undefined) killTree(pid);
 }
 
 /**
- * Kill the process tree of every ended claude run of the subject that is still there and not yet handled (no
+ * Kill the process tree of every ended detached (claude) run of the subject that is still there and not yet handled (no
  * `done` marker, so a pid number reused since is never killed); wait up to ENDED_STOP_WAIT_MS. Returns the runs
  * still there: while any is, no worktree door crosses and no run launches.
  */
 export function stopEndedRuns(ctx: SubjectContext, h: History): string[] {
   const left: { run: string; pid: number }[] = [];
   for (const r of h.runs) {
-    if (runPhase(r) !== "ended" || r.started?.data.harness !== "claude") continue;
+    if (runPhase(r) !== "ended" || !isDetached(r.started?.data.harness)) continue;
     if (existsSync(join(ctx.paths.runDir(r.run), "done"))) continue;
     const pid = runPid(ctx.paths.home, r.run);
     if (pid === undefined || !treeAlive(pid)) continue;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HARNESS_TRAITS } from "../adapters/harness.ts";
 import { CapabilityRef, Duration, Expr, Json, Name } from "./common.ts";
 
 // .flaiwheel/repo.yaml (SPEC §3)
@@ -23,7 +24,9 @@ export type RepoFile = z.infer<typeof RepoFile>;
 
 // .flaiwheel/crew.yaml (SPEC §3, §10.3)
 
-export const HARNESSES = ["scripted", "claude"] as const;
+/** The harnesses crew.yaml accepts, in registry order: the names of `HARNESS_TRAITS` (src/adapters/harness.ts). */
+export const HARNESSES = HARNESS_TRAITS.map((t) => t.name) as HarnessNames<typeof HARNESS_TRAITS>;
+type HarnessNames<T extends readonly { name: string }[]> = { -readonly [K in keyof T]: T[K]["name"] };
 export const Harness = z.enum(HARNESSES);
 export type HarnessName = (typeof HARNESSES)[number];
 
