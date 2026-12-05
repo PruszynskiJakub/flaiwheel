@@ -15,9 +15,9 @@ import { matchPolicy } from "../loader/index.ts";
 import { goalStates, pinnedGraph, readHistory, step, type Action } from "../kernel/index.ts";
 import { compareSubjects, type FlatGraph, type Json } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
+import { textProduct } from "../vocab/capabilities/ends/index.io.ts";
 import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
 import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/issue.io.ts";
-import { sha256 } from "../util/hash.ts";
 import { gitRaw } from "../util/git.ts";
 import { killTree } from "../util/proctree.ts";
 import { closedReason, storyBranch, type SubjectContext } from "./context.ts";
@@ -51,8 +51,14 @@ class Printer {
     private readonly writeNote: (line: string) => void = write,
   ) {}
 
+  /**
+   * Print from the journal's head on, except for a subject nothing has happened to since it started: one a door
+   * made (a split's child, fan-out experiment) is printed whole the first tick that opens it.
+   */
   mark(ctx: SubjectContext): void {
-    if (!this.printed.has(ctx.subject)) this.printed.set(ctx.subject, ctx.journal.entries.length);
+    if (this.printed.has(ctx.subject)) return;
+    const entries = ctx.journal.entries;
+    this.printed.set(ctx.subject, entries.at(-1)?.kind === "subject.started" ? 0 : entries.length);
   }
 
   print(line: string): void {
@@ -390,11 +396,13 @@ export class Tick {
         let ok = a.ok;
         const detail: Record<string, Json> = { ...a.detail };
         if (a.fill === "text") {
-          const spec = ctx.paths.spec(ctx.subject);
-          if (existsSync(spec)) product.text = sha256(readFileSync(spec));
+          // the files the run's ref declares (spec.md alone by default; writer/slice adds slices.json)
+          const ref = readHistory(j.entries).runById.get(a.run)?.capability ?? "writer";
+          const text = textProduct(ctx, ref);
+          if ("text" in text) product.text = text.text;
           else {
             ok = false;
-            detail.summary = "spec.md not written";
+            detail.summary = `${text.missing} not written`;
           }
         }
         j.append("runtime", {

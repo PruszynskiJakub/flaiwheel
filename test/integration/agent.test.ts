@@ -6,13 +6,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
+import { scriptIndex, scriptKey, type ScriptStep } from "../../src/adapters/harness-scripted.ts";
 import { readHistory } from "../../src/kernel/index.ts";
 import { buildBrief } from "../../src/runtime/brief.ts";
 import { openRuntime, subjectContext } from "../../src/runtime/repo.ts";
 import { renderStatus } from "../../src/runtime/status.ts";
 import { git } from "../../src/util/git.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
+import { makeChild, makeWorld } from "../helpers/world.ts";
 
 let w: CliWorld | undefined;
 afterEach(() => {
@@ -506,4 +507,104 @@ describe("chunk 5b review: watch", () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("watch has no --json form");
   }, 60_000);
+});
+
+describe("fan-out experiment: the writer/slice end check, its text hash, per-subject scripts", () => {
+  const EPIC = { 1: { title: "Two files", labels: ["flaiwheel", "epic"], assignee: "you", body: "Add a.txt and b.txt." } };
+  const SPEC: ScriptStep = { write: { path: "spec.md", content: "# Two files\n\nAdd a.txt, then b.txt.\n" } };
+  const slices = (rows: { id: string; title: string; depends_on: string[] }[]): ScriptStep => ({
+    write: { path: "slices.json", content: `${JSON.stringify({ slices: rows }, null, 2)}\n` },
+  });
+
+  test("end ok for writer/slice with an invalid slices.json exits 3 listing problems; the run stays live", () => {
+    const writer: ScriptStep[] = [
+      SPEC,
+      slices([
+        { id: "s1", title: "A again", depends_on: [] },
+        { id: "s1", title: "A", depends_on: ["s2"] },
+        { id: "s2", title: "B", depends_on: ["s1", "s9"] },
+      ]),
+      { cli: ["end", "ok"] },
+      { cli: ["status"] }, // still a live run: an agent command is answered
+      slices([
+        { id: "s1", title: "A", depends_on: [] },
+        { id: "s2", title: "B", depends_on: ["s1"] },
+      ]),
+      { cli: ["end", "ok"] },
+    ];
+    w = new CliWorld({ agents: { "writer/slice": [writer] }, issues: EPIC });
+    const t = w.tick();
+    const at = t.indexOf("  | $ flaiwheel end ok");
+    expect(t.slice(at, at + 6)).toEqual([
+      "  | $ flaiwheel end ok",
+      "  |   refused: 3 problems to fix before `flaiwheel end ok`:",
+      "  |     problem: slice s1: duplicate id",
+      "  |     problem: slice s2 depends on s9, which does not exist",
+      "  |     problem: cycle in depends_on",
+      "  |   [exit 3]",
+    ]);
+    expect(t.some((l) => /^ {2}\| {3}news: /.test(l))).toBe(true); // the status reply: the run was live
+    const ended = w.entries().filter((e) => e.kind === "run.ended");
+    expect(ended.map((e) => e.kind === "run.ended" && e.data.status)).toEqual(["ok"]);
+    expect(entryLines(t).at(-1)).toMatch(/^issue-1:\d+ runtime waiting spec-approved for owner · spec [0-9a-f]{64}$/);
+  }, 60_000);
+
+  test("the text evidence hash changes when only slices.json changes", () => {
+    const rows = [
+      { id: "s1", title: "A", depends_on: [] },
+      { id: "s2", title: "B", depends_on: ["s1"] },
+    ];
+    w = new CliWorld({
+      agents: {
+        "writer/slice": [
+          [SPEC, slices(rows), { cli: ["end", "ok"] }],
+          [SPEC, slices([rows[0]!, { ...rows[1]!, depends_on: [] }]), { cli: ["end", "ok"] }],
+        ],
+      },
+      issues: EPIC,
+    });
+    w.tick();
+    const spec = () => readFileSync(join(w!.home, "subjects", "issue-1", "spec.md"), "utf8");
+    const before = spec();
+    w.ok(["reject", "issue-1", "spec-approved", "--note", "s2 need not wait for s1"]);
+    w.tick();
+    expect(spec()).toBe(before);
+    const texts = w.entries().flatMap((e) => (e.kind === "evidence" && e.data.goal === "spec" ? [e.data.product.text] : []));
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(texts[1]).toMatch(/^[0-9a-f]{64}$/);
+    expect(texts[1]).not.toBe(texts[0]);
+    // spec.md alone would hash the same both times: the hash is over both files
+    expect(texts[0]).not.toBe(new Bun.CryptoHasher("sha256").update(before).digest("hex"));
+  }, 60_000);
+
+  test("scriptKey prefers builder@issue-1-s2 over builder", () => {
+    const agents = { builder: [[]], "builder@issue-1-s2": [[]], "writer/slice": [[]] };
+    expect(scriptKey(agents, "builder", "issue-1-s2")).toBe("builder@issue-1-s2");
+    expect(scriptKey(agents, "builder", "issue-1-s1")).toBe("builder");
+    expect(scriptKey(agents, "builder")).toBe("builder");
+    expect(scriptKey(agents, "writer/slice", "issue-1")).toBe("writer/slice");
+    expect(scriptKey({ writer: [[]] }, "writer/slice", "issue-1")).toBe("writer");
+    expect(scriptKey({ "writer/slice@issue-1": [[]], writer: [[]] }, "writer/slice", "issue-1")).toBe("writer/slice@issue-1");
+    expect(scriptKey({ "writer/slice@issue-1": [[]], writer: [[]] }, "writer", "issue-1")).toBe("writer");
+
+    // the queues count apart: s1's builder run does not move s2's script, and a plain builder run counts for builder
+    const world = makeWorld({ policy: "epic", title: "Two files" });
+    try {
+      const started = (ctx: ReturnType<typeof makeChild>, run: string) =>
+        ctx.journal.append("runtime", {
+          kind: "run.started",
+          data: { run, capability: "builder", harness: "scripted", model: null, runner: "worktree", cwd: world.repo, versions: {} },
+        });
+      const s1 = makeChild(world, { id: "s1", title: "A", depends_on: [] });
+      const s2 = makeChild(world, { id: "s2", title: "B", depends_on: ["s1"] });
+      started(s1, "issue-1-s1-r1");
+      started(s2, "issue-1-s2-r1");
+      expect(scriptIndex(world.home, "issue-1-s2-r2", "builder@issue-1-s2", agents)).toBe(1);
+      expect(scriptIndex(world.home, "issue-1-s1-r2", "builder", agents)).toBe(1);
+      expect(scriptIndex(world.home, "issue-1-s2-r1", "builder@issue-1-s2", agents)).toBe(0);
+    } finally {
+      world.cleanup();
+    }
+  });
 });

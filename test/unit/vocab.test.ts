@@ -5,6 +5,7 @@ import {
   CHECK_RULES,
   DOORS,
   doorKey,
+  END_CHECKS,
   globMatch,
   OBSERVATIONS,
   PREDICATES,
@@ -25,6 +26,17 @@ describe("registries", () => {
     expect(Object.keys(DOORS)).toEqual(["open-pr", "update-branch", "mark-ready", "label", "split", "merge-into-parent"]);
     expect(Object.keys(OBSERVATIONS)).toEqual(["pr-merged", "pr-comments-resolved", "deps-merged", "children-merged", "integrated-tree"]);
     expect(Object.keys(PREDICATES).sort()).toEqual(["extends", "labels", "only-paths", "paths", "policy", "size"]);
+  });
+
+  test("end checks (fan-out experiment): keyed by a capability ref with a skill, each hashing spec.md first", () => {
+    expect(Object.keys(END_CHECKS)).toEqual(["writer/slice"]);
+    for (const [ref, e] of Object.entries(END_CHECKS)) {
+      const [cap, skill] = ref.split("/");
+      expect(CAPABILITIES as readonly string[]).toContain(cap!);
+      expect(skill).toBeTruthy();
+      expect(e.files[0]).toBe("spec.md");
+      expect(e.files).toContain(e.table);
+    }
   });
 
   test("each entry's name is its registry key", () => {

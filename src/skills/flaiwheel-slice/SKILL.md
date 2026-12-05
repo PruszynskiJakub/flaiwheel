@@ -36,4 +36,4 @@ Without this, an epic's slices overlap, depend on each other in circles, or get 
 
 Done when: spec.md says what the epic delivers with runnable checks, slices.json has the shape above, every dependency names a slice in the table, there is no cycle, and no slice already split changed.
 
-Then end as your brief's How to end says: `flaiwheel end ok`, once, on its own.
+Then end as your brief's How to end says: `flaiwheel end ok`, once, on its own. It checks slices.json first: if it is refused (exit 3), every problem is listed; fix them all and end again.
