@@ -14,7 +14,7 @@ import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 let w: CliWorld | undefined;
 
 /** Credential variables a non-builder run's env drops (SPEC §10.3). */
-const CREDENTIALS = { SSH_AUTH_SOCK: "/tmp/agent.sock", GH_TOKEN: "t0ken", GITHUB_TOKEN: "t0ken", GH_ENTERPRISE_TOKEN: "t0ken", GIT_ASKPASS: "/bin/true", SSH_ASKPASS: "/bin/true" };
+const CREDENTIALS = { SSH_AUTH_SOCK: "/tmp/agent.sock", GH_TOKEN: "t0ken", GITHUB_TOKEN: "t0ken", GH_ENTERPRISE_TOKEN: "t0ken", GIT_ASKPASS: "/bin/true", SSH_ASKPASS: "/bin/true", GIT_SSH_COMMAND: "ssh -i k", GIT_CONFIG_PARAMETERS: "'credential.helper'='x'", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "credential.helper", GIT_CONFIG_VALUE_0: "x", NPM_TOKEN: "t0ken", AWS_SECRET_ACCESS_KEY: "t0ken" };
 afterEach(() => {
   for (const run of ["issue-1-r1", "issue-1-r2", "issue-1-r3", "issue-1-r4"]) {
     const pid = w ? runPid(w.home, run) : undefined;
@@ -69,7 +69,7 @@ setInterval(() => {}, 1e6);
     `#!/bin/sh
 out=${root}/claude-$FLAIWHEEL_RUN.args
 printf '%s\\n' "$@" > "$out"
-env | grep -E '^(FLAIWHEEL_|CLAUDE|SSH_AUTH_SOCK=|GH_TOKEN=|GITHUB_TOKEN=|GH_ENTERPRISE_TOKEN=|GIT_ASKPASS=|SSH_ASKPASS=)' | sort >> "$out"
+env | grep -E '^(FLAIWHEEL_|CLAUDE|SSH_AUTH_SOCK=|GH_TOKEN=|GITHUB_TOKEN=|GH_ENTERPRISE_TOKEN=|GIT_ASKPASS=|SSH_ASKPASS=|GIT_SSH|GIT_CONFIG_|NPM_TOKEN=|AWS_)' | sort >> "$out"
 echo "cwd=$(pwd)" >> "$out"
 sid="fake-session-$FLAIWHEEL_RUN"
 echo '{"type":"system","subtype":"init","session_id":"'"$sid"'"}'
@@ -195,8 +195,8 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(a.filter((l, i) => a[i - 1] === "--add-dir")).toEqual([join(w.home, "snapshots", "issue-1-r1"), join(w.home, "runs", "issue-1-r1", "inputs"), plugin]);
     expect(a[a.indexOf("--plugin-dir") + 1]).toBe(plugin);
     expect(a[a.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Edit,Write,Bash,Skill");
-    // the repo's check command runs unasked where the run reads the repo (D9); the doors are denied
-    expect(a.slice(a.indexOf("--allowedTools") + 1, a.indexOf("--disallowedTools"))).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)", "Bash(sh test.sh:*)"]);
+    // no check for a run that can write: it would run a file the run wrote (SPEC §10.3); the doors are denied
+    expect(a.slice(a.indexOf("--allowedTools") + 1, a.indexOf("--disallowedTools"))).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"]);
     expect(a).toContain(`Edit(/${plugin}/**)`);
     for (const d of DOORS_DENIED) expect(a).toContain(d);
     expect(readFileSync(join(plugin, "skills", "flaiwheel-spec", "SKILL.md"), "utf8")).toContain("name: flaiwheel-spec");

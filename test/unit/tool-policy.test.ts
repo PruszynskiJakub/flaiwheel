@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { claudeCommand, foldersOf, policyArgs, realPath } from "../../src/adapters/harness-claude.ts";
+import { checkRules, claudeCommand, foldersOf, policyArgs, realPath } from "../../src/adapters/harness-claude.ts";
 import { CAPABILITY_MODULES, DOOR_COMMANDS, DOORS_DENIED, WRITE_TOOLS, type ToolPolicy } from "../../src/vocab/index.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 
@@ -31,13 +31,22 @@ function build(capability: string, checks: string[] = ["sh test.sh"], model?: st
 describe("every capability module declares its tool policy, as data (SPEC §5)", () => {
   test("the four policies of SPEC §10.3", () => {
     const p = (c: (typeof CAPS)[number]) => CAPABILITY_MODULES[c].toolPolicy;
-    expect(p("writer")).toEqual({ restricted: true, mode: "default", tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill"], allow: ["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"], deny: [], reads: ["snapshot", "inputs", "plugin"], checks: true });
+    expect(p("writer")).toEqual({ restricted: true, mode: "default", tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill"], allow: ["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"], deny: [], reads: ["snapshot", "inputs", "plugin"], checks: false });
     expect(p("builder")).toEqual({ restricted: false, mode: "bypass", allow: [], deny: [], reads: ["subject", "plugin"], checks: false });
     expect(p("judge")).toEqual({ restricted: true, mode: "default", tools: ["Read", "Glob", "Grep", "Bash", "Skill"], allow: ["Read", "Glob", "Grep", "Bash(flaiwheel:*)"], deny: ["Edit", "Write", "NotebookEdit"], reads: ["run", "subject"], checks: true });
     expect(p("decider")).toEqual({ restricted: true, mode: "default", tools: ["Read", "Glob", "Grep", "Bash", "Skill"], allow: ["Read", "Glob", "Grep", "Bash(flaiwheel:*)"], deny: ["Edit", "Write", "NotebookEdit"], reads: ["inputs", "plugin"], checks: false });
   });
   test("no policy allows a broad Bash prefix: only flaiwheel (the checks' commands are added by the harness)", () => {
     for (const c of CAPS) expect(CAPABILITY_MODULES[c].toolPolicy.allow.filter((a) => a.startsWith("Bash"))).toEqual(c === "builder" ? [] : ["Bash(flaiwheel:*)"]);
+  });
+  test("no policy with a write tool allows the checks unless it is bypass: a check would run a file the run wrote", () => {
+    for (const c of CAPS) {
+      const p = CAPABILITY_MODULES[c].toolPolicy;
+      const writes = p.tools === undefined || p.tools.some((t) => (WRITE_TOOLS as readonly string[]).includes(t));
+      if (p.checks && p.mode !== "bypass") expect(writes).toBe(false);
+    }
+    const bad: ToolPolicy = { restricted: true, mode: "default", tools: ["Write", "Bash"], allow: [], deny: [], reads: [], checks: true };
+    expect(() => policyArgs(bad, F, ["sh test.sh"])).toThrow("may not allow the checks");
   });
   test("no policy's tools hold WebFetch or WebSearch; every restricted one holds Skill", () => {
     for (const c of CAPS) {
@@ -60,14 +69,14 @@ describe("every capability module declares its tool policy, as data (SPEC §5)",
 });
 
 describe("the claude harness maps the policy to its flags (SPEC §10.3)", () => {
-  test("the writer: restricted, default mode, its tools, flaiwheel and the checks allowed, its reads denied to write tools, the doors denied", () => {
+  test("the writer: restricted, default mode, its tools, flaiwheel allowed and no check, its reads denied to write tools, the doors denied", () => {
     const { cmd } = build("writer");
     expect(cmd).toContain("--restricted");
     expect(cmd).toContain("--strict-mcp-config");
     expect(listAfter(cmd, "--permission-mode")).toEqual(["default"]);
     expect(cmd).not.toContain("--dangerously-skip-permissions");
     expect(listAfter(cmd, "--tools")).toEqual(["Read,Glob,Grep,Edit,Write,Bash,Skill"]);
-    expect(listAfter(cmd, "--allowedTools")).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)", "Bash(sh test.sh:*)"]);
+    expect(listAfter(cmd, "--allowedTools")).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"]);
     const deny = (d: string) => ["Edit", "Write", "NotebookEdit"].map((t) => `${t}(/${d}/**)`);
     expect(listAfter(cmd, "--disallowedTools")).toEqual([...deny(F.snapshot), ...deny(F.inputs), ...deny(F.plugin), ...DOORS_DENIED]);
     expect(listAfter(cmd, "--disallowedTools")[0]).toBe("Edit(//home/snapshots/issue-1-r2/**)");
@@ -112,6 +121,12 @@ describe("the claude harness maps the policy to its flags (SPEC §10.3)", () => 
   test("each rule is its own argument, a check command with a space too; a check that is not a command adds nothing", () => {
     const { cmd } = build("judge", ["bun test", "  "]);
     expect(listAfter(cmd, "--allowedTools")).toEqual(["Read", "Glob", "Grep", "Bash(flaiwheel:*)", "Bash(bun test:*)"]);
+  });
+  test("a compound check gets one rule per part (Claude Code matches each on its own); one with quotes stays whole", () => {
+    expect(checkRules(["bun test && bunx tsc --noEmit", "make lint; make fmt", "a || b", "bun test"])).toEqual([
+      "Bash(bun test:*)", "Bash(bunx tsc --noEmit:*)", "Bash(make lint:*)", "Bash(make fmt:*)", "Bash(a:*)", "Bash(b:*)",
+    ]);
+    expect(checkRules(["sh -c 'a && b'"])).toEqual(["Bash(sh -c 'a && b':*)"]);
   });
   test("a relative folder is refused: a path rule must be absolute", () => {
     const p: ToolPolicy = { restricted: true, mode: "default", tools: ["Edit"], allow: [], deny: [], reads: ["inputs"], checks: false };

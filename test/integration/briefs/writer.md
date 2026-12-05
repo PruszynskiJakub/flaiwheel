@@ -32,4 +32,4 @@ Write <home>/subjects/issue-1/spec.md, then `flaiwheel handoff notes '<the decis
 Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.
 Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.
 Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news | why <goal> | check <name> | ask '<question>' | handoff <section> '<text>' | end ok|waiting|stuck [--note '<text>']
-Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show), `flaiwheel` called bare (nothing before it) and the checks (`sh test.sh`) without asking; anything else is refused, not asked.
+Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show) and `flaiwheel` called bare (nothing before it) without asking; anything else is refused, not asked.

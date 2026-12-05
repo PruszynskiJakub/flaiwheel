@@ -286,7 +286,8 @@ describe("the brief after live run 1", () => {
     const b = read(w, "issue-1-r2");
     expect(b).toContain('You are the writer for goal `spec` of issue-1, "Add ok file", sent back by `spec-approved`. Why now: rejected (');
     expect(b).toContain('\n## Rework\n- the owner rejected spec-approved: "name the layout"\n');
-    expect(b).toContain("Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show), `flaiwheel` called bare (nothing before it) and the checks (`sh test.sh`) without asking; anything else is refused, not asked.");
+    // the writer can write, so no check is allowed to it: a check would run a file it wrote (SPEC §10.3)
+    expect(b).toContain("Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show) and `flaiwheel` called bare (nothing before it) without asking; anything else is refused, not asked.");
   }, 60_000);
   test("R3: a writer reads a read-only snapshot of the repo at the base, named in its brief, removed after its run", () => {
     const snap = (cw: CliWorld) => join(cw.home, "snapshots", "issue-1-r1");

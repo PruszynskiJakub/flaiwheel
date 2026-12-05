@@ -84,13 +84,24 @@ function pathRule(tool: string, dir: string): string {
 }
 
 /** The flags a tool policy maps to (SPEC §10.3), `--plugin-dir` and `--settings` aside. Pure. */
+/**
+ * The allow rules for the repo's check commands: `Bash(<command>:*)` each. Claude Code matches each part of a
+ * compound command on its own, so a check joined with `&&`, `||` or `;` (and no quotes, which could hide one) gets one
+ * rule per part. This splits the owner's config, never a run's shell text.
+ */
+export function checkRules(checks: readonly string[]): string[] {
+  const parts = checks.flatMap((c) => (/['"`]/.test(c) ? [c] : c.split(/&&|\|\||;/)));
+  return [...new Set(parts.map((c) => c.trim()).filter(Boolean))].map((c) => `Bash(${c}:*)`);
+}
+
 export function policyArgs(p: ToolPolicy, folders: Folders, checks: readonly string[]): string[] {
   const out: string[] = [];
   if (p.restricted) out.push("--restricted", "--strict-mcp-config");
   if (p.mode === "bypass") out.push("--dangerously-skip-permissions");
   else out.push("--permission-mode", "default");
   if (p.tools) out.push("--tools", p.tools.join(","));
-  const allow = [...p.allow, ...(p.checks ? checks.map((c) => c.trim()).filter(Boolean).map((c) => `Bash(${c}:*)`) : [])];
+  if (p.checks && writes(p) && p.mode !== "bypass") throw new Error("a policy with a write tool may not allow the checks: a check runs what the run wrote");
+  const allow = [...p.allow, ...(p.checks ? checkRules(checks) : [])];
   if (allow.length > 0) out.push("--allowedTools", ...allow);
   const reads = p.reads.map((w) => folders[w]);
   const byPath = writes(p) ? reads.flatMap((d) => WRITE_TOOLS.map((t) => pathRule(t, d))) : [];

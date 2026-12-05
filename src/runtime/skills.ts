@@ -9,7 +9,7 @@
  * whose first line is flaiwheel's marker. `pruneInstalled` removes those; a folder without the marker is the repo's
  * own and is left alone.
  */
-import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUILTIN_SKILLS_DIR } from "../config/read.ts";
 import { ensureDir } from "../util/fs.ts";
@@ -59,8 +59,10 @@ export function skillRef(name: string): string {
 function readOnlyFiles(dir: string): void {
   for (const f of readdirSync(dir)) {
     const p = join(dir, f);
-    if (statSync(p).isDirectory()) readOnlyFiles(p);
-    else chmodSync(p, statSync(p).mode & ~0o222);
+    const st = lstatSync(p); // never follows a link: nothing outside the plugin is made read-only
+    if (st.isSymbolicLink()) continue;
+    if (st.isDirectory()) readOnlyFiles(p);
+    else chmodSync(p, st.mode & ~0o222);
   }
 }
 
@@ -70,7 +72,13 @@ export function writePlugin(dir: string, skills: readonly SkillSource[]): void {
   ensureDir(join(dir, ".claude-plugin"));
   const manifest = { name: PLUGIN_NAME, version: "1.0.0", description: "The skills of one flaiwheel run, by name: flaiwheel:<skill>." };
   writeFileSync(join(dir, ".claude-plugin", "plugin.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-  for (const s of skills) cpSync(s.dir, join(dir, "skills", s.name), { recursive: true });
+  // a symlink in a skill folder is not copied (SPEC §10.6): it could dangle from here or point outside the folder
+  for (const s of skills) {
+    const to = join(dir, "skills", s.name);
+    const from = realpathSync(s.dir);
+    cpSync(from, to, { recursive: true, filter: (src) => src === from || !lstatSync(src).isSymbolicLink() });
+    if (!existsSync(join(to, "SKILL.md"))) throw new Error(`skill ${s.name}: its SKILL.md is a symlink, which is not copied`);
+  }
   ensureDir(join(dir, "skills"));
   readOnlyFiles(dir);
 }

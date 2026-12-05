@@ -44,8 +44,12 @@ export function harnessFor(rt: Runtime, name: string, model?: string): Harness |
 
 const DROPPED = /^(FLAIWHEEL_(RUN|SUBJECT|BRIEF|CHECK|REPO|HOME|CLAUDE)|CLAUDECODE|CLAUDE_CODE_.*)$/;
 
-/** Credentials a run outside the worktree never gets (SPEC §10.3): it has no remote to reach, nor a key to reach one. */
-export const CREDENTIAL_ENV = /^(SSH_AUTH_SOCK|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GIT_ASKPASS|SSH_ASKPASS)$/;
+/**
+ * Credentials a run outside the worktree never gets (SPEC §10.3): it has no remote to reach, nor a key to reach one.
+ * Best-effort: a global git credential helper or a key file on disk is not an env variable and stays.
+ */
+export const CREDENTIAL_ENV =
+  /^(SSH_AUTH_SOCK|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GIT_ASKPASS|SSH_ASKPASS|GIT_SSH|GIT_SSH_COMMAND|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_\d+|GIT_CONFIG_VALUE_\d+|NPM_TOKEN|NODE_AUTH_TOKEN|AWS_.*)$/;
 
 /**
  * The run's env (SPEC §10.3): the runtime's env without another identity, `FLAIWHEEL_*`, the shim first on PATH. A

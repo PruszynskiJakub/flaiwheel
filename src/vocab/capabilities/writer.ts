@@ -21,6 +21,6 @@ export const writer: CapabilityModule = {
     allow: ["Read", "Glob", "Grep", "Edit", "Write", FLAIWHEEL_BASH],
     deny: [], // its reads are denied to its write tools by path: they reach the subject folder alone
     reads: ["snapshot", "inputs", "plugin"],
-    checks: true,
+    checks: false, // it can write: a file it writes, a check would run (SPEC §10.3)
   },
 };

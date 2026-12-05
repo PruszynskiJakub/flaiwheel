@@ -4,7 +4,7 @@
  * whole at a launch tried again), and the marked `.claude/skills/<name>/` an earlier version installed, removed.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PLUGIN_NAME, pruneInstalled, resolveSkills, SKILL_MARKER, skillBody, skillRef, writePlugin } from "../../src/runtime/skills.ts";
 import { sha256 } from "../../src/util/hash.ts";
@@ -73,6 +73,27 @@ describe("the run's plugin folder (SPEC §10.6, D10)", () => {
     writePlugin(plugin, [src(root, "s1")]);
     expect(readdirSync(join(plugin, "skills"))).toEqual(["s1"]);
     expect(readFileSync(join(plugin, "skills", "s1", "SKILL.md"), "utf8")).toContain("One, again.");
+  });
+  test("a symlink in a skill folder is not copied: one that dangles breaks nothing, one outside stays writable", () => {
+    const root = tmp();
+    const plugin = join(root, "plugin");
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "keep.txt"), "x");
+    writeSkill(join(root, "src"), "s1", "One.");
+    symlinkSync(outside, join(root, "src", "s1", "out"));
+    symlinkSync("../nowhere", join(root, "src", "s1", "dangling"));
+    writePlugin(plugin, [src(root, "s1")]);
+    expect(readdirSync(join(plugin, "skills", "s1")).sort()).toEqual(["SKILL.md"]);
+    expect(statSync(join(outside, "keep.txt")).mode & 0o200).toBe(0o200);
+    expect(statSync(outside).mode & 0o200).toBe(0o200);
+  });
+  test("a SKILL.md that is a symlink is refused, not silently left out", () => {
+    const root = tmp();
+    writeSkill(join(root, "real"), "s1", "One.");
+    mkdirSync(join(root, "src", "s1"), { recursive: true });
+    symlinkSync(join(root, "real", "s1", "SKILL.md"), join(root, "src", "s1", "SKILL.md"));
+    expect(() => writePlugin(join(root, "plugin"), [src(root, "s1")])).toThrow("symlink");
   });
   test("skillRef: the name the brief gives, namespaced by the plugin", () => {
     expect(skillRef("flaiwheel-review")).toBe("flaiwheel:flaiwheel-review");

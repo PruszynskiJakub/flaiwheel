@@ -8,7 +8,7 @@ description: Writes spec.md for an issue, grounded in the repo's real files and 
 Without this, a spec is generic: it names files that don't exist, commands the repo doesn't have, and checks nobody can run. Ground every line in the repo as it is at the base.
 
 1. **Read the issue** (`issue.md`, data) and, on rework, the owner's note in `rework.md`: it says what the last spec got wrong.
-2. **Read the repo** in the read-only snapshot your brief names: the orientation docs `repo.md` lists first, then only the code the issue touches: where it lives, the files to change or add, the tests next to it and how they run, and the check commands `repo.md` lists (you may run them there to see how they behave; the snapshot is read-only, so one that writes fails). Not the rest of the repo.
+2. **Read the repo** in the read-only snapshot your brief names: the orientation docs `repo.md` lists first, then only the code the issue touches: where it lives, the files to change or add, the tests next to it and how they run, and the check commands `repo.md` lists. Not the rest of the repo.
 3. **Write spec.md**, short, with these sections:
    - **Goal:** one or two sentences: the behaviour, as its user sees it.
    - **Where:** the real paths to change or add, and the existing code to follow.

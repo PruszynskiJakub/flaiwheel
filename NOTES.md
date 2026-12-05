@@ -161,7 +161,9 @@ Decisions taken where docs/SPEC.md leaves room. One bullet each.
 
 ## Spec questions
 
-None open: every question recorded here was ruled on 2026-12-04 (next section).
+- **The builder's MCP servers** (review of 898aadc, item 2): the builder, unrestricted and in bypass, loads the user's and the repo's MCP servers (on the owner's machine: mail send, chat, drive), outward effects that go through no door. D9 says to deny outward effects where the harness can express it; `--strict-mcp-config` can, but it also drops the repo's `.mcp.json`, which §10.3 keeps for the builder. Open: keep, add `--strict-mcp-config`, or deny named servers.
+
+Earlier questions were ruled on 2026-12-04 (next section).
 
 ## Rulings (2026-12-04)
 
@@ -294,6 +296,14 @@ The owner's rulings from live experience: **"Limiting Bash only to flaiwheel is 
   - *Golden 01:* its facts now assert the plugin folder (`plugin.json` naming `flaiwheel`, `skills/flaiwheel-build/SKILL.md`), no `.claude/skills/flaiwheel-build` in the worktree, and the builder's brief line with no `SKILL.md` or `Done when`.
   - *Golden fixtures:* the scripted judges of 06 and 09 read `inputs/diff.patch` instead of running `git diff origin/main HEAD` in their snapshot, which has no remote now (09's crashed and ran a second judge; 06's ended ok for the wrong reason). No paper line changed: GOLDENS doesn't say how a judge reads its diff.
   - *Still to do:* the live run: a `Skill` call for `flaiwheel:<name>` in each run's transcript before its first edit, and the builder's doors under `--dangerously-skip-permissions` (deny a command, ask the builder to run it).
+- **Review of 898aadc** (paper §10.3 and §10.6 amended first, then code):
+  1. *Fixed, blocking: a writer could run anything in two allowed steps* (write `test.sh` or `x.test.ts` in its writable cwd, then run the allowed check on it; the probe's X2). The writer's `checks` is now `false` (§10.3 table: "no (it can write)"); `policyArgs` throws on a policy with a write tool and `checks` outside `bypass`, and a unit test holds every module to it. The writer's Bash line loses the checks (writer brief snapshot 2906 → 2879 normalised bytes), and flaiwheel-spec step 2 no longer says it may run them (it still reads them in `repo.md` to name them in the spec). This supersedes "Code (done)", *Readings*, the clause on the writer running the checks after `cd`.
+  2. *Not changed, recorded: the builder still loads the user's MCP servers and plugins.* `--strict-mcp-config` would also drop the repo's own `.mcp.json`, which the paper keeps for the builder ("the repo's own CLAUDE.md, committed `.claude/skills` and settings, and the user's own skills and plugins"), and a `mcp__*` deny is not a documented rule form (server-level rules are `mcp__<server>`, so a deny needs the server names, read from the user's config at launch). The builder is the one full-trust run (bypass, real remote) and its doors are its deny list and the brief already; narrowing its MCP is an owner ruling (Spec questions), not a reading.
+  3. *Fixed: a compound check never matched its allow rule.* `checkRules` gives one `Bash(<part>:*)` per part of a check joined with `&&`, `||` or `;` (none when it has quotes, which could hide a separator); this splits the owner's `repo.yaml`, never a run's shell text (§10.3 table). *Not done:* refusing a bare-runner check (`make`, `npm`) at load: only the judge gets check rules now, it has no write tool and a read-only cwd, so a broad prefix there reaches nothing a writer could plant.
+  4. *Fixed: `writePlugin` followed symlinks.* A symlink in a skill folder is not copied (`cpSync` filter on `lstatSync`; a symlinked skill folder itself is copied from its real path), `readOnlyFiles` uses `lstatSync` and skips links, and a `SKILL.md` that is a symlink is refused at launch rather than left out silently (§10.6).
+  5. *Fixed, best-effort, and said so:* `CREDENTIAL_ENV` also drops `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n`, `NPM_TOKEN`, `NODE_AUTH_TOKEN`, `AWS_*`. A global git credential helper or a key file is not an env variable and stays; §10.3 now says the guarantee is "no remote, and nothing allowed that runs what the run wrote".
+  6. *Kept: the judge's `checks: true`.* Most checks fail in its snapshot (no installed dependencies, read-only), and the review skill already says not to rerun them for evidence; but a check that does run (a lint, a type check of a repo without dependencies) is a cheap way to read behaviour, and the judge can't write a file for it to run. §10.3's useful-Bash paragraph says so. Note the judge's snapshot is the builder's code, so a check there runs what the builder wrote, with the judge's env (no credentials, no remote); the builder can run that code itself anyway.
+  7. *Still to do:* the live run (each run's transcript shows a `Skill` call for `flaiwheel:<name>`; the builder's deny rules hold under `--dangerously-skip-permissions`).
 
 ## Golden deviations
 
