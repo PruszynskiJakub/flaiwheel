@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { runAlive, runTokens } from "../adapters/harness-claude.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
-import { goalStates, pinnedGraph, readHistory, step, type Action } from "../kernel/index.ts";
+import { goalStates, pinnedGraph, readHistory, runPhase, step, subjectPhase, type Action } from "../kernel/index.ts";
 import { compareSubjects, type FlatGraph, type Json } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
 import { textProduct } from "../vocab/capabilities/ends/index.io.ts";
@@ -138,10 +138,7 @@ export class Tick {
   /** Open subjects this tick holds: by issue number, the parent before its children, slices in natural order. */
   open(): SubjectContext[] {
     return [...this.contexts.values()]
-      .filter((c) => {
-        const h = readHistory(c.journal.entries);
-        return h.started !== undefined && !h.closed;
-      })
+      .filter((c) => this.isOpen(c))
       .sort((a, b) => compareSubjects(a.subject, b.subject));
   }
 
@@ -214,8 +211,7 @@ export class Tick {
   }
 
   private isOpen(ctx: SubjectContext): boolean {
-    const h = readHistory(ctx.journal.entries);
-    return h.started !== undefined && !h.closed;
+    return subjectPhase(readHistory(ctx.journal.entries)) === "open";
   }
 
   private start(ctx: SubjectContext, graph: FlatGraph, issue: { number: number; title: string; labels: string[]; assignee: string | null }): void {
@@ -254,7 +250,7 @@ export class Tick {
     const h = readHistory(ctx.journal.entries);
     const time = h.pinned?.limits.time;
     for (const r of h.runs) {
-      if (!r.started || r.end) continue;
+      if (runPhase(r) !== "live" || !r.started) continue;
       const pidFile = ctx.paths.pid(r.run);
       const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
       // the run's process group: the harness's process leads it, and whatever the agent started is in it
@@ -284,7 +280,7 @@ export class Tick {
     const end = parentReason !== undefined ? t.trigger.endsWhen(parentReason) : undefined;
     if (end === undefined) return false;
     for (const r of readHistory(ctx.journal.entries).runs) {
-      if (!r.started || r.end) continue;
+      if (runPhase(r) !== "live") continue;
       const pidFile = ctx.paths.pid(r.run);
       const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
       if (Number.isInteger(pid) && pid > 1 && pidAlive(-pid)) killTree(pid);
@@ -301,7 +297,7 @@ export class Tick {
   private afterDetached(ctx: SubjectContext): void {
     const h = readHistory(ctx.journal.entries);
     for (const r of h.runs) {
-      if (!r.started || !r.end || r.started.data.harness !== "claude") continue;
+      if (runPhase(r) !== "ended" || r.started?.data.harness !== "claude") continue;
       const marker = join(ctx.paths.runDir(r.run), "done");
       if (existsSync(marker)) continue;
       if (runAlive(ctx.paths.home, r.run)) continue;

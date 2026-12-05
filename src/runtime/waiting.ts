@@ -3,7 +3,7 @@
  * open question and escalation, newest first, each with the command that answers it; then the waits on the world
  * (not the waits on flaiwheel's own subjects, fanout-goals §4.6); then the issues skipped as malformed. Empty when nothing waits.
  */
-import { goalStates, openEscalation, readHistory, waitsOnSubjects, type History } from "../kernel/index.ts";
+import { goalStates, openEscalation, openQuestions, readHistory, subjectPhase, waitsOnSubjects, type History } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import type { Entry } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
@@ -17,16 +17,10 @@ interface Item {
   text: string;
 }
 
-/** The latest run that ended waiting after asking, with no answer since: its question is open. */
+/** The newest open question: the one the next `flaiwheel answer` answers (kernel `questions`). */
 export function openQuestion(h: History): { run: string; question: string; seq: number; at: string } | undefined {
-  for (let i = h.runs.length - 1; i >= 0; i--) {
-    const r = h.runs[i]!;
-    if (r.end?.kind !== "ended" || r.end.status !== "waiting" || !r.question) continue;
-    const endSeq = r.end.seq;
-    if (h.answered.some((a) => a.seq > endSeq)) return undefined;
-    return { run: r.run, question: r.question.data.question, seq: r.question.seq, at: r.question.at };
-  }
-  return undefined;
+  const q = openQuestions(h)[0];
+  return q && { run: q.run.run, question: q.asked.data.question, seq: q.asked.seq, at: q.asked.at };
 }
 
 export function waitingItems(subject: string, entries: readonly Entry[]): { owner: Item[]; world: Item[] } {
@@ -34,13 +28,15 @@ export function waitingItems(subject: string, entries: readonly Entry[]): { owne
   const world: Item[] = [];
   const h = readHistory(entries);
   const graph = h.pinned;
-  if (!graph || h.closed) return { owner, world };
+  if (!graph || subjectPhase(h) !== "open") return { owner, world };
   const esc = openEscalation(h);
   if (esc) {
     owner.push({ at: Date.parse(esc.at), seq: esc.seq, text: `${subject} escalation: ${esc.data.reason} -> flaiwheel approve|reject ${subject} escalation` });
   }
-  const q = openQuestion(h);
-  if (q) owner.push({ at: Date.parse(q.at), seq: q.seq, text: `${subject} question from ${q.run}: ${JSON.stringify(q.question)} -> flaiwheel answer ${subject} <text>` });
+  // every open question; `answer` answers the newest first
+  for (const q of openQuestions(h)) {
+    owner.push({ at: Date.parse(q.asked.at), seq: q.asked.seq, text: `${subject} question from ${q.run.run}: ${JSON.stringify(q.asked.data.question)} -> flaiwheel answer ${subject} <text>` });
+  }
   const goals = new Map(graph.goals.map((g) => [g.name, g]));
   for (const [name, s] of goalStates(entries, graph)) {
     if (s.producing?.kind !== "wait") continue;

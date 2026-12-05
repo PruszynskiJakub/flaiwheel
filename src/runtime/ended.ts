@@ -17,7 +17,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runPid } from "../adapters/harness-claude.ts";
-import { last, type History, type RunInfo } from "../kernel/history.ts";
+import { last, runPhase, type History, type RunInfo } from "../kernel/history.ts";
 import { capabilityOf } from "../schema/index.ts";
 import { gitRaw } from "../util/git.ts";
 import { killTree, treeAlive } from "../util/proctree.ts";
@@ -58,7 +58,7 @@ export function stopOwnRun(ctx: SubjectContext, run: RunInfo): void {
 export function stopEndedRuns(ctx: SubjectContext, h: History): string[] {
   const left: { run: string; pid: number }[] = [];
   for (const r of h.runs) {
-    if (!r.started || !r.end || r.started.data.harness !== "claude") continue;
+    if (runPhase(r) !== "ended" || r.started?.data.harness !== "claude") continue;
     if (existsSync(join(ctx.paths.runDir(r.run), "done"))) continue;
     const pid = runPid(ctx.paths.home, r.run);
     if (pid === undefined || !treeAlive(pid)) continue;

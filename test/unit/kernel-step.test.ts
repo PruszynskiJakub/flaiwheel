@@ -7,6 +7,7 @@ import {
   formatDuration,
   openBlocking,
   producedGoalOf,
+  questions,
   readHistory,
   reworkCount,
   step,
@@ -665,6 +666,45 @@ describe("§7.4 fixed behaviour", () => {
     ]);
   });
 
+  test("one answer answers one question: the newest open one; the other stays open", () => {
+    // regression: `answered` names no question, and one answer used to release every waiting run
+    const r = load({
+      policies: {
+        "odd.yaml":
+          "policy: odd\nstarts: { issue: { labels: [odd, flaiwheel] } }\ngoals:\n  a: { by: writer }\n  b: { by: decider }\n  x: { approve: owner, on: a, needs: [b] }\ndone: [x]\n",
+      },
+    });
+    const s = new Sim(graphOf(r, "odd"));
+    const asks = (q: string) => ({ sim, run }: { sim: Sim; run: string }) => {
+      sim.agentAsk(run, q);
+      sim.agentEnd(run, "waiting");
+    };
+    s.agents.writer = [asks("which file?")];
+    s.agents.decider = [asks("which label?")];
+    s.start();
+    s.tick(); // a asks; b planned
+    s.tick(); // b asks
+    expect(s.states().get("a")!.producing).toMatchObject({ kind: "question", run: { run: "issue-1-r1" } });
+    expect(s.states().get("b")!.producing).toMatchObject({ kind: "question", run: { run: "issue-1-r2" } });
+    expect(s.step()).toEqual([]);
+
+    s.answer("bug");
+    const first = s.entries.at(-1)!.seq;
+    expect(s.states().get("a")!.producing).toMatchObject({ kind: "question" });
+    expect(s.states().get("b")!.producing).toBeUndefined();
+    expect(s.step()).toEqual([
+      { type: "plan_run", run: "issue-1-r3", goal: "b", capability: "decider", reason: "retry after the owner answered issue-1-r2", rework: false, cause: first },
+    ]);
+
+    s.answer("ok.txt");
+    const second = s.entries.at(-1)!.seq;
+    expect(questions(readHistory(s.entries)).map((q) => [q.run.run, q.answer?.seq])).toEqual([
+      ["issue-1-r1", second],
+      ["issue-1-r2", first],
+    ]);
+    expect(s.states().get("a")!.producing).toBeUndefined();
+  });
+
   test("ending waiting without a question escalates", () => {
     const s = new Sim(story());
     s.agents.writer = [({ sim, run }) => sim.agentEnd(run, "waiting")];
@@ -820,6 +860,30 @@ describe("fan-out general rules (fanout-goals §4)", () => {
     const g = { ...withGoal(story(), "ready", (x) => ({ ...x, if: ["labels(never)"] })), done: ["ready"] };
     expect(types(step(s.entries, g, s.now))).not.toContain("close ready");
     expect(step(s.entries, g, s.now).some((a) => a.type === "close")).toBe(false);
+  });
+
+  test("a failure without rework stays failed while its escalation waits for the owner", () => {
+    // regression: the goal read `due again after escalation` as soon as the escalation was written
+    const s = atReadyApproved();
+    s.failDoor.ready = "the forge said no";
+    s.approve("ready-approved");
+    s.settle();
+    expect(s.log.at(-1)).toBe("30 waiting escalation for owner");
+    const st = s.states().get("ready")!;
+    expect(st.state).toBe("failed");
+    expect(st.dueReason).toBeUndefined();
+    expect(st.failure).toMatchObject({ handled: false });
+    expect(s.step()).toEqual([]);
+  });
+
+  test("a failure without rework whose escalation is rejected stays failed and the subject closes abandoned", () => {
+    const s = atReadyApproved();
+    s.failDoor.ready = "the forge said no";
+    s.approve("ready-approved");
+    s.settle();
+    s.reject("escalation", "not worth it");
+    expect(s.state("ready")).toBe("failed");
+    expect(s.step()).toEqual([{ type: "close", reason: "abandoned" }]);
   });
 
   test("approving an escalation raised by a failed door with no rework makes the door due again (no re-escalation)", () => {

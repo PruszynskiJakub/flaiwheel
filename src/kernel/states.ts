@@ -5,9 +5,11 @@ import type { CapabilityRef, FlatGoal, FlatGraph, Json, Versions } from "../sche
 import { parsePinnedIf, evalIf } from "../loader/expr.ts";
 import { OBSERVATIONS, type PredicateInputs } from "../vocab/index.ts";
 import {
-  escalatedFor,
+  escalationApprovedFor,
   last,
   latestObserved,
+  questions,
+  runPhase,
   SENSOR,
   type History,
   type RunInfo,
@@ -155,11 +157,8 @@ function latestRunFor(h: History, goal: string): RunInfo | undefined {
 
 function producingOf(goal: FlatGoal, h: History, versions: Versions): Producing | undefined {
   const r = latestRunFor(h, goal.name);
-  if (r && !r.end) return { kind: "run", run: r };
-  if (r?.end?.kind === "ended" && r.end.status === "waiting" && r.question) {
-    const endSeq = r.end.seq;
-    if (!h.answered.some((a) => a.seq > endSeq)) return { kind: "question", run: r };
-  }
+  if (r && runPhase(r) !== "ended") return { kind: "run", run: r };
+  if (r && questions(h).some((q) => q.run === r && !q.answer)) return { kind: "question", run: r };
   const req = last(h.doorRequested.get(goal.name));
   if (req && !(h.doorFinished.get(goal.name) ?? []).some((f) => f.data.key === req.data.key)) {
     return { kind: "door", key: req.data.key, seq: req.seq };
@@ -272,8 +271,9 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
       // its rework ran and ended (a crash is retried, so it isn't an end)
       handled = reworkRun?.end !== undefined && reworkRun.end.kind !== "crashed";
     } else {
-      // without rework the failure escalates; once an escalation about this failure (cause = its seq) followed and was approved, it is due again
-      handled = escalatedFor(h, held.seq);
+      // without rework the failure escalates; once an escalation about this failure (cause = its seq) was approved,
+      // it is due again. While that escalation is open the goal is still failed.
+      handled = escalationApprovedFor(h, held.seq);
     }
     const f: Failure = { held, counted, handled };
     if (rework !== undefined) f.rework = rework;

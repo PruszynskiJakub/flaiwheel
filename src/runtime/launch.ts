@@ -14,7 +14,7 @@ import type { Harness } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { ScriptedHarness } from "../adapters/harness-scripted.ts";
 import { ClaudeHarness } from "../adapters/harness-claude.ts";
-import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory } from "../kernel/index.ts";
+import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory, runPhase, subjectPhase } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
 import { skillsOf, staffLine } from "../loader/index.ts";
 import { capabilityOf } from "../schema/index.ts";
@@ -142,9 +142,9 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   io.flush();
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
-  if (!graph || h.closed || openEscalation(h)) return false;
+  if (!graph || subjectPhase(h) !== "open" || openEscalation(h)) return false;
   const r = last(h.runs);
-  if (!r || r.started || r.end) return false;
+  if (!r || runPhase(r) !== "planned") return false;
 
   const line = rt.load.crew ? staffLine(rt.load.crew, r.capability) : undefined;
   if (!line) {
@@ -264,7 +264,8 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   // a detached run (claude) still reads its snapshot: the reconciler drops it once the run is over
   if (!result.detached) dropSnapshot(ctx, r.run);
   ctx.journal.reload();
-  const ended = readHistory(ctx.journal.entries).runById.get(r.run)?.end !== undefined;
+  const after = readHistory(ctx.journal.entries).runById.get(r.run);
+  const ended = after !== undefined && runPhase(after) === "ended";
   // the timer may fire just after the run wrote `run.ended`: then it ended, and nothing says it was stopped
   if (result.timedOut && !ended) io.print(`  | killed at the run time limit (${timeoutMs} ms)`);
   else if (!result.detached) io.print(`  | [agent ${r.run} exited ${result.exitCode ?? "by signal"}]`);

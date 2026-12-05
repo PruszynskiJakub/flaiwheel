@@ -16,6 +16,7 @@ import {
   lastApprovedEscalation,
   latestObserved,
   openEscalation,
+  questions,
   readHistory,
   reworkCount,
   type History,
@@ -260,14 +261,14 @@ function replanAction(a: Analysis): Action | undefined {
     return { type: "plan_run", run: next, goal: r.goal, capability: r.capability, reason: `retry after crash of ${r.run}`, rework: false, cause: r.end.seq };
   }
   // A question's run need not be the latest: step 4 may plan an independent goal while the owner hasn't answered.
-  // The retry is still owed while no later run was planned for the question's goal.
-  for (let i = h.runs.length - 1; i >= 0; i--) {
-    const q = h.runs[i]!;
-    if (q.end?.kind !== "ended" || q.end.status !== "waiting" || !q.question) continue;
-    if (h.runs.slice(i + 1).some((x) => x.goal === q.goal)) continue;
-    const endSeq = q.end.seq;
-    const ans = h.answered.find((x) => x.seq > endSeq);
-    if (!ans) continue;
+  // The retry is still owed while no later run was planned for the question's goal. Each answer answers one
+  // question (history.ts, `questions`); the newest answered question is retried first.
+  const qs = questions(h);
+  for (let i = qs.length - 1; i >= 0; i--) {
+    const { run: q, answer } = qs[i]!;
+    if (!answer) continue;
+    const at = h.runs.indexOf(q);
+    if (h.runs.slice(at + 1).some((x) => x.goal === q.goal)) continue;
     return {
       type: "plan_run",
       run: next,
@@ -275,7 +276,7 @@ function replanAction(a: Analysis): Action | undefined {
       capability: q.capability,
       reason: `retry after the owner answered ${q.run}`,
       rework: false,
-      cause: ans.seq,
+      cause: answer.seq,
     };
   }
   return undefined;

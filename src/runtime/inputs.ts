@@ -21,7 +21,7 @@
  */
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { baseValue, branchValue, goalStates, openFindings, producedGoalOf, readHistory, type History, type RunInfo } from "../kernel/index.ts";
+import { baseValue, branchValue, goalStates, openFindings, producedGoalOf, questions, readHistory, type History, type RunInfo } from "../kernel/index.ts";
 import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal, type FlatGraph } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
@@ -276,9 +276,15 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
   const goal = graph ? producedGoalOf(run, graph) : undefined;
   const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
   const spec = ctx.paths.spec(ctx.subject);
+  const asked = questions(h);
   const answers = h.entries
     .filter((e): e is EntryOf<"question.asked"> => e.kind === "question.asked")
-    .map((e) => ({ run: e.run ?? "a run", question: e.data.question, answer: h.answered.find((a) => a.seq > e.seq)?.data.text }));
+    .map((e) => {
+      // a question is answered by the answer to its run's wait (kernel `questions`), not by any later answer
+      const asker = e.run ?? (e.author.startsWith("agent:") ? e.author.slice(6) : undefined);
+      const answer = asked.find((q) => q.run.run === asker)?.answer?.data.text;
+      return { run: e.run ?? "a run", question: e.data.question, answer };
+    });
   const at = h.runs.findIndex((r) => r.run === run.run);
   return {
     rt,
