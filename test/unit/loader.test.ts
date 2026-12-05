@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { explainPolicy, matchPolicy, renderCheck, renderMatch } from "../../src/loader/index.ts";
 import { FlatGraph, validateEntry } from "../../src/schema/index.ts";
+import { defaultSkillOf } from "../../src/vocab/index.ts";
 import { codes, CREW, goalNames, graphOf, load, MIGRATIONS } from "../helpers/load.ts";
 
 const STORY_ORDER = ["spec", "spec-approved", "code", "tests", "review", "pr", "up-to-date", "comments", "ready-approved", "ready", "merged"];
@@ -26,6 +27,8 @@ describe("built-ins", () => {
       ["story", false],
       ["hotfix", false],
       ["triage", false],
+      ["epic", false],
+      ["slice", false],
     ]);
   });
 
@@ -155,10 +158,38 @@ describe("refusals (SPEC §4.2 step 3)", () => {
   test("a rework capability that can't produce what it reacts to", () => {
     const r = refusalsFor({ "a.yaml": base("  code: { by: builder }\n  last: { run: tests, on: code, rework: writer }") });
     expect(codes(r)).toEqual(["rework"]);
-    expect(r.refusals[0]!.message).toBe("p: goal last: rework writer produces nothing last stands on");
+    expect(r.refusals[0]!.message).toBe("p: goal last: rework writer: nothing last stands on makes text");
     // reworking the writer is fine when the goal stands on its text
     const ok = refusalsFor({ "a.yaml": base("  spec: { by: writer }\n  last: { approve: owner, on: spec, rework: writer }") });
     expect(codes(ok)).toEqual([]);
+  });
+
+  // fanout-goals §4.3: the rework capability must make the product kind of something upstream
+  test("rework builder accepted when an upstream goal produces code via by: builder/x", () => {
+    const r = refusalsFor({ "a.yaml": base("  code: { by: builder/x, with: { skills: [flaiwheel-build] } }\n  last: { run: tests, on: code, rework: builder }") });
+    expect(codes(r)).toEqual([]);
+  });
+
+  test("rework builder refused when nothing upstream makes code", () => {
+    const r = refusalsFor({ "a.yaml": base("  spec: { by: writer }\n  last: { approve: owner, on: spec, rework: builder }") });
+    expect(codes(r)).toEqual(["rework"]);
+    expect(r.refusals[0]!.message).toBe("p: goal last: rework builder: nothing last stands on makes code");
+  });
+
+  test("rework writer/slice refused unless a goal is by: writer/slice exactly", () => {
+    const plain = refusalsFor({ "a.yaml": base("  spec: { by: writer }\n  last: { approve: owner, on: spec, rework: writer/slice }") });
+    expect(codes(plain)).toEqual(["rework"]);
+    expect(plain.refusals[0]!.message).toBe("p: goal last: rework writer/slice: no goal last stands on is by: writer/slice");
+    const other = refusalsFor({ "a.yaml": base("  spec: { by: writer/other, with: { skills: [flaiwheel-spec] } }\n  last: { approve: owner, on: spec, rework: writer/slice }") });
+    expect(codes(other)).toEqual(["rework"]);
+    const ok = refusalsFor({ "a.yaml": base("  spec: { by: writer/slice, with: { skills: [flaiwheel-spec] } }\n  last: { approve: owner, on: spec, rework: writer/slice }") });
+    expect(codes(ok)).toEqual([]);
+  });
+
+  test("existing story/pr-delivery/hotfix/triage still load", () => {
+    const r = load();
+    expect(r.refusals).toEqual([]);
+    expect(r.policies.map((p) => p.name)).toEqual(["pr-delivery", "story", "hotfix", "triage", "epic", "slice"]);
   });
 
   test("an on: at a kind the producer can't consume", () => {
@@ -174,7 +205,8 @@ describe("refusals (SPEC §4.2 step 3)", () => {
     const r1 = load({ team: team("tests: { rework: writer }") });
     expect(new Set(codes(r1))).toEqual(new Set(["loosens"]));
     expect(r1.refusals[0]!.message).toBe("pr-delivery: team.yaml#1 loosens tests: changes rework builder to writer");
-    expect(new Set(codes(load({ team: team("ready: { rework: builder }") })))).toEqual(new Set(["loosens"]));
+    // slice has no ready (the overlay is skipped there), so it is refused only through its refused parent
+    expect(new Set(codes(load({ team: team("ready: { rework: builder }") })))).toEqual(new Set(["loosens", "extends"]));
     expect(new Set(codes(load({ team: team("review: { if: paths(src/**) }") })))).toEqual(new Set(["loosens"]));
     const wall = "overlays:\n  - goals: { pr: { with: { wall: [A] } } }\n";
     const flat = load({ policies: { "w.yaml": "policy: w\nextends: pr-delivery\nstarts: { issue: { labels: [w] } }\ngoals:\n  pr: { door: open-pr, needs: [review], rework: builder, with: { wall: x } }\n" }, team: wall });
@@ -216,7 +248,7 @@ describe("refusals (SPEC §4.2 step 3)", () => {
   test("the crew can't staff a capability", () => {
     const r = load({ crew: "staff:\n  writer: { harness: scripted }\n  builder: { harness: scripted }\n  decider: { harness: scripted }\n" });
     expect(codes(r)).toEqual(["crew-staff"]);
-    expect(r.refusals[0]!.message).toBe("crew.yaml staffs no judge (needed by pr-delivery.review, story.review, hotfix.review)");
+    expect(r.refusals[0]!.message).toBe("crew.yaml staffs no judge (needed by pr-delivery.review, story.review, hotfix.review, epic.review, slice.review)");
     // a skill is staffed by its capability's line
     const skill = load({ team: "overlays:\n  - goals:\n      sec: { by: judge/security, on: code }\n      pr: { needs: [sec] }\n" });
     expect(skill.refusals).toEqual([]);
@@ -286,7 +318,7 @@ describe("warnings (SPEC §4.2 step 4)", () => {
     const r = load({ team: "overlays:\n  - goals:\n      ready: { needs: [nothing-here] }\n" });
     expect(r.warnings.map((w) => w.code)).toEqual(["overlay-unused"]);
     expect(r.warnings[0]!.message).toBe(
-      "team.yaml#1 applies to no policy (story: missing hook nothing-here; hotfix: missing hook nothing-here; triage: missing hook ready, nothing-here)",
+      "team.yaml#1 applies to no policy (story: missing hook nothing-here; hotfix: missing hook nothing-here; triage: missing hook ready, nothing-here; epic: missing hook nothing-here; slice: missing hook ready, nothing-here)",
     );
   });
 });
@@ -369,6 +401,8 @@ describe("precedence", () => {
         "  story   ✓ labels flaiwheel, assignee owner (specificity 1)",
         "  hotfix  ✓ labels flaiwheel, hotfix, assignee owner (specificity 2)",
         "  triage  ✗ has labels (flaiwheel, hotfix)",
+        "  epic    ✗ has label hotfix",
+        "  slice   ✗ child-of starts only from a split",
         "",
         "-> hotfix (most specific; beats story)",
       ].join("\n"),
@@ -448,12 +482,103 @@ describe("explain", () => {
 describe("policy check report", () => {
   test("lists policies, refusals and warnings", () => {
     const ok = renderCheck(load());
-    expect(ok.split("\n")[0]).toBe("policy check: 4 policies, 0 refusals, 0 warnings");
+    expect(ok.split("\n")[0]).toBe("policy check: 6 policies, 0 refusals, 0 warnings");
     expect(ok).toContain("story        11 goals · starts issue (labels flaiwheel, assignee owner) · overlays: none  (built-in story)");
     expect(ok.split("\n").at(-1)).toBe("ok");
     const bad = renderCheck(load({ team: "overlays:\n  - goals:\n      review: { run: tests }\n      pr: { needs: [review] }\n  - goals:\n      ready: { needs: [nothing-here] }\n" }));
     expect(bad).toContain("warnings:\n  [overlay-unused] team.yaml#2 applies to no policy");
     expect(bad).toContain("refused:\n  [producer-mismatch] pr-delivery: team.yaml#1 gives review the producer run tests, but it is by judge");
     expect(bad.split("\n").at(-1)).toBe("refused: fix the files above");
+  });
+});
+
+describe("fan-out policies (experiment/fanout)", () => {
+  /** The explain table's rows, a wrapped cell joined onto its row, runs of spaces as one. */
+  function rows(text: string): string[] {
+    const lines = text.split("\n");
+    const start = lines.findIndex((l) => l.startsWith(" #  goal"));
+    const out: string[] = [];
+    for (const l of lines.slice(start + 1)) {
+      if (l.trim() === "") break;
+      if (/^\s*[0-9]+ /.test(l)) out.push(l.trim());
+      else out[out.length - 1] += ` ${l.trim()}`;
+    }
+    return out.map((r) => r.replace(/\s+/g, " "));
+  }
+
+  function explained(policy: string, r = load()): string {
+    const e = explainPolicy(r, policy);
+    if (!e.ok) throw new Error(e.error);
+    return e.text;
+  }
+
+  test("policy explain epic: the 13 rows of fanout-goals §1", () => {
+    const text = explained("epic");
+    expect(text.split("\n")[0]).toBe("epic (13 goals) from built-in pr-delivery, built-in story, built-in epic");
+    expect(rows(text)).toEqual([
+      "1 spec by writer/slice text epic",
+      "2 spec-approved approve owner on spec (hash) decision story",
+      "3 split door split on spec-approved receipt epic",
+      "4 children observe children-merged needs split fact epic rework writer/slice",
+      "5 code observe integrated-tree needs children code epic",
+      "6 tests run tests on code (tree) decision pr-delivery rework builder",
+      "7 review by judge on code (diff), needs tests decision pr-delivery rework builder",
+      "8 pr door open-pr needs review; implied: head receipt pr-delivery rework builder",
+      "9 up-to-date door update-branch on base, needs pr; implied: tree receipt pr-delivery rework builder",
+      "10 comments observe pr-comments-resolved needs pr fact pr-delivery rework builder",
+      "11 ready-approved approve owner on code (diff), needs pr decision pr-delivery people last: after tests, review",
+      "12 ready door mark-ready needs ready-approved, up-to-date, receipt pr-delivery comments",
+      "13 merged observe pr-merged needs ready fact pr-delivery wait 3d",
+    ]);
+    expect(text).toContain("done: merged · limits: rework 2, time 60m, wait 3d");
+  });
+
+  test("policy explain slice: 8 rows, done landed, without drops 3 of 9 with no warning", () => {
+    const r = load();
+    expect(r.warnings).toEqual([]);
+    const text = explained("slice", r);
+    expect(rows(text)).toEqual([
+      "1 deps observe deps-merged fact slice",
+      "2 code by builder needs deps code slice",
+      "3 tests run tests on code (tree) decision pr-delivery rework builder",
+      "4 review by judge on code (diff), needs tests decision pr-delivery rework builder",
+      "5 pr door open-pr needs review; implied: head receipt pr-delivery rework builder",
+      "6 up-to-date door update-branch on base, needs pr; implied: tree receipt pr-delivery rework builder",
+      "7 comments observe pr-comments-resolved needs pr fact pr-delivery rework builder",
+      "8 landed door merge-into-parent needs review, up-to-date, receipt slice rework builder comments; implied: tree",
+    ]);
+    expect(text).toContain("done: landed · limits: rework 2, time 60m, wait 3d");
+    expect(graphOf(r, "slice").starts).toEqual({ "child-of": { parent: "epic" } });
+  });
+
+  test("slice with team overlays migrations+auth: migrations skipped (no goal ready), auth applies", () => {
+    const AUTH = "  - if: paths(auth/**)\n    goals:\n      auth-review: { by: judge/security, on: code, needs: [tests], rework: builder }\n      pr: { needs: [auth-review] }\n";
+    const r = load({ team: `${MIGRATIONS}${AUTH}` });
+    expect(r.refusals).toEqual([]);
+    const slice = r.policies.find((p) => p.name === "slice")!;
+    expect(slice.overlays.map((o) => [o.label, o.state])).toEqual([
+      ["team.yaml#1", "skipped"],
+      ["team.yaml#2", "applied"],
+    ]);
+    expect(graphOf(r, "slice").goals.map((g) => g.name)).toContain("auth-review");
+    expect(graphOf(r, "slice").goals.map((g) => g.name)).not.toContain("migration-approved");
+    const epic = r.policies.find((p) => p.name === "epic")!;
+    expect(epic.overlays.map((o) => o.state)).toEqual(["applied", "applied"]);
+  });
+
+  test("epic beats story for labels [flaiwheel, epic]; story still wins for [flaiwheel]", () => {
+    const r = load();
+    const issue = (labels: string[]) => ({ number: 1, title: "t", labels, assignee: "you" });
+    expect(matchPolicy(r, issue(["flaiwheel", "epic"]), "you").winner).toBe("epic");
+    expect(matchPolicy(r, issue(["flaiwheel"]), "you").winner).toBe("story");
+    // except: [hotfix] keeps epic and hotfix apart (SPEC §4.2 precedence; NOTES)
+    expect(matchPolicy(r, issue(["flaiwheel", "hotfix", "epic"]), "you").winner).toBe("hotfix");
+  });
+
+  test("defaultSkillOf: writer/slice → flaiwheel-slice, judge/security → review-security", () => {
+    expect(defaultSkillOf("writer/slice")).toBe("flaiwheel-slice");
+    expect(defaultSkillOf("judge/security")).toBe("review-security");
+    expect(defaultSkillOf("writer")).toBe("flaiwheel-spec");
+    expect(defaultSkillOf("builder/fast")).toBe("flaiwheel-fast");
   });
 });

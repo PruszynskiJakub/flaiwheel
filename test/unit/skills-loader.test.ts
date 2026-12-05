@@ -83,7 +83,7 @@ describe("skill refusals (SPEC §4.2 step 3)", () => {
   test("a skill neither built-in nor in .flaiwheel/skills is refused", () => {
     const r = load({ policies: { "s.yaml": withSkills("flaiwheel-build, our-style") } });
     expect(codes(r)).toEqual(["unknown-skill"]);
-    expect(r.refusals[0]!.message).toBe("s: goal code: unknown skill our-style (built-in: flaiwheel-build, flaiwheel-decide, flaiwheel-review, flaiwheel-spec, review-security; .flaiwheel/skills: none)");
+    expect(r.refusals[0]!.message).toBe("s: goal code: unknown skill our-style (built-in: flaiwheel-build, flaiwheel-decide, flaiwheel-review, flaiwheel-slice, flaiwheel-spec, review-security; .flaiwheel/skills: none)");
   });
   test("a repo skill in .flaiwheel/skills is known", () => {
     const r = loadPolicies({ ...input(withSkills("flaiwheel-build, our-style")), skills: [...builtinInfos(), { name: "our-style", from: "repo", bytes: 300 }] });

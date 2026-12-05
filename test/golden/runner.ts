@@ -9,6 +9,7 @@ import { LocalForge } from "../../src/adapters/forge-local.ts";
 import { AgentsFile } from "../../src/adapters/harness-scripted.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { readJournal } from "../../src/journal/index.ts";
+import { isSubjectId } from "../../src/schema/index.ts";
 import { homePaths } from "../../src/util/fs.ts";
 import { git, gitRaw } from "../../src/util/git.ts";
 import { CREW, REPO } from "../helpers/load.ts";
@@ -43,7 +44,7 @@ const Step = z.union([
     number: z.number().int().min(1).optional(),
     labels: z.array(z.string()).optional(),
     comments: z.number().int().min(0).optional(),
-    subject: z.string().optional(),
+    subject: z.string().refine(isSubjectId, "a subject id: issue-<n> or a child's issue-<n>-<slice>").optional(),
     contains: z.array(z.string()).optional(),
     lacks: z.array(z.string()).optional(),
     empty: z.boolean().optional(),

@@ -74,9 +74,28 @@ function refExists(repo: string, ref: string): boolean {
   return gitRaw(["rev-parse", "--verify", "-q", `${ref}^{commit}`], { cwd: repo }).code === 0;
 }
 
-/** The issue number of a subject (`issue-<n>`). */
-export function issueNumber(subject: string): number {
-  return Number(subject.slice("issue-".length));
+/**
+ * The tracker issue a subject belongs to: `subject.started.data.issue` from its journal (a child subject
+ * `issue-<n>-<slice>` shares its parent's issue). Before the subject started, the number in its id.
+ */
+export function subjectIssue(ctx: SubjectContext): number {
+  for (const e of ctx.journal.entries) if (e.kind === "subject.started") return e.data.issue;
+  return Number(/^issue-([0-9]+)/.exec(ctx.subject)?.[1]);
+}
+
+/**
+ * The relation value a subject's first entry carries for `trigger`: `observed` with the trigger's name as sensor
+ * (a child's `child-of` entry). Undefined for a subject started from a tracker issue.
+ */
+export function relationOf(entries: readonly Entry[], trigger: string): unknown {
+  const first = entries[0];
+  return first?.kind === "observed" && first.data.sensor === trigger ? first.data.value : undefined;
+}
+
+/** How a subject closed (`merged`, `landed`, `abandoned`, …); undefined while open. */
+export function closedReason(entries: readonly Entry[]): string | undefined {
+  const c = entries.findLast((e) => e.kind === "subject.closed");
+  return c?.kind === "subject.closed" ? c.data.reason : undefined;
 }
 
 export { storyBranch };

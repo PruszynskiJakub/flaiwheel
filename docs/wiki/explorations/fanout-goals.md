@@ -153,3 +153,4 @@ Costs:
 1. Rule on §4: fixes 1 and 2 belong in v1 now (`story`, `hotfix` and `triage` hit them). Items 3–6 can wait for fan-out, but item 4's "the trigger declares the base" costs nothing to write into v1's trigger interface now.
 2. Rule on §5: the re-plan through `spec-approved`, and an owner `abandon` command.
 3. When fan-out comes back: these two files, the six modules, and the five scenarios rewritten as v1 goldens from the simulator's traces.
+4. The experiment that built this on real git, its scenarios, bugs and the comparison with norn: [fanout-experiment.md](fanout-experiment.md).

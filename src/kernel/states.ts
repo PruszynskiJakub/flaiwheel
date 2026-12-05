@@ -285,6 +285,35 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
   return { history: h, graph, states, inputs };
 }
 
+/**
+ * Whether a goal's own evidence holds at its current versions (fanout-goals §4.1: `done` is judged on the
+ * goal's own evidence, not transitively). Unlike `derive`, it doesn't wait for the goal's `needs:`/`on:`
+ * targets to hold: a by, run, approve or door goal needs its latest evidence at the current versions to be ok;
+ * an observe goal needs its latest observed value's state to be `holds`. An off goal never holds.
+ */
+export function ownEvidenceHolds(a: Analysis, goal: FlatGoal): boolean {
+  const s = a.states.get(goal.name);
+  if (!s || s.state === "off") return false;
+  if (s.state === "holds") return true;
+  const h = a.history;
+  if (goal.producer.kind === "observe") {
+    const o = OBSERVATIONS[goal.producer.name]!;
+    const v = latestObserved(h, o.sensor);
+    return v !== undefined && o.state(v.data.value) === "holds";
+  }
+  const byName = new Map(a.graph.goals.map((g) => [g.name, g]));
+  const product = (name: string): Product | undefined => {
+    const g = byName.get(name);
+    const t = a.states.get(name);
+    return g && t ? productOf(g, h, t.held?.ok ? t.held : undefined) : undefined;
+  };
+  const { versions, missing } = currentVersions(goal, h, product);
+  if (missing.length > 0) return false;
+  const all = evidenceOf(goal, h);
+  for (let i = all.length - 1; i >= 0; i--) if (atVersions(all[i]!.versions, versions)) return all[i]!.ok;
+  return false;
+}
+
 /** Whether a policy-level `if` is false on the inputs at start (SPEC §4.1: the subject closes `skipped`). */
 export function skippedAtStart(h: History, graph: FlatGraph): boolean {
   if (!graph.if || graph.if.length === 0 || !h.started) return false;

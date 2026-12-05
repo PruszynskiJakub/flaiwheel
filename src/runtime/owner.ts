@@ -4,7 +4,7 @@
  */
 import { goalStates, openEscalation, readHistory } from "../kernel/index.ts";
 import { JournalConflict } from "../journal/index.ts";
-import type { Entry } from "../schema/index.ts";
+import { isSubjectId, type Entry } from "../schema/index.ts";
 import type { SubjectContext } from "./context.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
 import { blockedText } from "./status.ts";
@@ -36,7 +36,7 @@ export function withRetry(ctx: SubjectContext, body: () => CommandResult): Comma
 }
 
 function openSubject(rt: Runtime, subject: string): SubjectContext | CommandResult {
-  if (!/^issue-[1-9][0-9]*$/.test(subject)) return failed(`not a subject: ${subject}`, 2);
+  if (!isSubjectId(subject)) return failed(`not a subject: ${subject}`, 2);
   const ctx = subjectContext(rt, subject);
   if (ctx.journal.entries.length === 0) return failed(`no subject ${subject}`);
   return ctx;

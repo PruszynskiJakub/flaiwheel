@@ -18,7 +18,9 @@ const openPr = () => w.forge.open({ subject: "issue-1", branch: "story/issue-1",
 
 test("every door has an effect and every observation a sensor", () => {
   expect(Object.keys(DOOR_EFFECTS).sort()).toEqual(Object.keys(DOORS).sort());
+  expect(Object.keys(DOOR_EFFECTS)).toEqual(["open-pr", "update-branch", "mark-ready", "label", "split", "merge-into-parent"]);
   expect(Object.keys(OBSERVATION_SENSORS).sort()).toEqual(Object.keys(OBSERVATIONS).sort());
+  expect(Object.keys(OBSERVATION_SENSORS)).toEqual(["pr-merged", "pr-comments-resolved", "deps-merged", "children-merged", "integrated-tree"]);
 });
 
 describe("issue", () => {

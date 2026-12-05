@@ -100,6 +100,11 @@ export interface ObservationModule extends ProducerRules {
   state(value: unknown): ObservedState;
   /** One line for a value, for failure texts and wait escalations: `1 open: c1`, `PR #1 not merged`. Pure. */
   describe(key: string, value: unknown): string;
+  /**
+   * It waits on flaiwheel's own subjects, not on the world: a wait on it never counts against `limits.wait`
+   * (each subject it waits on has its own limits; fanout-goals §4.6).
+   */
+  waitsOnSubjects?: boolean;
 }
 
 /** What a trigger sees of an issue. */
@@ -121,8 +126,20 @@ export interface TriggerModule {
   params: z.ZodType<Record<string, unknown>>;
   /** How `explain` lists its sensor under wakes. */
   wake: string;
-  /** The subject id it starts. */
-  subjectId(issue: TriggerIssue): string;
+  /**
+   * The subject id it starts. `relation` is the value of the subject's relation entry (its first journal entry,
+   * `observed` with this trigger's name as sensor), for a trigger that starts subjects from another subject.
+   */
+  subjectId(issue: TriggerIssue, relation?: unknown): string;
+  /**
+   * The branch the subject's work is based on: `on: base`, open-pr, update-branch and the builder's worktree read it
+   * (fanout-goals §4.4). `relation` as for `subjectId`; `config.base` is the repo's base.
+   */
+  base(params: Record<string, unknown>, relation: unknown, config: { base: string }): string;
+  /** The subject this one was started from, read from its relation; absent for a trigger with none. */
+  parentOf?(relation: unknown): string | undefined;
+  /** The end rule: how the subject ends once its parent closed with `reason`; undefined: it goes on. */
+  endsWhen?(parentClosedReason: string): "abandoned" | undefined;
   /** Whether params (already parsed) match an issue; `owner` is the repo owner. */
   matches(params: Record<string, unknown>, issue: TriggerIssue, owner: string): MatchReason;
   /** Higher wins when several policies match (SPEC §4.2: more labels beats fewer). */

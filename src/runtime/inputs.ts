@@ -26,7 +26,7 @@ import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal,
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
 import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
-import { baseRef, forge, issueNumber, storyBranch, tracker, type SubjectContext } from "./context.ts";
+import { baseRef, forge, storyBranch, subjectIssue, tracker, type SubjectContext } from "./context.ts";
 import { latestHandoff, type LeftHandoff } from "./handoff.ts";
 import type { Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
@@ -272,7 +272,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
   const graph = h.pinned;
   const cap = capabilityOf(run.capability);
   const mod = CAPABILITY_MODULES[cap]!;
-  const issue = tracker(ctx).read(issueNumber(ctx.subject));
+  const issue = tracker(ctx).read(subjectIssue(ctx));
   const goal = graph ? producedGoalOf(run, graph) : undefined;
   const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
   const spec = ctx.paths.spec(ctx.subject);
@@ -296,7 +296,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
       : "(the issue can't be read)",
     doText: typeof goal?.with?.do === "string" ? goal.with.do : undefined,
     checks: graph ? checksOnCode(graph) : [],
-    base: baseValue(h) ?? rt.config.base,
+    base: baseValue(h) ?? ctx.config.base,
     handoff: latestHandoff(h, run, ctx.paths.handoff),
     causes: causesOf(ctx, h, run),
     reReview: cap === "judge" && graph ? reReviewOf(ctx, h, graph, goal, run) : undefined,
@@ -370,7 +370,7 @@ function repoFile(s: RunState): string {
   const { rt, ctx } = s;
   const b = branchValue(s.h);
   const mod = CAPABILITY_MODULES[s.cap]!;
-  const out = [`# The repo, for ${s.run.run}`, "", `- repo: ${rt.repo}`, `- base: ${rt.config.base} at ${s.base}`];
+  const out = [`# The repo, for ${s.run.run}`, "", `- repo: ${rt.repo}`, `- base: ${ctx.config.base} at ${s.base}`];
   if (mod.runner === "worktree") out.push(`- your worktree: ${s.cwd}, branch ${storyBranch(ctx.subject)}`);
   if (mod.runner === "snapshot") out.push(`- your snapshot: ${s.cwd}, read-only, at the diff's head`);
   if (s.snapshot) out.push(`- the repo to read: ${s.snapshot}, a read-only snapshot at the base`);
@@ -405,7 +405,7 @@ function diffFile(s: RunState): string {
 export function inputFiles(s: RunState): Map<string, string> {
   const files = new Map<string, string>();
   const mod = CAPABILITY_MODULES[s.cap]!;
-  files.set("issue.md", `# Issue #${issueNumber(s.ctx.subject)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
+  files.set("issue.md", `# Issue #${subjectIssue(s.ctx)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
   if (hasRework(s)) files.set("rework.md", reworkFile(s));
   if (hasFindings(s)) files.set("findings.md", findingsFile(s));
   if (s.handoff) files.set("handoff.md", s.handoff.text);

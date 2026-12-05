@@ -18,9 +18,11 @@
  * check's tree), never inside quoted data or paths; the full ones are in repo.md and status.md. Nothing is ever cut to fit: a brief
  * over 8 KB is refused at launch (`briefTooBig`), so Rules and How to end are always whole.
  */
+import { dirname, join } from "node:path";
 import { goalStates, type RunInfo } from "../kernel/index.ts";
 import { skillsOf } from "../loader/index.ts";
 import type { Capability } from "../schema/index.ts";
+import { textFiles } from "../vocab/capabilities/ends/index.ts";
 import { CAPABILITY_MODULES, defaultSkillOf } from "../vocab/index.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 import { HANDOFF_SECTIONS } from "./handoff.ts";
@@ -76,13 +78,23 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** A writer's text product files for its ref (spec.md alone, or an end check's files: writer/slice adds slices.json). */
+function writerFiles(s: RunState): readonly string[] {
+  return textFiles(s.run.capability);
+}
+
+/** A writer may change its text product's files in the subject folder, and nothing else. */
+function writerMayChange(s: RunState): string {
+  return `${writerFiles(s).map((f) => `subjects/${s.ctx.subject}/${f}`).join(", ")} only`;
+}
+
 /** Where the run works and what it may change, after "Why now". */
 function whereLine(s: RunState): string {
   const mod = CAPABILITY_MODULES[s.cap]!;
-  const may = mod.mayChange.replace("<s>", s.ctx.subject);
+  const may = s.cap === "writer" ? writerMayChange(s) : mod.mayChange.replace("<s>", s.ctx.subject);
   switch (mod.runner) {
     case "worktree":
-      return `You may change: ${may}. You work in ${s.cwd}, from ${s.rt.config.base} at ${shortId(s.base)}${s.start ? `; you start at ${shortId(s.start)}` : ""}.`;
+      return `You may change: ${may}. You work in ${s.cwd}, from ${s.ctx.config.base} at ${shortId(s.base)}${s.start ? `; you start at ${shortId(s.start)}` : ""}.`;
     case "snapshot":
       return `You change nothing. You work in ${s.cwd}, a read-only checkout at the diff's head.`;
     case "subject-folder":
@@ -209,8 +221,15 @@ function standLines(s: RunState): string[] {
 function finishLines(s: RunState): string[] {
   const others = HANDOFF_SECTIONS.map(([k]) => k).filter((k) => k !== "proof");
   switch (s.cap) {
-    case "writer":
-      return [`Write ${s.spec}, then \`flaiwheel handoff notes '<the decisions you took>'\`, then \`flaiwheel end ok\`. Its sha256 is your evidence.`];
+    case "writer": {
+      const files = writerFiles(s);
+      if (files.length === 1) return [`Write ${s.spec}, then \`flaiwheel handoff notes '<the decisions you took>'\`, then \`flaiwheel end ok\`. Its sha256 is your evidence.`];
+      const dir = dirname(s.spec);
+      const paths = files.map((f) => join(dir, f));
+      return [
+        `Write ${paths.join(" and ")}, then \`flaiwheel handoff notes '<the decisions you took>'\`, then \`flaiwheel end ok\`. One sha256 over ${files.join(" and ")} is your evidence; \`end ok\` is refused, with every problem listed, until ${files.at(-1)} passes its check.`,
+      ];
+    }
     case "builder": {
       const checks = s.checks.length > 0 ? s.checks.map((c) => `\`flaiwheel check ${c}\``).join(", ") : "the checks";
       return [

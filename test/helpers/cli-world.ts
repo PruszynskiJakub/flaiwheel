@@ -28,6 +28,8 @@ export interface CliWorldOptions {
   team?: string;
   agents?: Record<string, ScriptStep[][]>;
   issues?: Record<number, { title: string; labels: string[]; assignee: string | null; body?: string }>;
+  /** Extra repo files committed in C0 (path → content), as a golden scenario's `files`. */
+  files?: Record<string, string>;
   /** The home path's length in characters (SPEC §15: briefs are measured with a 70-character home); default `<tmp>/home`. */
   homeLength?: number;
 }
@@ -60,6 +62,7 @@ export class CliWorld {
       ".flaiwheel/repo.yaml": "owner: you\nchecks: { tests: sh test.sh }\n",
       ".flaiwheel/crew.yaml": CREW,
       ...(o.team !== undefined ? { ".flaiwheel/team.yaml": o.team } : {}),
+      ...o.files,
     };
     for (const [p, c] of Object.entries(files)) {
       mkdirSync(dirname(join(this.repo, p)), { recursive: true });
@@ -121,9 +124,9 @@ export class CliWorld {
   }
 }
 
-/** Journal lines only (no agent output), without the seq: `<author> <kind> <summary>`. */
+/** Journal lines only (no agent output), a child subject's (`issue-1-s1:3 …`) too. */
 export function entryLines(out: string[]): string[] {
-  return out.filter((l) => /^issue-\d+:\d+ /.test(l));
+  return out.filter((l) => /^issue-\d+(-[a-z][a-z0-9]*)?:\d+ /.test(l));
 }
 
 /** The scripts of GOLDENS 1: a writer writes spec.md, a builder commits ok.txt and checks, a judge ends ok. */

@@ -18,6 +18,7 @@ Everything known about flaiwheel lives in this repo. Read in this order.
 
 - [explorations/goal-policies.md](explorations/goal-policies.md): **the floor.** Where an older exploration differs, this one wins.
 - [explorations/fanout-goals.md](explorations/fanout-goals.md): epics and slices in the v1 grammar, with no kernel branch. Proposed; next after v1. Simulator: `bun docs/wiki/explorations/sim/fanout.mjs`.
+- [explorations/fanout-experiment.md](explorations/fanout-experiment.md): the fan-out experiment on branch `experiment/fanout`: built on real git, 14 scenarios, zero kernel branches, compared with norn.
 - [explorations/policy-selection.md](explorations/policy-selection.md): how an issue picks its policy, which v1 leaves underspecified. Proposed. Cases: `bun docs/wiki/explorations/sim/match.mjs`.
 - [explorations/always-on-policies.md](explorations/always-on-policies.md): learning and simplification policies. Some owner calls agreed; not in v1.
 - [explorations/policy-model-seams.md](explorations/policy-model-seams.md): input to the goal-policy grilling.

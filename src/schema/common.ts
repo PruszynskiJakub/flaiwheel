@@ -19,10 +19,42 @@ export function capabilityOf(ref: string): Capability {
   return ref.split("/")[0] as Capability;
 }
 
-/** `issue-<n>` (SPEC §2). */
-export const SubjectId = z.string().regex(/^issue-[1-9][0-9]*$/, "must be issue-<n>");
+/**
+ * A child subject's slice part: `[a-z][a-z0-9]*`, never `r<digits>` (that would read as a run id).
+ * The inner lookahead ends the slice where the next character is not `[a-z0-9]`.
+ */
+const SLICE_SRC = "(?!r[0-9]+(?![a-z0-9]))[a-z][a-z0-9]*";
+/** `issue-<n>` or a child `issue-<n>-<slice>` (SPEC §2; fan-out experiment). Unanchored source. */
+export const SUBJECT_SRC = `issue-[1-9][0-9]*(?:-${SLICE_SRC})?`;
+/** `<subject>-r<k>`. Unanchored source. */
+export const RUN_SRC = `${SUBJECT_SRC}-r[1-9][0-9]*`;
+export const SUBJECT_RE = new RegExp(`^${SUBJECT_SRC}$`);
+export const RUN_RE = new RegExp(`^${RUN_SRC}$`);
+
+/** `issue-<n>` or `issue-<n>-<slice>` (SPEC §2). */
+export const SubjectId = z.string().regex(SUBJECT_RE, "must be issue-<n> or issue-<n>-<slice>");
 /** `<subject>-r<k>` (SPEC §2). */
-export const RunId = z.string().regex(/^issue-[1-9][0-9]*-r[1-9][0-9]*$/, "must be <subject>-r<k>");
+export const RunId = z.string().regex(RUN_RE, "must be <subject>-r<k>");
+
+/** Whether a string is a subject id. */
+export function isSubjectId(s: string): boolean {
+  return SUBJECT_RE.test(s);
+}
+
+/** The order of subjects: issue number, then the parent before its children, then slices in natural order. */
+export function compareSubjects(a: string, b: string): number {
+  const parse = (s: string): [number, string] => {
+    const m = /^issue-([0-9]+)(?:-(.+))?$/.exec(s);
+    return m ? [Number(m[1]), m[2] ?? ""] : [Number.MAX_SAFE_INTEGER, s];
+  };
+  const [na, sa] = parse(a);
+  const [nb, sb] = parse(b);
+  if (na !== nb) return na - nb;
+  if (sa === sb) return 0;
+  if (sa === "") return -1;
+  if (sb === "") return 1;
+  return sa.localeCompare(sb, "en", { numeric: true });
+}
 
 /** The subject a run id belongs to. */
 export function subjectOfRun(run: string): string {

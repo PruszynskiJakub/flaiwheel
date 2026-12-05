@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
  * The scripted harness (SPEC §10.3): plays `agents.json`, per capability a queue of scripts; the k-th run of a
- * capability (counted over every journal in the home) plays script k; none left: `flaiwheel end ok` with nothing
+ * capability (counted over every journal in the home) plays script k (a `<ref>@<subject>` queue counts only its
+ * own runs); none left: `flaiwheel end ok` with nothing
  * done. Steps: `cli` (a `flaiwheel` command, through the shim on PATH), `write`, `commit`, `sh`, `sleep`, `exit`.
  *
  * The adapter runs this same file as a child process (`bun harness-scripted.ts <agents.json> <key> <index>`) in
@@ -13,7 +14,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync
 import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { readJournal } from "../journal/index.ts";
-import { capabilityOf } from "../schema/index.ts";
+import { capabilityOf, isSubjectId } from "../schema/index.ts";
 import { ensureDir, homePaths } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
 import { skillModeOf, type Guarantee, type Harness, type HarnessResult, type RunSpec, type SkillMode } from "./harness.ts";
@@ -39,22 +40,26 @@ export function readAgents(path: string): AgentsFile {
   return AgentsFile.parse(JSON.parse(readFileSync(path, "utf8")));
 }
 
-/** The queue a capability ref plays from: its own key if agents.json has one, else its capability's. */
-export function scriptKey(agents: AgentsFile, capability: string): string {
+/**
+ * The queue a run plays from: `<ref>@<subject>` if agents.json has one (fan-out tests address one child), else
+ * `<ref>`, else its capability's.
+ */
+export function scriptKey(agents: AgentsFile, capability: string, subject?: string): string {
+  if (subject !== undefined && agents[`${capability}@${subject}`] !== undefined) return `${capability}@${subject}`;
   return agents[capability] !== undefined ? capability : capabilityOf(capability);
 }
 
-/** How many other runs of the key were started in the home: the index of the script this run plays. */
+/** How many other runs of the same key were started in the home: the index of the script this run plays. */
 export function scriptIndex(home: string, run: string, key: string, agents: AgentsFile): number {
   const paths = homePaths(home);
   let n = 0;
   if (!existsSync(paths.journalsDir)) return 0;
   const files = readdirSync(paths.journalsDir);
   for (const f of files) {
-    const m = /^(issue-[1-9][0-9]*)\.jsonl$/.exec(f);
-    if (!m) continue;
-    for (const e of readJournal(paths, m[1]!)) {
-      if (e.kind === "run.started" && e.data.run !== run && scriptKey(agents, e.data.capability) === key) n++;
+    const id = f.endsWith(".jsonl") ? f.slice(0, -".jsonl".length) : "";
+    if (!isSubjectId(id)) continue;
+    for (const e of readJournal(paths, id)) {
+      if (e.kind === "run.started" && e.data.run !== run && scriptKey(agents, e.data.capability, id) === key) n++;
     }
   }
   return n;
@@ -102,7 +107,7 @@ export class ScriptedHarness implements Harness {
 
   async start(spec: RunSpec): Promise<HarnessResult> {
     const agents = readAgents(this.agentsPath);
-    const key = scriptKey(agents, spec.capability);
+    const key = scriptKey(agents, spec.capability, spec.subject);
     const index = scriptIndex(spec.home, spec.run, key, agents);
     const proc = Bun.spawn([process.execPath, SELF, this.agentsPath, key, String(index)], {
       cwd: spec.cwd,

@@ -9,6 +9,8 @@ import { LocalForge } from "../../src/adapters/forge-local.ts";
 import { LocalRemote } from "../../src/adapters/remote-local.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { SubjectJournal, type SubjectContext } from "../../src/runtime/context.ts";
+import { subjectContext } from "../../src/runtime/repo.ts";
+import type { SliceRow } from "../../src/vocab/triggers/child-of.ts";
 import { RepoFile } from "../../src/schema/index.ts";
 import { fixedClock } from "../../src/util/clock.ts";
 import { homePaths } from "../../src/util/fs.ts";
@@ -37,7 +39,7 @@ export interface World {
 }
 
 export interface WorldOptions {
-  policy?: "story" | "triage";
+  policy?: "story" | "triage" | "epic";
   title?: string;
   labels?: string[];
   team?: string;
@@ -76,7 +78,7 @@ export function makeWorld(o: WorldOptions = {}): World {
   const paths = homePaths(home);
   const tracker = new LocalTracker(join(repo, config.tracker.dir));
   const policy = o.policy ?? "story";
-  const labels = o.labels ?? (policy === "story" ? ["flaiwheel"] : []);
+  const labels = o.labels ?? (policy === "story" ? ["flaiwheel"] : policy === "epic" ? ["flaiwheel", "epic"] : []);
   const title = o.title ?? "Add ok file";
   tracker.write(1, { title, body: "Please add ok.txt.", labels, assignee: "you" });
 
@@ -112,4 +114,24 @@ export function makeWorld(o: WorldOptions = {}): World {
     branchTree: () => treeOf(repo, `refs/heads/${storyBranch(subject)}`),
     branchHead: () => revParse(repo, `refs/heads/${storyBranch(subject)}`),
   };
+}
+
+/**
+ * A child subject `issue-1-<slice>` of the world's issue-1, as a split makes it (fan-out experiment): the child-of
+ * relation entry first, then `subject.started` under the world's graph with `starts: { child-of: { parent: story } }`.
+ * Returns its context, whose base is `story/issue-1`.
+ */
+export function makeChild(w: World, slice: SliceRow, table: SliceRow[] = [slice]): SubjectContext {
+  const clock = fixedClock("2026-12-04T10:00:00.000Z");
+  const subject = `issue-1-${slice.id}`;
+  const journal = new SubjectJournal(w.ctx.paths, subject, clock);
+  journal.append("world", { kind: "observed", data: { sensor: "child-of", key: "issue-1", value: { parent: "issue-1", slice, table } } });
+  const started = w.ctx.journal.entries.find((e) => e.kind === "subject.started");
+  if (started?.kind !== "subject.started") throw new Error("issue-1 has not started");
+  const graph = { ...started.data.graph, starts: { "child-of": { parent: started.data.policy } } };
+  journal.append("runtime", {
+    kind: "subject.started",
+    data: { policy: graph.policy, graph, issue: 1, title: `${started.data.title} / ${slice.title}`, owner: "you" },
+  });
+  return subjectContext({ repo: w.repo, paths: w.ctx.paths, config: w.ctx.config, clock }, subject);
 }

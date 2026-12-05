@@ -12,6 +12,7 @@ import { writeFileAtomic } from "../util/fs.ts";
 import { revParse, treeOf } from "../util/git.ts";
 import { branchExists } from "../util/worktree.ts";
 import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
+import { endCheckProblems } from "../vocab/capabilities/ends/index.io.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { recordHeadAtEnd, stopOwnRun } from "./ended.ts";
@@ -114,6 +115,16 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       const text = existsSync(path) ? readFileSync(path, "utf8") : undefined;
       if (text !== undefined && Buffer.byteLength(text) > HANDOFF_CAP) {
         return failed(`refused: the handoff is ${Buffer.byteLength(text)} bytes, over 8 KB (${HANDOFF_CAP}); shorten a section with \`flaiwheel handoff <section> <text>\`, then end`);
+      }
+      // the ref's end check (fan-out experiment: writer/slice): every problem listed, the run stays live to fix them
+      const problems = status === "ok" ? endCheckProblems(ctx, info.capability) : undefined;
+      if (problems && problems.length > 0) {
+        const n = problems.length;
+        return {
+          code: 3,
+          out: [],
+          err: [`refused: ${n} problem${n === 1 ? "" : "s"} to fix before \`flaiwheel end ok\`:`, ...problems.map((p) => `  problem: ${p}`)],
+        };
       }
       const wrote = text !== undefined && text !== seedHandoff(readHistory(ctx.journal.entries), info, ctx.paths.handoff);
       recordHeadAtEnd(ctx, info);

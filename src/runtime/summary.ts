@@ -98,6 +98,13 @@ function observedText(e: EntryOf<"observed">): string {
     }
     case "pr-merged":
       return `pr-merged #${key} · ${String(value)}`;
+    case "child-of": {
+      // fan-out experiment: a split's child, its relation (the table it was split from is in the journal)
+      const v = value as { slice?: { id?: string; title?: string; depends_on?: string[]; replaces?: string } };
+      if (!v.slice?.id) break;
+      const deps = v.slice.depends_on && v.slice.depends_on.length > 0 ? `, depends on ${v.slice.depends_on.join(", ")}` : "";
+      return `child-of ${key} · slice ${v.slice.id} ${quote(v.slice.title ?? "")}${deps}${v.slice.replaces ? `, replaces ${v.slice.replaces}` : ""}`;
+    }
   }
   return `${sensor} ${key} · ${typeof value === "string" ? value : JSON.stringify(value)}`;
 }

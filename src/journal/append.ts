@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fsyncSync, openSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, renameSync, statSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { authorRun, validateEntry, type Author, type Capability, type Entry, type EntryData, type EntryKind } from "../schema/index.ts";
 import type { Clock } from "../util/clock.ts";
@@ -66,6 +66,57 @@ export function appendEntry(args: AppendArgs): Entry {
     }
     if (created) fsyncDir(dirname(file));
     return r.entry;
+  });
+}
+
+/** One entry of a new journal: who writes it and what. */
+export interface NewEntry {
+  author: Author;
+  input: AppendInput;
+}
+
+/**
+ * Create a subject's journal with its first entries in one step (fan-out experiment: a split starting a child):
+ * every entry is validated, the lines go to a temp file, fsynced, then renamed into place under the subject's lock.
+ * A reader sees no journal or the whole one, never a part. Returns false, writing nothing, when a journal is already
+ * there (it was made before: existence is done). Throws JournalInvalid if an entry fails validation.
+ */
+export function createJournal(paths: HomePaths, subject: string, entries: readonly NewEntry[], clock: Clock): boolean {
+  return withLock(paths.lock(subject), subject, () => {
+    const file = paths.journal(subject);
+    if (existsSync(file) && statSync(file).size > 0) return false;
+    const lines: string[] = [];
+    entries.forEach(({ author, input }, i) => {
+      const seq = i + 1;
+      const raw = {
+        v: 1,
+        seq,
+        id: `${subject}:${seq}`,
+        at: clock().toISOString(),
+        subject,
+        author,
+        ...(input.run !== undefined ? { run: input.run } : {}),
+        ...(input.cause !== undefined ? { cause: input.cause } : {}),
+        kind: input.kind,
+        data: input.data,
+        ...(input.note !== undefined ? { note: input.note } : {}),
+      };
+      const r = validateEntry(raw);
+      if (!r.ok) throw new JournalInvalid(subject, r.error);
+      lines.push(`${JSON.stringify(r.entry)}\n`);
+    });
+    ensureDir(dirname(file));
+    const tmp = `${file}.new`;
+    const fd = openSync(tmp, "w");
+    try {
+      writeSync(fd, lines.join(""));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, file);
+    fsyncDir(dirname(file));
+    return true;
   });
 }
 
