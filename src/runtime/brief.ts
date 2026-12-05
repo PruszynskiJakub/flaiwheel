@@ -12,7 +12,8 @@
  * 4. Rules, each with its reason.
  * 5. How to end: each skill's `Done when:` line, the commands that finish the work, the commands it may use.
  *
- * Ids are cut to 12 characters (the full ones are in repo.md and status.md). Nothing is ever cut to fit: a brief
+ * Ids are cut to 12 characters where the brief prints them (Why now, the run's base and start, Where things stand, a
+ * check's tree), never inside quoted data or paths; the full ones are in repo.md and status.md. Nothing is ever cut to fit: a brief
  * over 8 KB is refused at launch (`briefTooBig`), so Rules and How to end are always whole.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -24,7 +25,7 @@ import type { Capability } from "../schema/index.ts";
 import { CAPABILITY_MODULES, defaultSkillOf } from "../vocab/index.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 import { HANDOFF_SECTIONS } from "./handoff.ts";
-import { capBytes, DO_EXCERPT, DO_INLINE, hasRework, inputFiles, readRunState, REWORK_LINES, type RunState } from "./inputs.ts";
+import { capBytes, DO_EXCERPT, DO_INLINE, hasRework, inputFiles, readRunState, REWORK_LINES, shortId, type RunState } from "./inputs.ts";
 import type { Runtime } from "./repo.ts";
 import { installedSkillDir, resolveSkills } from "./skills.ts";
 import { goalDetail } from "./status.ts";
@@ -35,6 +36,8 @@ export const BRIEF_LIMIT = 8 * 1024;
 const TITLE_CHARS = 200;
 /** A skill's description sentence in Your job, at most (bytes). */
 const DESCRIPTION_BYTES = 200;
+/** A skill's `Done when:` line echoed in How to end, at most (bytes). */
+const DONE_WHEN_BYTES = 300;
 
 /** The refusal for a brief over 8 KB, or undefined when it fits. */
 export function briefTooBig(run: string, brief: string): string | undefined {
@@ -55,7 +58,8 @@ export function allowedCommands(cap: Capability): string {
     judge: ["finding '<title>' [--blocking]", "resolve <fid>"],
     decider: ["outcome accept|needs-info|duplicate|wont-fix --note '<text>'"],
   };
-  const all = ["brief", "status", "news", "why <goal>", "check <name>", ...own[cap], "ask '<question>'", "handoff <section> '<text>'", "end ok|waiting|stuck [--note '<text>']"];
+  const check = cap === "decider" ? [] : ["check <name>"]; // a decider reads no repo and runs no check
+  const all = ["brief", "status", "news", "why <goal>", ...check, ...own[cap], "ask '<question>'", "handoff <section> '<text>'", "end ok|waiting|stuck [--note '<text>']"];
   return `flaiwheel ${all.join(" | ")}`;
 }
 
@@ -92,7 +96,8 @@ function descriptionOf(text: string): string {
 }
 
 function doneWhenOf(text: string): string | undefined {
-  return /^\**Done when:?\**:?\s*(.+)$/m.exec(text)?.[1]?.trim();
+  const d = /^\**Done when:?\**:?\s*(.+)$/m.exec(text)?.[1]?.trim();
+  return d ? capBytes(d, DONE_WHEN_BYTES) : undefined;
 }
 
 /** The run's skills as installed in its folder (SPEC §10.6), else from their source. Never their text. */
@@ -128,11 +133,11 @@ function whereLine(s: RunState): string {
   const may = mod.mayChange.replace("<s>", s.ctx.subject);
   switch (mod.runner) {
     case "worktree":
-      return `You may change: ${may}. You work in ${s.cwd}, from ${s.rt.config.base} at ${s.base}${s.start ? `; you start at ${s.start}` : ""}.`;
+      return `You may change: ${may}. You work in ${s.cwd}, from ${s.rt.config.base} at ${shortId(s.base)}${s.start ? `; you start at ${shortId(s.start)}` : ""}.`;
     case "snapshot":
       return `You change nothing. You work in ${s.cwd}, a read-only checkout at the diff's head.`;
     case "subject-folder":
-      if (s.snapshot) return `You may change: ${may}. You work in ${s.cwd}; the repo is in ${s.snapshot}, read-only, at the base ${s.base}.`;
+      if (s.snapshot) return `You may change: ${may}. You work in ${s.cwd}; the repo is in ${s.snapshot}, read-only, at the base ${shortId(s.base)}.`;
       return `You change nothing but the outcome. You work in ${s.cwd}; you can't read the repo: decide from the issue and the owner's notes.`;
   }
 }
@@ -209,12 +214,20 @@ function readingLines(s: RunState, files: ReadonlyMap<string, string>): string[]
   ];
 }
 
-function reworkLines(s: RunState): string[] {
-  const capped = (lines: string[]) => (lines.length <= REWORK_LINES ? lines : [...lines.slice(0, REWORK_LINES), `- and ${lines.length - REWORK_LINES} more in rework.md`]);
+/** At most REWORK_LINES cause lines in all, the run's own first, then the re-review's (SPEC §10.2 section 2). */
+function reworkLines(s: Pick<RunState, "causes" | "reReview">): string[] {
+  let room = REWORK_LINES;
+  const capped = (lines: string[]) => {
+    const keep = Math.max(1, room);
+    room -= Math.min(lines.length, keep);
+    return lines.length <= keep ? lines : [...lines.slice(0, keep), `- and ${lines.length - keep} more in rework.md`];
+  };
   const out = capped(s.causes.map((c) => c.line));
   if (s.reReview) out.push(`This diff is ${s.reReview.run}'s rework for:`, ...capped(s.reReview.causes.map((c) => c.line)));
   return out;
 }
+
+export const reworkLinesForTest = reworkLines;
 
 /** The produced goal and the goals it reads, as `flaiwheel status` prints them; then the rest in one line. */
 function standLines(s: RunState): string[] {
@@ -230,7 +243,9 @@ function standLines(s: RunState): string[] {
     const st = states.get(g.name);
     if (!st) continue;
     const mine = st.state === "producing" && st.producing?.kind === "run" && st.producing.run.run === s.run.run;
-    out.push(`  ${g.name.padEnd(w)}${mine ? "▶ this run" : goalDetail(s.rt, s.ctx.subject, s.h.entries, s.h, graph, st)}`);
+    // a rework's produced goal may still hold at its old evidence: this run remakes it all the same
+    const detail = g.name === s.produced ? "▶ this run" : mine ? `▶ this run remakes \`${s.produced}\` for it` : shortIds(goalDetail(s.rt, s.ctx.subject, s.h.entries, s.h, graph, st));
+    out.push(`  ${g.name.padEnd(w)}${detail}`);
   }
   const rest = graph.goals.filter((g) => !focus.has(g.name));
   const done = rest.filter((g) => states.get(g.name)?.state === "holds").map((g) => g.name);
@@ -275,7 +290,7 @@ export function prepareRun(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
     `# Brief: ${run.run} (${run.capability} for ${run.goal})`,
     "",
     "## Your job",
-    `You are the ${run.capability} for goal \`${s.produced}\` of ${ctx.subject}, ${JSON.stringify(title)}${sentBack}. Why now: ${run.reason}.`,
+    `You are the ${run.capability} for goal \`${s.produced}\` of ${ctx.subject}, ${JSON.stringify(title)}${sentBack}. Why now: ${shortIds(run.reason)}.`,
     whereLine(s),
     ...doLines,
     "",
@@ -299,7 +314,7 @@ export function prepareRun(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
     ...(s.cap === "builder" ? [] : ["Bash runs `flaiwheel` commands only; read files with Read, Glob and Grep."]),
     "",
   ].join("\n");
-  return { brief: shortIds(brief), inputs };
+  return { brief, inputs };
 }
 
 export function buildBrief(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: string, mode?: SkillMode): string {

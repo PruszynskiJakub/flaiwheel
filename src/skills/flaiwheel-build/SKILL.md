@@ -11,7 +11,7 @@ Without this, code lands before a test that saw it fail, rework gets patched bli
 2. **Rework first.** Turn each failure into a test that fails for the same reason before you change code: for a failed check, reproduce it and read its whole log; for a finding or a comment, write the test that exposes it. A point no test can show (a name, a doc) is fixed directly, the suite staying green.
 3. **Test-first.** One behaviour at a time: write its test, run it and see it fail, write the least code that passes, run the suite. A docs-only change or a pure refactor needs no new test, only a green suite.
 4. **Review your diff** (`git diff <base>...HEAD`, `git status`) as the judge will: every requirement met, nothing beyond it, no debug output, no stray files.
-5. **Commit and check.** `git add -A && git commit -m "<what and why>"`, then `flaiwheel check <name>` for each check in your brief. A check fails: back to step 2.
+5. **Commit and check.** `git add -A && git commit -m '<what and why>'`, then `flaiwheel check <name>` for each check in your brief. A check fails: back to step 2.
 6. **Hand off.** `flaiwheel handoff proof '<each test that went red first; the checks that passed>'`; add what is easy to miss or not proven yet.
 
 ## Rules

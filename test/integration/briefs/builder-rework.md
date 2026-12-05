@@ -17,8 +17,8 @@ More if you need it: issue.md (the issue), findings.md (the open findings), hist
 
 ## Where things stand
   spec-approved  ✓ owner · spec <id>
-  code           ✓ builder issue-1-r2 · <id> <id>
-  comments       ▶ this run
+  code           ▶ this run
+  comments       ▶ this run remakes `code` for it
   Also done: spec, tests, review, pr, up-to-date. Not yet: ready-approved, ready, merged.
 
 ## Rules

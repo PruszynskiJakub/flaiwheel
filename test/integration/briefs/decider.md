@@ -32,5 +32,5 @@ Done when (flaiwheel-decide): one outcome is recorded, with a note that tells th
 `flaiwheel outcome <accept|needs-info|duplicate|wont-fix> --note '<why, for the author>'`, then `flaiwheel end ok`.
 Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.
 Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.
-Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news | why <goal> | check <name> | outcome accept|needs-info|duplicate|wont-fix --note '<text>' | ask '<question>' | handoff <section> '<text>' | end ok|waiting|stuck [--note '<text>']
+Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news | why <goal> | outcome accept|needs-info|duplicate|wont-fix --note '<text>' | ask '<question>' | handoff <section> '<text>' | end ok|waiting|stuck [--note '<text>']
 Bash runs `flaiwheel` commands only; read files with Read, Glob and Grep.

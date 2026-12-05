@@ -139,6 +139,9 @@ function logTail(path: unknown, kept: unknown): string {
 
 const line = (text: string) => capBytes(text, REWORK_LINE);
 
+/** A full commit, tree, diff id or text hash cut to its first 12 characters; anything else as it is. */
+export const shortId = (id: string) => (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(id) ? id.slice(0, 12) : id);
+
 /** The causes the entry a run was planned for names (SPEC §10.2 `rework.md`). */
 function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined): Cause[] {
   if (!cause) return [];
@@ -162,7 +165,7 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
           logTail(log, d.tail),
           "~~~",
         ].join("\n");
-        return [{ line: line(`- check ${g.producer.name} failed at tree ${tree}: ${summary}; log tail in rework.md`), section, label: `check ${g.producer.name}` }];
+        return [{ line: line(`- check ${g.producer.name} failed at tree ${shortId(tree)}: ${summary}; log tail in rework.md`), section, label: `check ${g.producer.name}` }];
       }
       // a judge's failure is its open findings, listed as findings
       if (g?.producer.kind === "by" && capabilityOf(g.producer.name) === "judge") return [];
@@ -231,7 +234,7 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
 function findingCause(f: EntryOf<"finding.raised">): Cause {
   const kind = f.data.blocking ? "blocking" : "note";
   return {
-    line: line(`- finding ${f.data.fid} (${kind}): ${f.data.title}`),
+    line: line(`- finding ${f.data.fid} (${kind}, data): ${JSON.stringify(excerpt(f.data.title, COMMENT_EXCERPT))}`),
     section: `## Finding ${f.data.fid} (${kind}), raised by ${f.run ?? "a judge"} at diff ${f.data.diff}\n\n${quote(f.data.title)}`,
     label: `finding ${f.data.fid}`,
   };
@@ -305,7 +308,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
     blind: mod.runner === "subject-folder" && snapshot === undefined,
     spec,
     hasSpec: existsSync(spec),
-    orientation: ORIENTATION.filter((f) => existsSync(join(rt.repo, f))),
+    orientation: ORIENTATION.filter((f) => existsSync(join(snapshot ?? cwd, f))),
     inputsDir: ctx.paths.inputs(run.run),
   };
 }
@@ -402,7 +405,7 @@ function diffFile(s: RunState): string {
 export function inputFiles(s: RunState): Map<string, string> {
   const files = new Map<string, string>();
   const mod = CAPABILITY_MODULES[s.cap]!;
-  files.set("issue.md", `# Issue #${issueNumber(s.ctx.subject)}: ${s.title}\n\n${DATA}\n\n${s.issueText.replace(/\n+$/, "")}\n`);
+  files.set("issue.md", `# Issue #${issueNumber(s.ctx.subject)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
   if (hasRework(s)) files.set("rework.md", reworkFile(s));
   if (hasFindings(s)) files.set("findings.md", findingsFile(s));
   if (s.handoff) files.set("handoff.md", s.handoff.text);
