@@ -182,10 +182,64 @@ export function latestObserved(h: History, sensor: string): EntryOf<"observed"> 
   return last(h.observed.get(sensor));
 }
 
+/**
+ * A run's phase as the journal shows it: `planned` (run.planned, nothing after), `live` (run.started, no end),
+ * `ended` (run.ended, run.crashed or run.stopped; how is `r.end`). What only the home knows about a run (its
+ * process still there after its end, a launch refused) is the runtime's, not a phase here.
+ */
+export type RunPhase = "planned" | "live" | "ended";
+
+export function runPhase(r: RunInfo): RunPhase {
+  return r.end ? "ended" : r.started ? "live" : "planned";
+}
+
+/** A subject's phase: `new` (no subject.started yet), `open`, `closed`. An open escalation is `openEscalation`. */
+export type SubjectPhase = "new" | "open" | "closed";
+
+export function subjectPhase(h: History): SubjectPhase {
+  return h.closed ? "closed" : h.started ? "open" : "new";
+}
+
 /** The latest run, if it is planned or live (no end yet). One run per subject at a time (SPEC §7.3). */
 export function activeRun(h: History): RunInfo | undefined {
   const r = last(h.runs);
-  return r && !r.end ? r : undefined;
+  return r && runPhase(r) !== "ended" ? r : undefined;
+}
+
+/** A run that ended `waiting` after `question.asked` (SPEC §7.4), and the `answered` that answers it, if any. */
+export interface Question {
+  run: RunInfo;
+  /** The run's last `question.asked`. */
+  asked: EntryOf<"question.asked">;
+  /** The seq of its `run.ended waiting`: from here on it waits for an answer. */
+  endSeq: number;
+  answer?: EntryOf<"answered">;
+}
+
+/**
+ * Every question, oldest first, each paired with its answer. `answered` names no question (SPEC §6), so each one
+ * answers the latest question still open when it was written: the one `flaiwheel answer` names in its reply
+ * (NOTES.md, Spec questions). An answer with no open question answers nothing.
+ */
+export function questions(h: History): Question[] {
+  const qs: Question[] = [];
+  for (const r of h.runs) {
+    if (r.end?.kind === "ended" && r.end.status === "waiting" && r.question) qs.push({ run: r, asked: r.question, endSeq: r.end.seq });
+  }
+  qs.sort((a, b) => a.endSeq - b.endSeq);
+  for (const a of h.answered) {
+    let open: Question | undefined;
+    for (const q of qs) if (q.endSeq < a.seq && !q.answer) open = q;
+    if (open) open.answer = a;
+  }
+  return qs;
+}
+
+/** Open questions (no answer yet), newest first. */
+export function openQuestions(h: History): Question[] {
+  return questions(h)
+    .filter((q) => !q.answer)
+    .reverse();
 }
 
 /** The open escalation: the latest `escalated` with no `decided escalation` after it. */
@@ -219,6 +273,18 @@ export function reworkCount(h: History): number {
 /** Whether an `escalated` entry about the entry at `seq` (its `cause`) follows it. */
 export function escalatedFor(h: History, seq: number): boolean {
   return h.escalated.some((e) => e.seq > seq && e.cause === seq);
+}
+
+/**
+ * Whether an escalation about the entry at `seq` was approved: the first `decided escalation` after that
+ * `escalated` approves it. While it is open, or after it was rejected, false.
+ */
+export function escalationApprovedFor(h: History, seq: number): boolean {
+  const decided = h.decided.get("escalation") ?? [];
+  return h.escalated.some((e) => {
+    if (e.seq <= seq || e.cause !== seq) return false;
+    return decided.find((d) => d.seq > e.seq)?.data.verdict === "approve";
+  });
 }
 
 export function atMs(e: Entry): number {

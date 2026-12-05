@@ -7,7 +7,24 @@ import { readHistory } from "./history.ts";
 
 export { step, goalStates, formatDuration, producedGoalOf, waitsOnSubjects, type Action, type ActionType, type Now } from "./step.ts";
 export { analyze, inputsOf, ownEvidenceHolds, skippedAtStart, type Analysis, type Failure, type GoalState, type Held, type Producing, type StateName } from "./states.ts";
-export { readHistory, activeRun, openEscalation, lastApprovedEscalation, reworkCount, SENSOR, type History, type RunInfo } from "./history.ts";
+export {
+  readHistory,
+  activeRun,
+  openEscalation,
+  lastApprovedEscalation,
+  reworkCount,
+  runPhase,
+  subjectPhase,
+  questions,
+  openQuestions,
+  escalationApprovedFor,
+  SENSOR,
+  type History,
+  type RunInfo,
+  type RunPhase,
+  type SubjectPhase,
+  type Question,
+} from "./history.ts";
 export { atVersions, branchValue, baseValue, currentVersions, productOf, valueText, type Branch, type Product } from "./products.ts";
 export { openBlocking, openFindings } from "./findings.ts";
 

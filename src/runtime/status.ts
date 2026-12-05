@@ -9,6 +9,7 @@ import {
   openEscalation,
   readHistory,
   reworkCount,
+  runPhase,
   type GoalState,
   type History,
 } from "../kernel/index.ts";
@@ -165,7 +166,7 @@ export function goalDetail(rt: Runtime, subject: string, entries: readonly Entry
       const p = s.producing!;
       switch (p.kind) {
         case "run":
-          return `▶ ${p.run.capability} ${p.run.run} ${p.run.started ? "running" : "planned"}: ${p.run.reason}`;
+          return `▶ ${p.run.capability} ${p.run.run} ${runPhase(p.run) === "live" ? "running" : "planned"}: ${p.run.reason}`;
         case "question":
           return `⏸ ${p.run.run} asked a question -> flaiwheel answer ${subject} <text>`;
         case "door":

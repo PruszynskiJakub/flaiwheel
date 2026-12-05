@@ -6,7 +6,7 @@
  * (evidence)` right under `tests passed`): the runtime wrote it. With `--json` the news is a field of the value.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { branchValue, readHistory, type RunInfo } from "../kernel/index.ts";
+import { branchValue, readHistory, runPhase, type RunInfo } from "../kernel/index.ts";
 import { capabilityOf, subjectOfRun, type Capability } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
 import { revParse, treeOf } from "../util/git.ts";
@@ -64,7 +64,7 @@ export function agentCommand(rt: Runtime, run: string, command: string, args: Ag
   if (rt.env.FLAIWHEEL_SUBJECT && rt.env.FLAIWHEEL_SUBJECT !== subject) return refused(`refused: ${run} is not a run of ${rt.env.FLAIWHEEL_SUBJECT}`);
   const ctx = subjectContext(rt, subject);
   const info = readHistory(ctx.journal.entries).runById.get(run);
-  if (!info?.started || info.end) return refused(`refused: ${run} is not a live run`);
+  if (!info || runPhase(info) !== "live") return refused(`refused: ${run} is not a live run`);
   const cap = capabilityOf(info.capability);
   const only = ONLY[command];
   if (only && only !== cap) return refused(`refused: ${command} is a ${only} command`);
@@ -81,7 +81,8 @@ export function agentCommand(rt: Runtime, run: string, command: string, args: Ag
 function endedInJournal(ctx: SubjectContext, run: string): boolean {
   try {
     ctx.journal.reload();
-    return readHistory(ctx.journal.entries).runById.get(run)?.end !== undefined;
+    const info = readHistory(ctx.journal.entries).runById.get(run);
+    return info !== undefined && runPhase(info) === "ended";
   } catch {
     return true;
   }
