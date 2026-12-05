@@ -2,7 +2,9 @@
  * The local forge (SPEC §13 `forge/prs/<n>.json` in the home). A PR records its subject and branch,
  * title and body, its state (`open | merged | closed`), whether it is still a draft, labels, comments
  * with a resolved flag, and the door keys that acted on it (for replay, SPEC §8).
- * Doors open PRs and mark them ready; merging, closing, commenting and resolving are the world's side.
+ * Doors open PRs and mark them ready; closing, commenting and resolving are the world's side. Merging is the world's
+ * side for a PR into the repo's base, and the merge-into-parent door's for a child's PR into its parent's branch
+ * (fan-out experiment), which passes its key.
  */
 import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
@@ -132,10 +134,11 @@ export class LocalForge {
 
   // The world's side (tests and `flaiwheel world …`)
 
-  merge(n: number): ForgePr {
+  /** Mark the PR merged; a door passes its key (merge-into-parent), recorded like the other doors' keys. */
+  merge(n: number, key?: string): ForgePr {
     return this.update(n, (p) => {
       if (p.state !== "open") throw new Error(`PR #${n} is ${p.state}`);
-      return { ...p, state: "merged" };
+      return { ...p, state: "merged", keys: key && !p.keys.includes(key) ? [...p.keys, key] : p.keys };
     });
   }
 

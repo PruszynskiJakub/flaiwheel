@@ -7,7 +7,7 @@ import { BUILTIN_SKILLS } from "../vocab/capabilities/params.ts";
 import { repoPaths, userCrewPath } from "../util/fs.ts";
 
 export const BUILTIN_DIR = join(import.meta.dir, "..", "policies", "builtin");
-const BUILTIN_ORDER = ["pr-delivery", "story", "hotfix", "triage"];
+const BUILTIN_ORDER = ["pr-delivery", "story", "hotfix", "triage", "epic", "slice"];
 
 function yamlFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];

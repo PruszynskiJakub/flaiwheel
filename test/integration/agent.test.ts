@@ -212,7 +212,7 @@ describe("policy commands", () => {
     expect(w.ok(["policy", "match", "issue-1"]).at(-1)).toBe("-> story");
 
     const check = w.ok(["policy", "check"]);
-    expect(check[0]).toMatch(/^policy check: 4 policies, 0 refusals, \d+ warnings?$/);
+    expect(check[0]).toMatch(/^policy check: 6 policies, 0 refusals, \d+ warnings?$/);
     expect(check.at(-1)).toBe("ok");
 
     writeFileSync(join(w.repo, ".flaiwheel", "team.yaml"), "overlays:\n  - goals:\n      tests: { run: lint }\n");

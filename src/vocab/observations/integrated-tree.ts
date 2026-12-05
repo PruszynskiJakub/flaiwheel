@@ -22,4 +22,6 @@ export const integratedTree: ObservationModule = {
   },
   product: "code",
   reads: {},
+  // the branch is made by the subject's own split and moved by its children's merges: flaiwheel's subjects, not the world
+  waitsOnSubjects: true,
 };

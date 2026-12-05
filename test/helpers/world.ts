@@ -39,7 +39,7 @@ export interface World {
 }
 
 export interface WorldOptions {
-  policy?: "story" | "triage";
+  policy?: "story" | "triage" | "epic";
   title?: string;
   labels?: string[];
   team?: string;
@@ -78,7 +78,7 @@ export function makeWorld(o: WorldOptions = {}): World {
   const paths = homePaths(home);
   const tracker = new LocalTracker(join(repo, config.tracker.dir));
   const policy = o.policy ?? "story";
-  const labels = o.labels ?? (policy === "story" ? ["flaiwheel"] : []);
+  const labels = o.labels ?? (policy === "story" ? ["flaiwheel"] : policy === "epic" ? ["flaiwheel", "epic"] : []);
   const title = o.title ?? "Add ok file";
   tracker.write(1, { title, body: "Please add ok.txt.", labels, assignee: "you" });
 

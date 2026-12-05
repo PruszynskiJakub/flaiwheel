@@ -1,0 +1,8 @@
+policy: epic
+extends: story
+starts: { issue: { labels: [flaiwheel, epic], assignee: owner, except: [hotfix] } }   # except: precedence with hotfix (NOTES)
+goals:
+  spec:     { by: writer/slice }                                   # spec.md + slices.json, one text hash
+  split:    { door: split, on: spec-approved, with: { child: slice } }
+  children: { observe: children-merged, needs: [split], rework: writer/slice }
+  code:     { observe: integrated-tree, needs: [children] }        # story/<epic>, moved by slice merges

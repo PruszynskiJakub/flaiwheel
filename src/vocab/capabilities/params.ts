@@ -16,14 +16,19 @@ export const CAPABILITY_PARAMS = z.strictObject({
 });
 
 /** The skills flaiwheel ships, one folder each in src/skills (SPEC §10.6). */
-export const BUILTIN_SKILLS = ["flaiwheel-build", "flaiwheel-decide", "flaiwheel-review", "flaiwheel-spec", "review-security"] as const;
+export const BUILTIN_SKILLS = ["flaiwheel-build", "flaiwheel-decide", "flaiwheel-review", "flaiwheel-slice", "flaiwheel-spec", "review-security"] as const;
 
 /** Each capability's default skill; its module declares it as `defaultSkill`. */
 export const DEFAULT_SKILLS = { writer: "flaiwheel-spec", builder: "flaiwheel-build", judge: "flaiwheel-review", decider: "flaiwheel-decide" } as const;
 
-/** The default skill of a capability ref: its capability's, or `review-<area>` for `judge/<area>` (SPEC §3). */
+/**
+ * The default skill of a capability ref: its capability's for a bare ref, `review-<area>` for `judge/<area>` (SPEC §3),
+ * and `flaiwheel-<skill>` for any other `<capability>/<skill>` (`writer/slice` → `flaiwheel-slice`; fan-out experiment).
+ */
 export function defaultSkillOf(ref: string): string {
-  const area = ref.includes("/") ? ref.split("/")[1] : undefined;
-  return area ? `review-${area}` : DEFAULT_SKILLS[capabilityOf(ref)];
+  const slash = ref.indexOf("/");
+  if (slash < 0) return DEFAULT_SKILLS[capabilityOf(ref)];
+  const part = ref.slice(slash + 1);
+  return capabilityOf(ref) === "judge" ? `review-${part}` : `flaiwheel-${part}`;
 }
 

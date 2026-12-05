@@ -1,0 +1,9 @@
+policy: slice
+extends: pr-delivery
+starts: { child-of: { parent: epic } }
+without: [ready-approved, ready, merged]
+goals:
+  deps:   { observe: deps-merged }
+  code:   { by: builder, needs: [deps] }
+  landed: { door: merge-into-parent, needs: [review, up-to-date, comments], rework: builder }
+done: [landed]

@@ -22,7 +22,7 @@ describe("registries", () => {
   test("hold exactly the v1 entries, plus the fan-out experiment's", () => {
     expect(Object.keys(TRIGGERS)).toEqual(["issue", "child-of"]);
     expect(Object.keys(CAPABILITY_MODULES).sort()).toEqual([...CAPABILITIES].sort());
-    expect(Object.keys(DOORS)).toEqual(["open-pr", "update-branch", "mark-ready", "label"]);
+    expect(Object.keys(DOORS)).toEqual(["open-pr", "update-branch", "mark-ready", "label", "split", "merge-into-parent"]);
     expect(Object.keys(OBSERVATIONS)).toEqual(["pr-merged", "pr-comments-resolved", "deps-merged", "children-merged", "integrated-tree"]);
     expect(Object.keys(PREDICATES).sort()).toEqual(["extends", "labels", "only-paths", "paths", "policy", "size"]);
   });
@@ -53,7 +53,7 @@ describe("doors", () => {
   test("open-pr takes with.wall; the others take no params", () => {
     expect(DOORS["open-pr"]!.params.safeParse({ wall: ["INTERNAL-ONLY"] }).success).toBe(true);
     expect(DOORS["open-pr"]!.params.safeParse({ walls: ["x"] }).success).toBe(false);
-    for (const d of ["update-branch", "mark-ready", "label"]) {
+    for (const d of ["update-branch", "mark-ready", "label", "merge-into-parent"]) {
       expect(DOORS[d]!.params.safeParse({}).success).toBe(true);
       expect(DOORS[d]!.params.safeParse({ x: 1 }).success).toBe(false);
     }
@@ -64,6 +64,16 @@ describe("doors", () => {
     expect(DOORS["update-branch"]).toMatchObject({ implied: ["tree"], touchesWorktree: true, readsBase: true, reads: { code: "tree" } });
     expect(DOORS["mark-ready"]!.implied).toBeUndefined();
     expect(DOORS.label!.reads).toEqual({ decision: "whole" });
+  });
+
+  test("split takes with.child (a policy name) and makes a receipt; merge-into-parent implies the tree (fan-out)", () => {
+    expect(DOORS.split!.params.safeParse({ child: "slice" }).success).toBe(true);
+    expect(DOORS.split!.params.safeParse({}).success).toBe(false);
+    expect(DOORS.split!.params.safeParse({ child: "slice", x: 1 }).success).toBe(false);
+    expect(DOORS.split).toMatchObject({ touchesWorktree: false, product: "receipt", reads: { decision: "whole" } });
+    expect(DOORS.split!.implied).toBeUndefined();
+    expect(DOORS["merge-into-parent"]).toMatchObject({ implied: ["tree"], touchesWorktree: true, product: "receipt", reads: {} });
+    expect(doorKey("issue-1", "split", 1)).toBe("issue-1/split/1");
   });
 });
 
@@ -106,6 +116,22 @@ describe("issue trigger", () => {
     expect(t.overlaps({ labels: ["a"], assignee: "x" }, { labels: ["b"], assignee: "y" })).toBe(false);
     expect(t.params.safeParse({ unlabelled: true, labels: ["a"] }).success).toBe(false);
     expect(t.params.safeParse({ label: ["a"] }).success).toBe(false);
+  });
+});
+
+describe("issue trigger except (fan-out experiment)", () => {
+  const t = TRIGGERS.issue!;
+  const epic = { labels: ["flaiwheel", "epic"], assignee: "owner", except: ["hotfix"] };
+  const hotfix = { labels: ["flaiwheel", "hotfix"], assignee: "owner" };
+  const at = (labels: string[]) => ({ number: 1, title: "t", labels, assignee: "you" });
+  test("an excluded label refuses the match; overlap needs no excluded label required by the other", () => {
+    expect(t.matches(epic, at(["flaiwheel", "epic"]), "you").matched).toBe(true);
+    expect(t.matches(epic, at(["flaiwheel", "epic", "hotfix"]), "you")).toEqual({ matched: false, reason: "has label hotfix" });
+    expect(t.overlaps(epic, hotfix)).toBe(false);
+    expect(t.overlaps(hotfix, epic)).toBe(false);
+    expect(t.overlaps(epic, { labels: ["flaiwheel"], assignee: "owner" })).toBe(true);
+    expect(t.specificity(epic)).toBe(2);
+    expect(t.describe(epic)).toBe("labels flaiwheel, epic, except hotfix, assignee owner");
   });
 });
 
@@ -167,13 +193,13 @@ describe("fan-out observations", () => {
     expect(o.describe("issue-1", { merged: ["s1"], open: ["s3"], abandoned: ["s2"] })).toBe("merged s1 · open s3 · abandoned s2");
   });
 
-  test("integrated-tree declares product code and waitsOnSubjects is set only on deps-merged and children-merged", () => {
+  test("integrated-tree declares product code and waitsOnSubjects is set on deps-merged, children-merged and integrated-tree", () => {
     const o = OBSERVATIONS["integrated-tree"]!;
     expect(o.product).toBe("code");
     expect(o.state({ diff: "d", tree: "t", head: "h" })).toBe("holds");
     expect(o.state({ diff: null, tree: null, head: null })).toBe("pending");
     const waiting = Object.values(OBSERVATIONS).filter((x) => x.waitsOnSubjects).map((x) => x.name);
-    expect(waiting.sort()).toEqual(["children-merged", "deps-merged"]);
+    expect(waiting.sort()).toEqual(["children-merged", "deps-merged", "integrated-tree"]);
     for (const x of Object.values(OBSERVATIONS)) if (x.name !== "integrated-tree") expect(x.product).toBe("fact");
   });
 
