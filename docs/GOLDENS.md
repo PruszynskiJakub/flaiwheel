@@ -1,12 +1,12 @@
 # flaiwheel v1: golden scenarios on paper
 
-Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff; D8: the brief as a map of input files). Written before any interpreter code, from [SPEC.md](SPEC.md).
+Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff; D8: the brief as a map of input files; D10: skills named only, delivered as a per-run plugin). Written before any interpreter code, from [SPEC.md](SPEC.md).
 
 Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
 
 ## How to read this
 
-**Setup shared by every scenario** unless it says otherwise: a fresh repo with a bare remote. `test.sh` is `grep -qx ok ok.txt`. `.flaiwheel/repo.yaml` has `owner: you` and `checks: { tests: sh test.sh }`, and `crew.yaml` staffs every capability with `scripted`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0. No `by:` goal has `with:`, so every run uses its capability's default skill (`flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-decide`), named in the brief by the path of its installed `SKILL.md`, never inlined (scripted mode `referenced`, SPEC §10.6); `explain` shows no skills. Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by `…`); what a brief and a run's input files (`runs/<run>/inputs/`, SPEC §10.2) must say is asserted as facts. In every scenario every brief is at most 4096 bytes and has its Rules and How to end whole.
+**Setup shared by every scenario** unless it says otherwise: a fresh repo with a bare remote. `test.sh` is `grep -qx ok ok.txt`. `.flaiwheel/repo.yaml` has `owner: you` and `checks: { tests: sh test.sh }`, and `crew.yaml` staffs every capability with `scripted`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0. No `by:` goal has `with:`, so every run uses its capability's default skill (`flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-decide`), named in the brief only as `Use the flaiwheel:<name> skill.` (no path, no description, no `Done when` echo) and written into the run's plugin folder `runs/<run>/plugin/` (scripted mode `named`: nothing loads it, SPEC §10.6); `explain` shows no skills. Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by `…`); what a brief and a run's input files (`runs/<run>/inputs/`, SPEC §10.2) must say is asserted as facts. In every scenario every brief is at most 4096 bytes and has its Rules and How to end whole.
 
 **Steps:**
 
@@ -144,7 +144,7 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Facts: one forge PR, merged; `waiting.md` named `ready-approved` after tick 4 and is empty at the end; three agent runs (writer, builder, judge, nothing else). The builder's brief says `Your method is the flaiwheel-build skill: read <home>/worktrees/issue-1/.claude/skills/flaiwheel-build/SKILL.md before anything else.`, its How to end opens with `Done when (flaiwheel-build):` and flaiwheel-build's `Done when:` text, and it has no `## Skill` section and no line of the skill's procedure; its worktree held `.claude/skills/flaiwheel-build/` with flaiwheel's marker, and the PR's diff has only `ok.txt` (nothing installed was committed). The judge's `inputs/history.md` has a line for `issue-1-r1` and `issue-1-r2`, and its brief names `history.md` but carries no History section; its `inputs/diff.patch` is the diff D1.
+Facts: one forge PR, merged; `waiting.md` named `ready-approved` after tick 4 and is empty at the end; three agent runs (writer, builder, judge, nothing else). The builder's brief says `Use the flaiwheel:flaiwheel-build skill.` and nothing else about it: no `SKILL.md` path, no `Done when` line, no `## Skill` section and no line of the skill's procedure; its plugin folder `runs/issue-1-r2/plugin/` holds `.claude-plugin/plugin.json` naming `flaiwheel` and `skills/flaiwheel-build/SKILL.md`; its worktree has no `.claude/skills/flaiwheel-build/`, and the PR's diff has only `ok.txt`. The judge's `inputs/history.md` has a line for `issue-1-r1` and `issue-1-r2`, and its brief names `history.md` but carries no History section; its `inputs/diff.patch` is the diff D1.
 
 ---
 
