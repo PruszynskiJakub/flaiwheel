@@ -10,15 +10,15 @@ Everything known about flaiwheel lives in this repo. Read in this order.
 
 ## Decisions
 
-- [decisions/goal-policies.md](decisions/goal-policies.md): the goal-policy model for v1. Calls A–O, and what stays open (D, G, H, I, N, P).
+- [decisions/goal-policies.md](decisions/goal-policies.md): the goal-policy model for v1. Calls A–O, and what stays open (D, G, H, I, N, P). Fan-out is built and merged as an experiment, pending rulings F1–F6.
 - [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md): R1–R4 and D1–D10. Skills by name, the brief as a map of files, handoffs, hooks, tool policy at the harness.
 - [decisions/limits-rework-and-time-only.md](decisions/limits-rework-and-time-only.md): limits are rework, time and wait. No token or cost limit.
 
 ## Explorations (the design and its reasons)
 
 - [explorations/goal-policies.md](explorations/goal-policies.md): **the floor.** Where an older exploration differs, this one wins.
-- [explorations/fanout-goals.md](explorations/fanout-goals.md): epics and slices in the v1 grammar, with no kernel branch. Proposed; next after v1. Simulator: `bun docs/wiki/explorations/sim/fanout.mjs`.
-- [explorations/fanout-experiment.md](explorations/fanout-experiment.md): the fan-out experiment on branch `experiment/fanout`: built on real git, 14 scenarios, zero kernel branches, compared with norn.
+- [explorations/fanout-goals.md](explorations/fanout-goals.md): epics and slices in the v1 grammar, with no kernel branch. Built as an experiment (next line). Simulator: `bun docs/wiki/explorations/sim/fanout.mjs`.
+- [explorations/fanout-experiment.md](explorations/fanout-experiment.md): the fan-out experiment, merged to main (d424928): built on real git, 14 scenarios, zero kernel branches, compared with norn.
 - [explorations/policy-selection.md](explorations/policy-selection.md): how an issue picks its policy, which v1 leaves underspecified. Proposed. Cases: `bun docs/wiki/explorations/sim/match.mjs`.
 - [explorations/always-on-policies.md](explorations/always-on-policies.md): learning and simplification policies. Some owner calls agreed; not in v1.
 - [explorations/policy-model-seams.md](explorations/policy-model-seams.md): input to the goal-policy grilling.

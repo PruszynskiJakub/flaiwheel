@@ -1,6 +1,6 @@
 # Fan-out experiment: report
 
-Status: experiment, built on branch `experiment/fanout` only (commits 77cae3f to cd550f7). It builds [fanout-goals.md](fanout-goals.md) for real, on real git, and compares the result with norn's slices. Nothing here is in v1. The readings and rulings taken along the way are in [NOTES.md](../../../NOTES.md) under "Experiment: fan-out (experiment/fanout)" and "Spec questions".
+Status: experiment, built on branch `experiment/fanout` (commits 77cae3f to cd550f7) and merged to main in d424928. Still outside the v1 contract until rulings F1–F6 in the goal-policies ADR. It builds [fanout-goals.md](fanout-goals.md) for real, on real git, and compares the result with norn's slices. Nothing here is in v1. The readings and rulings taken along the way are in [NOTES.md](../../../NOTES.md) under "Experiment: fan-out (experiment/fanout)" and "Spec questions".
 
 ## Short answer
 

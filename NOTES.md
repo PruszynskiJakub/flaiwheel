@@ -200,6 +200,8 @@ General rules from [fanout-goals.md](docs/wiki/explorations/fanout-goals.md) §4
 
 - **A skill that changes what its capability does** (fan-out experiment, c4): SPEC §2 says a skill never changes what a capability does, and §10.6 hashes spec.md alone for a writer. `writer/slice` does both: its `end ok` refuses an invalid slices.json, and its text product is the hash of spec.md and slices.json (fanout-goals §2 asks for both). The experiment puts this in a vocabulary registry keyed by capability ref (`END_CHECKS`, experiment heading), not in the kernel or the capability. Open: either SPEC §2 allows a skill ref to declare its product files and end check (a vocabulary entry, as here), or slicing becomes its own capability (a new capability name beside the four) or a door that validates the table before `split`.
 
+- **Fan-out is on main but SPEC §1 says not in v1** (merge d424928, 2026-12-05): the owner merged `experiment/fanout`. SPEC §1 is unchanged until rulings F1–F6 in the goal-policies ADR are made; until then `epic` and `slice` are built in but outside the v1 contract.
+
 Earlier questions were ruled on 2026-12-04 (next section).
 
 ## Rulings (2026-12-04)

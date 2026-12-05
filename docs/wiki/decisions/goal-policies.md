@@ -30,6 +30,19 @@ That exploration is the design. This ADR records its calls and how it fits the d
 
 Epics and slices are postponed (2026-12-04). v1 ships `story`, `hotfix` and `triage` on the `pr-delivery` base. The fan-out owner decisions in [configurable-policies.md](../explorations/configurable-policies.md) still stand for when it comes back; porting `FANOUT.md` §6 to modules is the first job then.
 
+**Update 2026-12-05: built as an experiment, merged to main (d424928).** [fanout-goals.md](../explorations/fanout-goals.md) is built on real git: `epic` and `slice` policies, the `child-of` trigger, the `split` and `merge-into-parent` doors, three observations and a `writer/slice` end check. The kernel and loader take only the general rules of fanout-goals §4, with no fan-out branch. 14 real-git scenarios pass (conflicts, stale branches, crash replay, DAGs, re-plans). Results and the comparison with norn: [fanout-experiment.md](../explorations/fanout-experiment.md). Readings: NOTES.md, "Experiment: fan-out".
+
+It is in the code, but it is still not part of the v1 contract: SPEC §1 still lists it as not in v1, and these rulings come first:
+
+- **F1** May a skill change what its capability does? `writer/slice` adds an end check and hashes `slices.json` beside `spec.md`, against SPEC §2. Allow it as a vocabulary entry, or make slicing its own capability or a door.
+- **F2** How do built-ins with overlapping labels choose? `epic` and `hotfix` overlap at equal specificity (SPEC §4.2). Built with `except:` on the `issue` trigger; the alternatives are a tie-break or policy precedence.
+- **F3** How are waits on flaiwheel's own subjects shown? The kernel records them as waits on the world; the experiment hides them from `waiting.md`. Give them their own `who` or section.
+- **F4** An owner `flaiwheel abandon <subject> --note`. Stopping an epic now costs a writer run that ends stuck; `story` has the same gap.
+- **F5** A run killed by the end rule writes no `run.stopped`, because SPEC §6 allows only `time` as its reason. Add a reason, or leave it unended.
+- **F6** One live run with a real `writer/slice` agent. Every scenario so far uses scripted agents.
+
+Two fixes from the experiment also apply to `story` and are now on main: a blocked done goal's sensor is read again in the tick (done on own evidence, §4.1), and a door records its implied version so a replay after a crash still closes.
+
 ## Not decided, not in v1
 
 These are left open on purpose. v1 code must not decide them by accident; each needs its own ruling first.
