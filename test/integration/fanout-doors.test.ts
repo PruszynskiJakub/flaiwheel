@@ -3,7 +3,7 @@
  * remote and real journals, with crash replay through `FLAIWHEEL_FAULT=<door>.after_effect` in a child process.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJournal } from "../../src/journal/index.ts";
 import type { SubjectContext } from "../../src/runtime/context.ts";
@@ -217,6 +217,88 @@ describe("merge-into-parent", () => {
     expect(merges(w.repo, "story/issue-1")).toBe(1);
     expect(merges(w.remoteDir, "story/issue-1")).toBe(1);
     expect(w.forge.forSubject("issue-1-s1")!.state).toBe("merged");
+  });
+
+  /** Refuse every push to the remote until the returned function is called. */
+  function refusePushes(): () => void {
+    const hook = join(w.remoteDir, "hooks", "pre-receive");
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+    chmodSync(hook, 0o755);
+    return () => rmSync(hook);
+  }
+
+  /** What the door does before its push, by hand: the --no-ff merge of the child's head in the parent's worktree. */
+  function mergeByHand(id: string): string {
+    const wt = w.ctx.paths.worktree("issue-1");
+    git(["merge", "-q", "--no-ff", "-m", `Merge slice ${id} (${id.toUpperCase()}) into story/issue-1`, localHead(`story/issue-1-${id}`)], { cwd: wt });
+    return revParse(wt, "HEAD");
+  }
+
+  const landKey = (child: string, n: number): DoorRequest => ({ ...landReq(child), key: `${child}/landed/${n}` });
+
+  test("a refused push after the local merge: the retry (landed/2) drops the unpushed merge and lands, one merge on the remote", () => {
+    const { s1 } = children({ s1: { "a.txt": "a\n" } });
+    const base = w.remote.head("story/issue-1");
+    const allow = refusePushes();
+    expect(crossDoor(s1!, landReq("issue-1-s1"))[1].data.ok).toBe(false);
+    expect(localHead("story/issue-1")).not.toBe(base); // the local merge happened
+    expect(w.remote.head("story/issue-1")).toBe(base);
+    expect(w.forge.forSubject("issue-1-s1")!.state).toBe("open");
+    allow();
+    const [, fin] = crossDoor(ctxOf("issue-1-s1"), landKey("issue-1-s1", 2));
+    expect(fin.data.ok).toBe(true);
+    expect(w.remote.head("story/issue-1")).toBe(localHead("story/issue-1"));
+    expect(merges(w.remoteDir, "story/issue-1")).toBe(1);
+    expect(merges(w.repo, "story/issue-1")).toBe(1);
+    expect(w.forge.forSubject("issue-1-s1")!.state).toBe("merged");
+  });
+
+  test("a sibling's unpushed merge doesn't block a crossing: s2 lands, then s1's retry lands on top", () => {
+    const { s1, s2 } = children({ s1: { "a.txt": "a\n" }, s2: { "b.txt": "b\n" } });
+    const allow = refusePushes();
+    expect(crossDoor(s1!, landReq("issue-1-s1"))[1].data.ok).toBe(false);
+    allow();
+    const [, fin2] = crossDoor(s2!, landReq("issue-1-s2"));
+    expect(fin2.data.ok).toBe(true);
+    expect(merges(w.remoteDir, "story/issue-1")).toBe(1);
+    const [, fin1] = crossDoor(ctxOf("issue-1-s1"), landKey("issue-1-s1", 2));
+    expect(fin1.data.ok).toBe(true);
+    expect(merges(w.remoteDir, "story/issue-1")).toBe(2);
+    expect(w.remote.head("story/issue-1")).toBe(localHead("story/issue-1"));
+    for (const id of ["s1", "s2"]) expect(w.forge.forSubject(`issue-1-${id}`)!.state).toBe("merged");
+  });
+
+  test("a crash between merge and push (merged by hand, never pushed): the crossing merges once and pushes", () => {
+    const { s1 } = children({ s1: { "a.txt": "a\n" } });
+    mergeByHand("s1");
+    const [, fin] = crossDoor(s1!, landReq("issue-1-s1"));
+    expect(fin.data.ok).toBe(true);
+    expect(merges(w.remoteDir, "story/issue-1")).toBe(1);
+    expect(w.remote.head("story/issue-1")).toBe(localHead("story/issue-1"));
+  });
+
+  test("a crash between push and PR (merged and pushed by hand, PR open): the effect finds that merge and doesn't merge again", () => {
+    const { s1 } = children({ s1: { "a.txt": "a\n" } });
+    const merge = mergeByHand("s1");
+    w.remote.push("story/issue-1");
+    expect(w.forge.forSubject("issue-1-s1")!.state).toBe("open");
+    const [, fin] = crossDoor(s1!, landReq("issue-1-s1"));
+    expect(fin.data.ok).toBe(true);
+    expect(fin.data.result).toMatchObject({ merge, slice: "s1" });
+    expect(w.remote.head("story/issue-1")).toBe(merge);
+    expect(merges(w.remoteDir, "story/issue-1")).toBe(1);
+    expect(w.forge.forSubject("issue-1-s1")!.state).toBe("merged");
+  });
+
+  test("a local commit on the parent's branch that is not an unpushed slice merge still fails the door", () => {
+    const { s1 } = children({ s1: { "a.txt": "a\n" } });
+    const wt = w.ctx.paths.worktree("issue-1");
+    writeFileSync(join(wt, "stray.txt"), "x\n");
+    git(["add", "-A"], { cwd: wt });
+    git(["commit", "-q", "-m", "stray"], { cwd: wt });
+    const [, fin] = crossDoor(s1!, landReq("issue-1-s1"));
+    expect(fin.data.ok).toBe(false);
+    expect(fin.data.result).toMatchObject({ error: "story/issue-1 has local commits the remote lacks" });
   });
 
   test("a child made by makeChild lands into its parent's branch too", () => {

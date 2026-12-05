@@ -4,6 +4,9 @@
  * `story/<parent>` by sha (never forced) and mark the subject's PR merged. A conflict aborts the merge and fails
  * naming the files. The local parent ref moves with the merge, inside the parent's worktree.
  * Replay: the parent branch, locally and on the remote, contains the subject's head and the PR is merged.
+ * Retry after a failure between merge and push (a refused push, a crash): the local parent ref holds slice merges
+ * the remote lacks; when those are all this door's unpushed merges, the effect resets the local ref to the remote
+ * and merges again, for this slice and for any sibling, instead of refusing on "local commits the remote lacks".
  */
 import { forge, remote, storyBranch, type SubjectContext } from "../../runtime/context.ts";
 import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
@@ -36,6 +39,27 @@ function mergeCommitOf(repo: string, ref: string, head: string): string | undefi
     if (sha && later.includes(head)) return sha;
   }
   return undefined;
+}
+
+const mergeMessage = (slice: { id: string; title: string }, parentBranch: string): string =>
+  `Merge slice ${slice.id} (${slice.title}) into ${parentBranch}`;
+
+/**
+ * Whether every commit on `local`'s first-parent line that the remote's `remoteParent` lacks is a slice merge this
+ * door made (two parents, this door's message for `parentBranch`) and never pushed: a refused push or a crash
+ * between merge and push, this slice's or a sibling's. Such merges lose nothing when dropped: each one's later
+ * parent is a child head open-pr pushed, and that child's merge-into-parent merges it again on retry.
+ */
+function onlyUnpushedSliceMerges(repo: string, local: string, remoteParent: string, parentBranch: string): boolean {
+  const out = git(["log", "--first-parent", "--format=%P%x09%s", `${remoteParent}..${local}`], { cwd: repo });
+  const lines = out.split("\n").filter((x) => x !== "");
+  return (
+    lines.length > 0 &&
+    lines.every((line) => {
+      const [parents = "", subject = ""] = line.split("\t");
+      return parents.split(" ").length === 2 && subject.startsWith("Merge slice ") && subject.endsWith(` into ${parentBranch}`);
+    })
+  );
 }
 
 function contains(repo: string, ref: string, sha: string): boolean {
@@ -82,18 +106,23 @@ export const mergeIntoParentEffect: DoorEffect = {
     const remoteParent = r.fetch(p.parentBranch);
     if (remoteParent === undefined) return fail(req, `the remote has no ${p.parentBranch}`);
     const wt = ensureWorktree(ctx.repo, ctx.paths.worktree(p.rel.parent), p.parentBranch, r.trackingRef(p.parentBranch));
-    // the parent's local branch catches up with the remote (a sibling's merge from another checkout); never the other way
+    // a crash mid-merge leaves the parent's worktree merging: nothing of it was committed, so drop it
+    if (gitRaw(["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: wt }).code === 0) gitRaw(["merge", "--abort"], { cwd: wt });
+    // the parent's local branch catches up with the remote (a sibling's merge from another checkout); never the other way,
+    // except for slice merges this door made and never pushed (a refused push, a crash before it): those are dropped
+    // and merged again, so a failure between merge and push never blocks this slice's retry or a sibling's crossing
     const local = revParse(wt, "HEAD");
     if (local !== remoteParent) {
-      if (!contains(ctx.repo, remoteParent, local)) return fail(req, `${p.parentBranch} has local commits the remote lacks`);
-      git(["merge", "-q", "--ff-only", remoteParent], { cwd: wt });
+      if (contains(ctx.repo, remoteParent, local)) git(["merge", "-q", "--ff-only", remoteParent], { cwd: wt });
+      else if (onlyUnpushedSliceMerges(ctx.repo, local, remoteParent, p.parentBranch)) git(["reset", "-q", "--hard", remoteParent], { cwd: wt });
+      else return fail(req, `${p.parentBranch} has local commits the remote lacks`);
     }
     let merge: string;
     if (contains(ctx.repo, remoteParent, head)) {
       // merged and pushed before (a crash before the PR was marked): find that merge, never merge again
       merge = mergeCommitOf(ctx.repo, remoteParent, head) ?? remoteParent;
     } else {
-      const message = `Merge slice ${p.rel.slice.id} (${p.rel.slice.title}) into ${p.parentBranch}`;
+      const message = mergeMessage(p.rel.slice, p.parentBranch);
       const m = gitRaw(["merge", "--no-ff", "--no-edit", "-m", message, head], { cwd: wt });
       if (m.code !== 0) {
         const conflicts = git(["diff", "--name-only", "--diff-filter=U"], { cwd: wt })
