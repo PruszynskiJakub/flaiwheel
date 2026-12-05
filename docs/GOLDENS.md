@@ -1,12 +1,12 @@
 # flaiwheel v1: golden scenarios on paper
 
-Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff). Written before any interpreter code, from [SPEC.md](SPEC.md).
+Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff; D8: the brief as a map of input files). Written before any interpreter code, from [SPEC.md](SPEC.md).
 
 Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
 
 ## How to read this
 
-**Setup shared by every scenario** unless it says otherwise: a fresh repo with a bare remote. `test.sh` is `grep -qx ok ok.txt`. `.flaiwheel/repo.yaml` has `owner: you` and `checks: { tests: sh test.sh }`, and `crew.yaml` staffs every capability with `scripted`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0. No `by:` goal has `with:`, so every run uses its capability's default skill (`flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-decide`), inlined in the brief (scripted mode, SPEC §10.6); `explain` shows no skills. Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by `…`); what a brief must say is asserted as facts.
+**Setup shared by every scenario** unless it says otherwise: a fresh repo with a bare remote. `test.sh` is `grep -qx ok ok.txt`. `.flaiwheel/repo.yaml` has `owner: you` and `checks: { tests: sh test.sh }`, and `crew.yaml` staffs every capability with `scripted`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0. No `by:` goal has `with:`, so every run uses its capability's default skill (`flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-decide`), named in the brief by the path of its installed `SKILL.md`, never inlined (scripted mode `referenced`, SPEC §10.6); `explain` shows no skills. Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by `…`); what a brief and a run's input files (`runs/<run>/inputs/`, SPEC §10.2) must say is asserted as facts. In every scenario every brief is at most 4096 bytes and has its Rules and How to end whole.
 
 **Steps:**
 
@@ -144,7 +144,7 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Facts: one forge PR, merged; `waiting.md` named `ready-approved` after tick 4 and is empty at the end; three agent runs (writer, builder, judge, nothing else). The builder's brief says `Use the flaiwheel-build skill.` and has a `Skill flaiwheel-build` section; its worktree held `.claude/skills/flaiwheel-build/` with flaiwheel's marker, and the PR's diff has only `ok.txt` (nothing installed was committed). The judge's brief has a History line for `issue-1-r1` and `issue-1-r2`.
+Facts: one forge PR, merged; `waiting.md` named `ready-approved` after tick 4 and is empty at the end; three agent runs (writer, builder, judge, nothing else). The builder's brief says `Your method is the flaiwheel-build skill: read <home>/worktrees/issue-1/.claude/skills/flaiwheel-build/SKILL.md before anything else.`, its How to end opens with `Done when (flaiwheel-build):` and flaiwheel-build's `Done when:` text, and it has no `## Skill` section and no line of the skill's procedure; its worktree held `.claude/skills/flaiwheel-build/` with flaiwheel's marker, and the PR's diff has only `ok.txt` (nothing installed was committed). The judge's `inputs/history.md` has a line for `issue-1-r1` and `issue-1-r2`, and its brief names `history.md` but carries no History section; its `inputs/diff.patch` is the diff D1.
 
 ---
 
@@ -214,7 +214,7 @@ issue-1:33 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T2
 …  comments, up-to-date, waiting ready-approved · diff D2
 ```
 
-Facts: the brief of `issue-1-r4` names F1 and its title under Rework, and has History lines for `issue-1-r1` to `issue-1-r3`; `issue-1-r4` can't run `flaiwheel resolve` (exit 3, "resolve is a judge command"); one PR.
+Facts: the brief of `issue-1-r4` names F1 and its title under Rework and puts `rework.md` first in its reading order; its `inputs/rework.md` and `inputs/findings.md` hold F1 with its whole title, and its `inputs/history.md` has lines for `issue-1-r1` to `issue-1-r3`; the brief of `issue-1-r5` lists F1 under Rework as what `issue-1-r4`'s rework was for; `issue-1-r4` can't run `flaiwheel resolve` (exit 3, "resolve is a judge command"); one PR.
 
 ---
 
@@ -328,7 +328,7 @@ issue-1:33 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 (draft) at T2
 …
 ```
 
-Facts: one PR, and no forbidden term in its diff, title or body; the push happened only once (nothing reached the remote before the wall); the rework brief names the term and the file under Rework. The builder didn't run a check this time, so the policy ran it (`issue-1:27` has no "asked by").
+Facts: one PR, and no forbidden term in its diff, title or body; the push happened only once (nothing reached the remote before the wall); the rework brief names the term and the file under Rework, and its `inputs/rework.md` holds the door's whole result. The builder didn't run a check this time, so the policy ran it (`issue-1:27` has no "asked by").
 
 ---
 
@@ -584,7 +584,7 @@ issue-1:43 world observed pr-comments #1 · 0 open
 
 The builder's rework starts in the tick that plans it (SPEC §12); the judge, planned in the settle after that launch, starts on the next tick.
 
-Facts: exactly one builder rework for c1, though the comment stayed open for two more ticks after it (one rework per failure); the rework brief quotes the comment as data under Rework; the last tick plans nothing.
+Facts: exactly one builder rework for c1, though the comment stayed open for two more ticks after it (one rework per failure); the rework brief quotes the comment as data under Rework, and its `inputs/rework.md` holds the comment in full; the judge's brief (`issue-1-r5`) lists c1 under Rework as what `issue-1-r4`'s rework was for, and its `inputs/rework.md` quotes the comment too; the last tick plans nothing.
 
 ---
 
@@ -611,7 +611,7 @@ issue-1:16 runtime run.planned issue-1-r3 builder for code: due, never produced
 …
 ```
 
-Facts: status shows rework 0 of 2; the writer's brief carries the owner's note under Rework.
+Facts: status shows rework 0 of 2; the writer's brief carries the owner's note under Rework, and its `inputs/rework.md` holds the whole note.
 
 ---
 
