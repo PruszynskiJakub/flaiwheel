@@ -1,5 +1,5 @@
 /**
- * The kernel's own sensors (NOTES.md, chunk 3): `base` (key the base name, value its sha) and `branch`
+ * The kernel's own sensors (NOTES.md, chunk 3): `base` (key the subject's base, which its trigger declares; value its sha) and `branch`
  * (key `story/<subject>`, value `{ diff | null, tree, head, paths, size }`), and writing an observation only when
  * its value changed (SPEC §6).
  */

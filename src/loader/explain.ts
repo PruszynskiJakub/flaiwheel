@@ -116,7 +116,9 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
     const more: string[] = [];
     if (goal.rework) more.push(`rework ${goal.rework}`);
     if (goal.peopleLast) more.push(`people last: after ${goal.peopleLast.join(", ")}`);
-    if (!goal.rework && goal.producer.kind === "observe" && p.limitsText.wait) more.push(`wait ${p.limitsText.wait}`);
+    // an observation that waits on flaiwheel's own subjects has no wait limit (fanout-goals §4.6)
+    const ownSubjects = goal.producer.kind === "observe" && OBSERVATIONS[goal.producer.name]?.waitsOnSubjects === true;
+    if (!goal.rework && goal.producer.kind === "observe" && !ownSubjects && p.limitsText.wait) more.push(`wait ${p.limitsText.wait}`);
     if (more.length > 0) notes.push(more.join(", "));
     // a by: goal's skills, only where they differ from its capability's default (SPEC §11)
     if (goal.producer.kind === "by") {

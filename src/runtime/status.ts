@@ -15,7 +15,7 @@ import {
 import { readJournal } from "../journal/index.ts";
 import { capabilityOf, type Entry, type EntryOf, type FlatGraph } from "../schema/index.ts";
 import { OBSERVATIONS } from "../vocab/index.ts";
-import { knownSubjects, type Runtime } from "./repo.ts";
+import { knownSubjects, subjectBase, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { versionsText } from "./summary.ts";
 import { openQuestion } from "./waiting.ts";
@@ -79,7 +79,7 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
         const pr = new LocalForge(rt.paths.home).read(result.pr);
         return `PR #${result.pr}${pr?.draft ? " (draft)" : ""} at ${result.tree ?? "?"}`;
       }
-      if (g.producer.name === "update-branch") return `contains ${rt.config.base} ${fin?.data.versions.base ?? "?"}`;
+      if (g.producer.name === "update-branch") return `contains ${subjectBase(rt.config, entries)} ${fin?.data.versions.base ?? "?"}`;
       return result.summary ?? "done";
     }
     case "observe": {

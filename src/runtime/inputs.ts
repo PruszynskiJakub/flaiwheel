@@ -296,7 +296,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
       : "(the issue can't be read)",
     doText: typeof goal?.with?.do === "string" ? goal.with.do : undefined,
     checks: graph ? checksOnCode(graph) : [],
-    base: baseValue(h) ?? rt.config.base,
+    base: baseValue(h) ?? ctx.config.base,
     handoff: latestHandoff(h, run, ctx.paths.handoff),
     causes: causesOf(ctx, h, run),
     reReview: cap === "judge" && graph ? reReviewOf(ctx, h, graph, goal, run) : undefined,
@@ -370,7 +370,7 @@ function repoFile(s: RunState): string {
   const { rt, ctx } = s;
   const b = branchValue(s.h);
   const mod = CAPABILITY_MODULES[s.cap]!;
-  const out = [`# The repo, for ${s.run.run}`, "", `- repo: ${rt.repo}`, `- base: ${rt.config.base} at ${s.base}`];
+  const out = [`# The repo, for ${s.run.run}`, "", `- repo: ${rt.repo}`, `- base: ${ctx.config.base} at ${s.base}`];
   if (mod.runner === "worktree") out.push(`- your worktree: ${s.cwd}, branch ${storyBranch(ctx.subject)}`);
   if (mod.runner === "snapshot") out.push(`- your snapshot: ${s.cwd}, read-only, at the diff's head`);
   if (s.snapshot) out.push(`- the repo to read: ${s.snapshot}, a read-only snapshot at the base`);

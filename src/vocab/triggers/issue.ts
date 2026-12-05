@@ -20,6 +20,7 @@ export const issue: TriggerModule = {
   params: Params as z.ZodType<Record<string, unknown>>,
   wake: "tracker issue",
   subjectId: (i: TriggerIssue) => `issue-${i.number}`,
+  base: (_params, _relation, config) => config.base,
   matches(params, i, owner): MatchReason {
     const p = params as Params;
     if (p.unlabelled && i.labels.length > 0) return { matched: false, reason: `has labels (${i.labels.join(", ")})` };

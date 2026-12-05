@@ -82,7 +82,7 @@ function whereLine(s: RunState): string {
   const may = mod.mayChange.replace("<s>", s.ctx.subject);
   switch (mod.runner) {
     case "worktree":
-      return `You may change: ${may}. You work in ${s.cwd}, from ${s.rt.config.base} at ${shortId(s.base)}${s.start ? `; you start at ${shortId(s.start)}` : ""}.`;
+      return `You may change: ${may}. You work in ${s.cwd}, from ${s.ctx.config.base} at ${shortId(s.base)}${s.start ? `; you start at ${shortId(s.start)}` : ""}.`;
     case "snapshot":
       return `You change nothing. You work in ${s.cwd}, a read-only checkout at the diff's head.`;
     case "subject-folder":

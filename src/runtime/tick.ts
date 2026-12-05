@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runAlive, runTokens } from "../adapters/harness-claude.ts";
-import { JournalConflict } from "../journal/index.ts";
+import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
 import { goalStates, pinnedGraph, readHistory, step, type Action } from "../kernel/index.ts";
 import { compareSubjects, type FlatGraph, type Json } from "../schema/index.ts";
@@ -20,11 +20,11 @@ import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/is
 import { sha256 } from "../util/hash.ts";
 import { gitRaw } from "../util/git.ts";
 import { killTree } from "../util/proctree.ts";
-import { storyBranch, type SubjectContext } from "./context.ts";
+import { closedReason, storyBranch, type SubjectContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
 import { branchHead, evidenceHead, stopEndedRuns } from "./ended.ts";
 import { dropSnapshot, launchSubject } from "./launch.ts";
-import { knownSubjects, subjectContext, type Runtime } from "./repo.ts";
+import { knownSubjects, subjectContext, subjectTrigger, type Runtime } from "./repo.ts";
 import { baseSensor, branchSensorAt, lastObserved, recordObservation } from "./sensors.ts";
 import { pidAlive, takeSubjectLock } from "./subject-lock.ts";
 import { entryLine, type SummaryContext } from "./summary.ts";
@@ -214,6 +214,7 @@ export class Tick {
   reconcile(ctx: SubjectContext): void {
     ctx.journal.reload();
     this.out.flush(ctx);
+    if (this.endByTrigger(ctx)) return;
     // an ended run's work is over: its group is killed before anything else touches the subject
     const lingering = stopEndedRuns(ctx, readHistory(ctx.journal.entries));
     if (lingering.length > 0) {
@@ -246,6 +247,29 @@ export class Tick {
   }
 
   /**
+   * The trigger's end rule (fanout-goals §2, child-of): a subject whose parent closed in a way its trigger ends it
+   * for is closed (`abandoned`), its live run stopped first. The runtime's doing, not the kernel's: the parent's
+   * journal is another subject's. True when it closed the subject.
+   */
+  endByTrigger(ctx: SubjectContext): boolean {
+    const t = subjectTrigger(ctx.journal.entries);
+    if (!t?.trigger.endsWhen || !t.trigger.parentOf) return false;
+    const parent = t.trigger.parentOf(t.relation);
+    const parentReason = parent !== undefined ? closedReason(readJournal(ctx.paths, parent)) : undefined;
+    const end = parentReason !== undefined ? t.trigger.endsWhen(parentReason) : undefined;
+    if (end === undefined) return false;
+    for (const r of readHistory(ctx.journal.entries).runs) {
+      if (!r.started || r.end) continue;
+      const pidFile = ctx.paths.pid(r.run);
+      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
+      if (Number.isInteger(pid) && pid > 1 && pidAlive(-pid)) killTree(pid);
+    }
+    ctx.journal.append("runtime", { kind: "subject.closed", data: { reason: end }, note: `parent ${parent} closed ${parentReason}` });
+    this.out.flush(ctx);
+    return true;
+  }
+
+  /**
    * A detached run (claude) that is over and whose process group is gone: its snapshot is dropped, and its
    * `run.cost` recorded once if the CLI reported usage. `runs/<run>/done` marks it handled.
    */
@@ -268,7 +292,13 @@ export class Tick {
 
   // 3. Settle
 
-  private refresh(ctx: SubjectContext, graph: FlatGraph): void {
+  /**
+   * Observe what settle derives from. A base that flaiwheel moves itself (`story/<parent>`, which a sibling's
+   * landing moves in this same tick) is read again first, so up-to-date goes stale before anything merges on a
+   * stale view (fanout-goals §4.4).
+   */
+  refresh(ctx: SubjectContext, graph: FlatGraph): void {
+    if (ctx.config.base.startsWith("story/")) this.observeBase(ctx);
     // a branch with nothing of its own yet (the worktree was just cut, the run committed nothing) is not news:
     // its first observation is the first diff; after that an empty diff (a revert) is recorded like any change
     // a builder's evidence is for the branch at its end; a commit after the end is observed once that is recorded

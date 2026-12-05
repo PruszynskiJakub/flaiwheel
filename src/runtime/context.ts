@@ -83,4 +83,19 @@ export function subjectIssue(ctx: SubjectContext): number {
   return Number(/^issue-([0-9]+)/.exec(ctx.subject)?.[1]);
 }
 
+/**
+ * The relation value a subject's first entry carries for `trigger`: `observed` with the trigger's name as sensor
+ * (a child's `child-of` entry). Undefined for a subject started from a tracker issue.
+ */
+export function relationOf(entries: readonly Entry[], trigger: string): unknown {
+  const first = entries[0];
+  return first?.kind === "observed" && first.data.sensor === trigger ? first.data.value : undefined;
+}
+
+/** How a subject closed (`merged`, `landed`, `abandoned`, …); undefined while open. */
+export function closedReason(entries: readonly Entry[]): string | undefined {
+  const c = entries.findLast((e) => e.kind === "subject.closed");
+  return c?.kind === "subject.closed" ? c.data.reason : undefined;
+}
+
 export { storyBranch };
