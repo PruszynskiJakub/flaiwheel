@@ -1,9 +1,9 @@
 /**
  * `waiting.md` in the home (SPEC §12 step 5), rewritten at the end of every tick: every open wait for the owner,
- * open question and escalation, newest first, each with the command that answers it; then the waits on the world;
- * then the issues skipped as malformed. Empty when nothing waits.
+ * open question and escalation, newest first, each with the command that answers it; then the waits on the world
+ * (not the waits on flaiwheel's own subjects, fanout-goals §4.6); then the issues skipped as malformed. Empty when nothing waits.
  */
-import { goalStates, openEscalation, readHistory, type History } from "../kernel/index.ts";
+import { goalStates, openEscalation, readHistory, waitsOnSubjects, type History } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import type { Entry } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
@@ -41,8 +41,12 @@ export function waitingItems(subject: string, entries: readonly Entry[]): { owne
   }
   const q = openQuestion(h);
   if (q) owner.push({ at: Date.parse(q.at), seq: q.seq, text: `${subject} question from ${q.run}: ${JSON.stringify(q.question)} -> flaiwheel answer ${subject} <text>` });
+  const goals = new Map(graph.goals.map((g) => [g.name, g]));
   for (const [name, s] of goalStates(entries, graph)) {
     if (s.producing?.kind !== "wait") continue;
+    // a wait on flaiwheel's own subjects (a sibling, the children) is no wait on the world: nobody outside acts on it
+    const goal = goals.get(name);
+    if (s.producing.who === "world" && goal && waitsOnSubjects(goal)) continue;
     const w = h.waiting.get(name)?.at(-1);
     const v = w ? versionsText(entries, graph, name, w.data.versions) : "";
     const item = { at: Date.parse(s.producing.at), seq: s.producing.seq, text: `${subject} ${name}${v ? ` · ${v}` : ""}` };

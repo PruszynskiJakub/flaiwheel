@@ -66,13 +66,18 @@ function contains(repo: string, ref: string, sha: string): boolean {
   return gitRaw(["merge-base", "--is-ancestor", sha, ref], { cwd: repo }).code === 0;
 }
 
-function done(ctx: SubjectContext, req: DoorRequest, p: Parts, merge: string, pr: number, summary: string): DoorOutcome {
+/**
+ * The door's outcome. Its versions carry its implied `tree`, the tree of the subject's head it merged, not only
+ * the request's: a replay builds its request after the merge moved the subject's own base (`story/<parent>`), when
+ * the kernel derives no versions for the goal, and the done check compares the receipt against `tree`.
+ */
+function done(ctx: SubjectContext, req: DoorRequest, p: Parts, head: string, merge: string, pr: number, summary: string): DoorOutcome {
   const table = latestSplitTable(parentEntries(ctx, p.rel)) ?? p.rel.table;
   const slice = p.rel.slice.id;
   return {
     ok: true,
     result: { summary, slice, standsFor: standsFor(table, slice), merge, pr, parent: p.rel.parent, tree: treeOf(ctx.repo, merge) },
-    versions: req.versions,
+    versions: { ...req.versions, tree: treeOf(ctx.repo, head) },
   };
 }
 
@@ -89,7 +94,7 @@ export const mergeIntoParentEffect: DoorEffect = {
     const remoteHead = r.fetch(p.parentBranch);
     if (remoteHead === undefined || !contains(ctx.repo, remoteHead, head)) return undefined;
     const merge = mergeCommitOf(ctx.repo, remoteHead, head) ?? remoteHead;
-    return done(ctx, req, p, merge, pr.number, `already merged into ${p.parentBranch} (${merge.slice(0, 7)}), PR #${pr.number} merged`);
+    return done(ctx, req, p, head, merge, pr.number, `already merged into ${p.parentBranch} (${merge.slice(0, 7)}), PR #${pr.number} merged`);
   },
 
   effect(ctx, req) {
@@ -138,6 +143,6 @@ export const mergeIntoParentEffect: DoorEffect = {
       r.fetch(p.parentBranch);
     }
     if (pr.state === "open") f.merge(pr.number, req.key);
-    return done(ctx, req, p, merge, pr.number, `merged slice ${p.rel.slice.id} into ${p.parentBranch} (${merge.slice(0, 7)}), PR #${pr.number} merged`);
+    return done(ctx, req, p, head, merge, pr.number, `merged slice ${p.rel.slice.id} into ${p.parentBranch} (${merge.slice(0, 7)}), PR #${pr.number} merged`);
   },
 };

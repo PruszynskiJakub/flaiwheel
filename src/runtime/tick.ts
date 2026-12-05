@@ -16,6 +16,7 @@ import { goalStates, pinnedGraph, readHistory, step, type Action } from "../kern
 import { compareSubjects, type FlatGraph, type Json } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
 import { textProduct } from "../vocab/capabilities/ends/index.io.ts";
+import { OBSERVATIONS } from "../vocab/observations/index.ts";
 import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
 import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
@@ -338,10 +339,14 @@ export class Tick {
     if (branch && !(empty && !lastObserved(ctx.journal.entries, branch.sensor))) recordObservation(ctx, branch);
     const states = goalStates(ctx.journal.entries, graph);
     const done = new Set<string>();
+    const doneGoals = new Set(graph.done);
     for (const g of graph.goals) {
       if (g.producer.kind !== "observe" || done.has(g.producer.name)) continue;
       const st = states.get(g.name)?.state;
-      if (st === "off" || st === "blocked") continue;
+      // a done goal already read once is read again while blocked: done is judged on its own evidence
+      // (fanout-goals §4.1), and a base move in the same tick (often the merge itself) blocks it through up-to-date
+      const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, OBSERVATIONS[g.producer.name]?.sensor ?? g.producer.name) !== undefined;
+      if (st === "off" || (st === "blocked" && !readAgain)) continue;
       done.add(g.producer.name);
       const sensor = OBSERVATION_SENSORS[g.producer.name];
       if (sensor) recordObservation(ctx, sensor(ctx));

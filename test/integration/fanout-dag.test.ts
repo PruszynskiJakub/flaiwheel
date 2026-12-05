@@ -277,9 +277,16 @@ test("dag-diamond", () => {
   const s3b = d.where(/^issue-1-s3:\d+ runtime run\.started issue-1-s3-r\d+ builder /);
   expect(s3b.tick).toBe(s2b.tick);
 
-  // s4's deps-merged: 1 of 2 covered, then 2 of 2 (holds)
+  // s4's deps-merged: 1 of 2 covered, then 2 of 2 (holds). An observation is written only when its value changes
+  // (SPEC §6) and settle takes subjects in order (SPEC §12), so when s2 and s3 land in one tick (identical scripts
+  // started together) s4, settled after both, reads 2 of 2 at once: there is no 1-of-2 value to record (NOTES.md,
+  // fan-out experiment heading). Either way s4 holds only once both have landed.
   const s4Deps = (observedValues(cw, "issue-1-s4", "deps-merged") as { needs: string[]; covered: string[] }[]).map((v) => v.covered.length);
-  expect(s4Deps).toEqual([0, 1, 2]);
+  const s2Landed = d.where(/^issue-1-s2:\d+ runtime subject\.closed landed$/);
+  const s3Landed = d.where(/^issue-1-s3:\d+ runtime subject\.closed landed$/);
+  expect(s4Deps).toEqual(s2Landed.tick === s3Landed.tick ? [0, 2] : [0, 1, 2]);
+  const s4Holds = d.where(/^issue-1-s4:\d+ world observed deps-merged .*"covered":\["s2","s3"\]/);
+  expect(s4Holds.at).toBeGreaterThan(Math.max(s2Landed.at, s3Landed.at));
 
   // story/issue-1-s4 holds both s2's and s3's merges
   const s4Head = remoteRef(cw, "refs/heads/story/issue-1-s4");
