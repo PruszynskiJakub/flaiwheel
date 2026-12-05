@@ -1,0 +1,54 @@
+diff --git a/src/index.js b/src/index.js
+index c4586c3..4da83b1 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -1,3 +1,4 @@
+ // Public entry point of textkit: one re-export per module, alphabetical.
+ export { capitalize } from "./capitalize.js";
++export { slugify } from "./slugify.js";
+ export { truncate } from "./truncate.js";
+diff --git a/src/slugify.js b/src/slugify.js
+new file mode 100644
+index 0000000..1f07481
+--- /dev/null
++++ b/src/slugify.js
+@@ -0,0 +1,6 @@
++export function slugify(text) {
++  return String(text)
++    .toLowerCase()
++    .replace(/[^a-z0-9]+/g, "-")
++    .replace(/^-+|-+$/g, "");
++}
+diff --git a/src/slugify.test.js b/src/slugify.test.js
+new file mode 100644
+index 0000000..d66b167
+--- /dev/null
++++ b/src/slugify.test.js
+@@ -0,0 +1,27 @@
++import { test, expect } from "bun:test";
++import { slugify } from "./index.js";
++
++test("joins lower-cased words with a dash", () => {
++  expect(slugify("Hello World")).toBe("hello-world");
++});
++
++test("trims and collapses runs of spaces", () => {
++  expect(slugify("  Hello   World  ")).toBe("hello-world");
++});
++
++test("punctuation separates words", () => {
++  expect(slugify("Hello, World!")).toBe("hello-world");
++});
++
++test("consecutive separators collapse to one dash", () => {
++  expect(slugify("a -- b")).toBe("a-b");
++});
++
++test("already slugged text is lower-cased", () => {
++  expect(slugify("Already-Slugged")).toBe("already-slugged");
++});
++
++test("empty or punctuation-only input gives empty slug", () => {
++  expect(slugify("")).toBe("");
++  expect(slugify("!!!")).toBe("");
++});

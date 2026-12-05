@@ -2,7 +2,7 @@
 
 Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief, handoff, hooks: NOTES.md, Rulings 2026-12-05; the brief as a map of input files: Rulings 2026-12-05, D8; tool policy at the harness, skills by name: Rulings 2026-12-05, D9-D10).
 
-This is the contract v1 is built against. When code and this file disagree, this file wins. The design and its reasons are in [goal-policies.md](../wiki/explorations/goal-policies.md); its rulings are in [decisions/goal-policies.md](../wiki/decisions/goal-policies.md). This file says only what to build. If something here is ambiguous, pick the simplest reading, write it down in `NOTES.md`, and carry on.
+This is the contract v1 is built against. When code and this file disagree, this file wins. The design and its reasons are in [goal-policies.md](wiki/explorations/goal-policies.md); its rulings are in [decisions/goal-policies.md](wiki/decisions/goal-policies.md). This file says only what to build. If something here is ambiguous, pick the simplest reading, write it down in `NOTES.md`, and carry on.
 
 The expected behaviour, scenario by scenario, is in [GOLDENS.md](GOLDENS.md).
 
