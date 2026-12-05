@@ -5,7 +5,7 @@
  * that was crossed stays crossed.
  */
 import { readHistory } from "../kernel/index.ts";
-import type { FlatGoal, FlatGraph } from "../schema/index.ts";
+import { isSubjectId, type FlatGoal, type FlatGraph } from "../schema/index.ts";
 import { canonical } from "../util/hash.ts";
 import { defaultSkillOf } from "../vocab/capabilities/params.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
@@ -78,7 +78,7 @@ export function pinDiffLine(rt: Runtime, subject: string, pinned: FlatGraph): st
 }
 
 export function migrate(rt: Runtime, subject: string): CommandResult {
-  if (!/^issue-[1-9][0-9]*$/.test(subject)) return failed(`not a subject: ${subject}`, 2);
+  if (!isSubjectId(subject)) return failed(`not a subject: ${subject}`, 2);
   const ctx = subjectContext(rt, subject);
   if (ctx.journal.entries.length === 0) return failed(`no subject ${subject}`);
   return withRetry(ctx, () => {

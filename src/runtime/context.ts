@@ -74,9 +74,13 @@ function refExists(repo: string, ref: string): boolean {
   return gitRaw(["rev-parse", "--verify", "-q", `${ref}^{commit}`], { cwd: repo }).code === 0;
 }
 
-/** The issue number of a subject (`issue-<n>`). */
-export function issueNumber(subject: string): number {
-  return Number(subject.slice("issue-".length));
+/**
+ * The tracker issue a subject belongs to: `subject.started.data.issue` from its journal (a child subject
+ * `issue-<n>-<slice>` shares its parent's issue). Before the subject started, the number in its id.
+ */
+export function subjectIssue(ctx: SubjectContext): number {
+  for (const e of ctx.journal.entries) if (e.kind === "subject.started") return e.data.issue;
+  return Number(/^issue-([0-9]+)/.exec(ctx.subject)?.[1]);
 }
 
 export { storyBranch };

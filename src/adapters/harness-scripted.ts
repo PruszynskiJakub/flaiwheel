@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync
 import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { readJournal } from "../journal/index.ts";
-import { capabilityOf } from "../schema/index.ts";
+import { capabilityOf, isSubjectId } from "../schema/index.ts";
 import { ensureDir, homePaths } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
 import { skillModeOf, type Guarantee, type Harness, type HarnessResult, type RunSpec, type SkillMode } from "./harness.ts";
@@ -51,9 +51,9 @@ export function scriptIndex(home: string, run: string, key: string, agents: Agen
   if (!existsSync(paths.journalsDir)) return 0;
   const files = readdirSync(paths.journalsDir);
   for (const f of files) {
-    const m = /^(issue-[1-9][0-9]*)\.jsonl$/.exec(f);
-    if (!m) continue;
-    for (const e of readJournal(paths, m[1]!)) {
+    const id = f.endsWith(".jsonl") ? f.slice(0, -".jsonl".length) : "";
+    if (!isSubjectId(id)) continue;
+    for (const e of readJournal(paths, id)) {
       if (e.kind === "run.started" && e.data.run !== run && scriptKey(agents, e.data.capability) === key) n++;
     }
   }

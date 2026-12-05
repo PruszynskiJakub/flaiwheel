@@ -4,7 +4,7 @@
  * Replay finds a PR for the subject and the remote branch at the head commit.
  */
 import type { Json } from "../../schema/index.ts";
-import { baseRef, forge, issueNumber, remote, storyBranch, type SubjectContext } from "../../runtime/context.ts";
+import { baseRef, forge, remote, subjectIssue, storyBranch, type SubjectContext } from "../../runtime/context.ts";
 import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
 import { gitRaw, git, GitError, revParse, treeOf } from "../../util/git.ts";
 import { branchExists } from "../../util/worktree.ts";
@@ -14,7 +14,7 @@ import { describeWall, diffSources, scanWall, withPaths, type WallSource } from 
 export function prText(ctx: SubjectContext): { title: string; body: string } {
   const started = ctx.journal.entries.find((e) => e.kind === "subject.started");
   const title = started?.kind === "subject.started" && started.data.title !== "" ? started.data.title : ctx.subject;
-  return { title, body: `Closes #${issueNumber(ctx.subject)}.\n\nOpened by flaiwheel for ${ctx.subject}.\n` };
+  return { title, body: `Closes #${subjectIssue(ctx)}.\n\nOpened by flaiwheel for ${ctx.subject}.\n` };
 }
 
 /** The diff `<base>...<head>` as wall sources: each changed file's path and added lines. `head`: a commit. */

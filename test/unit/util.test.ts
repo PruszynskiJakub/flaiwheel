@@ -64,11 +64,20 @@ describe("home (§13)", () => {
     expect(() => p.runDir("../issue-1-r1")).toThrow(/not a run id/);
     expect(() => p.snapshot("issue-1")).toThrow(/not a run id/);
   });
+  test("home path for issue-1-s1 resolves inside the home (a child subject, fan-out)", () => {
+    const p = homePaths("/h");
+    expect(p.journal("issue-1-s1")).toBe("/h/journals/issue-1-s1.jsonl");
+    expect(p.worktree("issue-1-s1")).toBe("/h/worktrees/issue-1-s1");
+    expect(p.subjectDir("issue-1-s1")).toBe("/h/subjects/issue-1-s1");
+    expect(p.runDir("issue-1-s1-r2")).toBe("/h/runs/issue-1-s1-r2");
+    for (const bad of ["issue-1-s1/../x", "issue-1/s1", "issue-1-S1", "issue-1-r2"]) expect(() => p.journal(bad)).toThrow(/not a subject id/);
+  });
 });
 
 describe("ids", () => {
   test("subjectOfRun and capabilityOf", () => {
     expect(subjectOfRun("issue-12-r3")).toBe("issue-12");
+    expect(subjectOfRun("issue-12-s1-r3")).toBe("issue-12-s1");
     expect(capabilityOf("judge/security")).toBe("judge");
   });
   test("git identity is fixed and system config off", () => {

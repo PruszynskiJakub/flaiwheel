@@ -123,7 +123,7 @@ export class CliWorld {
 
 /** Journal lines only (no agent output), without the seq: `<author> <kind> <summary>`. */
 export function entryLines(out: string[]): string[] {
-  return out.filter((l) => /^issue-\d+:\d+ /.test(l));
+  return out.filter((l) => /^issue-\d+(-[a-z][a-z0-9]*)?:\d+ /.test(l));
 }
 
 /** The scripts of GOLDENS 1: a writer writes spec.md, a builder commits ok.txt and checks, a judge ends ok. */

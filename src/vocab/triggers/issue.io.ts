@@ -3,7 +3,7 @@
  * issue is skipped and listed, never fatal); `issueSensor` is the `issue` sensor the kernel reads
  * (value `{ labels, assignee }`, key the issue number).
  */
-import { tracker, issueNumber, type RepoContext } from "../../runtime/context.ts";
+import { tracker, subjectIssue, type RepoContext } from "../../runtime/context.ts";
 import type { Sensor } from "../../runtime/effects.ts";
 import type { TriggerIssue } from "../types.ts";
 
@@ -20,7 +20,7 @@ export function listIssues(ctx: RepoContext): IssueListing[] {
 }
 
 export const issueSensor: Sensor = (ctx) => {
-  const n = issueNumber(ctx.subject);
+  const n = subjectIssue(ctx);
   const r = tracker(ctx).read(n);
   if (!r?.ok) return undefined;
   return { sensor: "issue", key: String(n), value: { labels: r.issue.labels, assignee: r.issue.assignee } };

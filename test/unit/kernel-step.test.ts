@@ -3,9 +3,19 @@
  * Journals are built with the simulator's `add` (validated entries) or played up to a point and then edited.
  */
 import { describe, expect, test } from "bun:test";
-import { formatDuration, openBlocking, producedGoalOf, readHistory, reworkCount, type Action } from "../../src/kernel/index.ts";
+import {
+  formatDuration,
+  openBlocking,
+  producedGoalOf,
+  readHistory,
+  reworkCount,
+  step,
+  waitsOnSubjects,
+  type Action,
+} from "../../src/kernel/index.ts";
 import type { FlatGraph } from "../../src/schema/index.ts";
-import { DAY, Sim } from "../helpers/kernel-sim.ts";
+import { OBSERVATIONS, type ObservationModule } from "../../src/vocab/index.ts";
+import { bare, DAY, kinds, Sim } from "../helpers/kernel-sim.ts";
 import { graphOf, load, MIGRATIONS } from "../helpers/load.ts";
 
 /** A conditional judge goal behind `ready-approved` (people last), off unless auth/** changed. */
@@ -767,6 +777,150 @@ describe("findings", () => {
     ];
     s.tick();
     expect(s.entries.find((e) => e.kind === "evidence" && e.data.goal === "review")!.data).toMatchObject({ ok: true, detail: { open: [], diff: "D1" } });
+  });
+});
+
+/** A copy of a graph with one goal changed. */
+function withGoal(g: FlatGraph, name: string, change: (goal: FlatGraph["goals"][number]) => FlatGraph["goals"][number]): FlatGraph {
+  return { ...g, goals: g.goals.map((x) => (x.name === name ? change(x) : x)) };
+}
+
+/** Played up to `ready` crossed ok and `merged` waiting for the world. */
+function atReadyCrossed(): Sim {
+  const s = atReadyApproved();
+  s.approve("ready-approved");
+  s.tick();
+  return s;
+}
+
+describe("fan-out general rules (fanout-goals §4)", () => {
+  test("done closes on own evidence: merged observed holds while up-to-date is stale after an observed base move", () => {
+    const s = atReadyCrossed();
+    s.merge();
+    s.observe(); // observed pr-merged merged
+    s.pushBase(); // merging moves the base, as a real forge would
+    s.observe(); // observed base C2
+    const st = s.states();
+    expect(st.get("up-to-date")!.state).toBe("due");
+    expect(st.get("merged")!.state).toBe("blocked");
+    expect(s.step()).toEqual([{ type: "close", reason: "merged" }]);
+  });
+
+  test("a done door goal with ok current evidence closes even when an upstream goal went stale", () => {
+    const s = atReadyCrossed();
+    s.pushBase();
+    s.observe();
+    const g = { ...story(), done: ["ready"] };
+    expect(s.states().get("ready")!.state).toBe("blocked"); // holding stays transitive for states
+    expect(step(s.entries, g, s.now)).toEqual([{ type: "close", reason: "ready" }]);
+  });
+
+  test("a done goal that is off never closes", () => {
+    const s = atReadyCrossed();
+    const g = { ...withGoal(story(), "ready", (x) => ({ ...x, if: ["labels(never)"] })), done: ["ready"] };
+    expect(types(step(s.entries, g, s.now))).not.toContain("close ready");
+    expect(step(s.entries, g, s.now).some((a) => a.type === "close")).toBe(false);
+  });
+
+  test("approving an escalation raised by a failed door with no rework makes the door due again (no re-escalation)", () => {
+    // fanout-goals §4.2: already built (NOTES, Chunk 3: a failure without rework is handled by the escalation about it)
+    const s = atReadyApproved();
+    s.failDoor.ready = "the forge said no";
+    s.approve("ready-approved");
+    s.settle();
+    expect(s.log.at(-2)).toBe("29 escalated ready failed (the forge said no), no rework");
+    s.approve("escalation");
+    const st = s.states().get("ready")!;
+    expect(st.state).toBe("due");
+    expect(st.dueReason).toBe("due again after escalation");
+    const actions = s.step();
+    expect(actions.some((a) => a.type === "escalate")).toBe(false);
+    expect(actions).toMatchObject([{ type: "cross_door", goal: "ready", key: "issue-1/ready/2" }]);
+    s.settle();
+    expect(kinds(s.log, "escalated")).toEqual(["escalated ready failed (the forge said no), no rework"]);
+  });
+
+  test("waitsOnSubjects observation pending beyond limits.wait does not escalate; a plain observation still does", () => {
+    const s = atReadyCrossed();
+    expect(s.states().get("merged")!.producing).toMatchObject({ kind: "wait", who: "world" });
+    s.advance(3 * DAY + 1);
+    expect(types(s.step())).toEqual(["escalate merged"]);
+    // the same goal over a module that waits on subjects (a fixture registered in the registry for this test)
+    const registry = OBSERVATIONS as Record<string, ObservationModule>;
+    registry["subjects-fixture"] = { ...OBSERVATIONS["pr-merged"]!, name: "subjects-fixture", waitsOnSubjects: true };
+    try {
+      const g = withGoal(story(), "merged", (x) => ({ ...x, producer: { kind: "observe", name: "subjects-fixture" } }));
+      expect(waitsOnSubjects(g.goals.find((x) => x.name === "merged")!)).toBe(true);
+      expect(waitsOnSubjects(story().goals.find((x) => x.name === "merged")!)).toBe(false);
+      expect(step(s.entries, g, s.now)).toEqual([]);
+    } finally {
+      delete registry["subjects-fixture"];
+    }
+  });
+
+  test("builder rework with no produced goal: evidence is stale once code moves", () => {
+    // the loader now accepts rework: builder over by: builder/x (a code producer of another skill); producedGoalOf
+    // finds no by: builder goal, so the rework's evidence is written against the reacting goal with no versions
+    const g = withGoal(story(), "code", (x) => ({ ...x, producer: { kind: "by", name: "builder/x" } }));
+    const s = new Sim(g);
+    s.checkOk = (tree) => tree !== "T1";
+    s.agents.builder = [
+      ({ sim, run }) => {
+        sim.agentCommit();
+        sim.agentCheck(run); // tests failed at T1
+        sim.agentEnd(run);
+      },
+      ({ sim, run }) => {
+        sim.agentCommit(); // D2 T2, no check of its own
+        sim.agentEnd(run);
+      },
+    ];
+    s.start();
+    s.tick();
+    s.approve("spec-approved");
+    s.tick();
+    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r3 builder for tests: failed \(tests failed\), rework 1 of 2$/);
+    expect(producedGoalOf({ goal: "tests", capability: "builder" }, g)).toBeUndefined();
+    const lines = bare(s.tick());
+    // the attested evidence lands on tests with no versions: never at tests' current versions ({ code: T2 })
+    expect(lines).toContain("evidence tests ok {}");
+    expect(lines).toContain('evidence tests ok {"code":"T2"}'); // the check ran again on the moved code
+    const st = s.states().get("tests")!;
+    expect(st.state).toBe("holds");
+    expect(st.held!.versions).toEqual({ code: "T2" });
+  });
+
+  test("builder rework with no produced goal that moves nothing: the failure lapses through the ended rework run", () => {
+    const g = withGoal(story(), "code", (x) => ({ ...x, producer: { kind: "by", name: "builder/x" } }));
+    const s = new Sim(g);
+    s.checkOk = (tree) => tree !== "T1";
+    s.agents.builder = [
+      ({ sim, run }) => {
+        sim.agentCommit();
+        sim.agentCheck(run);
+        sim.agentEnd(run);
+      },
+      ({ sim, run }) => sim.agentEnd(run), // commits nothing new
+    ];
+    s.start();
+    s.tick();
+    s.approve("spec-approved");
+    s.tick();
+    s.settle();
+    const h = readHistory(s.entries);
+    const r3 = h.runs.find((r) => r.run === "issue-1-r3")!;
+    expect(r3.planned.data.rework).toBe(true);
+    // launch r3 by hand and record its evidence
+    s.add("run.started", "runtime", { run: "issue-1-r3", capability: "builder", harness: "scripted", model: null, runner: "worktree", cwd: "/x", versions: {} });
+    s.agentEnd("issue-1-r3");
+    const rec = s.step();
+    expect(rec).toMatchObject([{ type: "record_evidence", goal: "tests", ok: true, versions: {} }]);
+    s.exec(rec[0]!);
+    const st = s.states().get("tests")!;
+    expect(st.held!.ok).toBe(false); // the attested ok is at no current version; the failure at T1 is still current
+    expect(st.state).toBe("due");
+    expect(st.dueReason).toBe("due again after rework issue-1-r3");
+    expect(types(s.step())).toEqual(["run_check tests"]);
   });
 });
 

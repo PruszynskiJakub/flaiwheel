@@ -5,7 +5,9 @@ import {
   formatZodError,
   Json,
   Name,
+  RUN_RE,
   RunId,
+  SUBJECT_SRC,
   SubjectId,
   subjectOfRun,
   Versions,
@@ -21,7 +23,7 @@ export const Author = z.union([
   z.literal("runtime"),
   z.literal("world"),
   z.literal("owner"),
-  z.templateLiteral(["agent:", z.string().regex(/^issue-[1-9][0-9]*-r[1-9][0-9]*$/)]),
+  z.templateLiteral(["agent:", z.string().regex(RUN_RE)]),
 ]);
 
 export function authorClass(author: Author): AuthorClass {
@@ -40,7 +42,7 @@ const Outcome = z.enum(["accept", "needs-info", "duplicate", "wont-fix"]);
 export type Outcome = z.infer<typeof Outcome>;
 const DiffId = z.string().min(1);
 const FindingId = z.string().regex(/^F[1-9][0-9]*$/, "must be F<n>");
-const DoorKey = z.string().regex(/^issue-[1-9][0-9]*\/[a-z][a-z0-9-]*\/[1-9][0-9]*$/, "must be <subject>/<goal>/<n>");
+const DoorKey = z.string().regex(new RegExp(`^${SUBJECT_SRC}/[a-z][a-z0-9-]*/[1-9][0-9]*$`), "must be <subject>/<goal>/<n>");
 
 export const ENTRY_DATA = {
   observed: z.strictObject({ sensor: Name, key: z.string().min(1), value: Json }),

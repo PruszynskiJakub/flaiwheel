@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { loadRepo } from "../config/read.ts";
 import type { LoadResult } from "../loader/index.ts";
-import type { RepoFile } from "../schema/index.ts";
+import { compareSubjects, isSubjectId, type RepoFile } from "../schema/index.ts";
 import { envClock, type Clock } from "../util/clock.ts";
 import { homePaths, repoPaths, resolveHome, type HomePaths } from "../util/fs.ts";
 import { SubjectJournal, type RepoContext, type SubjectContext } from "./context.ts";
@@ -44,13 +44,13 @@ export function subjectContext(rt: RepoContext & { clock: Clock }, subject: stri
   return { repo: rt.repo, paths: rt.paths, config: rt.config, subject, journal: new SubjectJournal(rt.paths, subject, rt.clock) };
 }
 
-/** Every subject with a journal in the home, by issue number. */
+/** Every subject with a journal in the home (children `issue-<n>-<slice>` too), in subject order. */
 export function knownSubjects(paths: HomePaths): string[] {
   if (!existsSync(paths.journalsDir)) return [];
   return readdirSync(paths.journalsDir)
-    .map((f) => /^(issue-[1-9][0-9]*)\.jsonl$/.exec(f)?.[1])
-    .filter((s): s is string => s !== undefined)
-    .sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)));
+    .map((f) => (f.endsWith(".jsonl") ? f.slice(0, -".jsonl".length) : undefined))
+    .filter((s): s is string => s !== undefined && isSubjectId(s))
+    .sort(compareSubjects);
 }
 
 /** `src/cli.ts`, for the `flaiwheel` shim a run gets first on PATH. */

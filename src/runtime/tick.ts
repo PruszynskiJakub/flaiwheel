@@ -13,7 +13,7 @@ import { runAlive, runTokens } from "../adapters/harness-claude.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
 import { goalStates, pinnedGraph, readHistory, step, type Action } from "../kernel/index.ts";
-import type { FlatGraph, Json } from "../schema/index.ts";
+import { compareSubjects, type FlatGraph, type Json } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
 import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
 import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/issue.io.ts";
@@ -73,7 +73,7 @@ class Printer {
   }
 }
 
-class Tick {
+export class Tick {
   private readonly contexts = new Map<string, SubjectContext>();
   private readonly releases: (() => void)[] = [];
   private readonly busy = new Set<string>();
@@ -110,14 +110,14 @@ class Tick {
     for (const r of this.releases.splice(0)) r();
   }
 
-  /** Open subjects this tick holds, by issue number. */
+  /** Open subjects this tick holds: by issue number, the parent before its children, slices in natural order. */
   open(): SubjectContext[] {
     return [...this.contexts.values()]
       .filter((c) => {
         const h = readHistory(c.journal.entries);
         return h.started !== undefined && !h.closed;
       })
-      .sort((a, b) => Number(a.subject.slice(6)) - Number(b.subject.slice(6)));
+      .sort((a, b) => compareSubjects(a.subject, b.subject));
   }
 
   now(): number {

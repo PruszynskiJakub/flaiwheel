@@ -7,7 +7,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readJournal } from "../../src/journal/index.ts";
+import { openRuntime, subjectContext, type Runtime } from "../../src/runtime/repo.ts";
 import { takeSubjectLock } from "../../src/runtime/subject-lock.ts";
+import { Tick } from "../../src/runtime/tick.ts";
 import { homePaths } from "../../src/util/fs.ts";
 import { git } from "../../src/util/git.ts";
 import { CLI, CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
@@ -336,5 +339,45 @@ describe("the tick (SPEC §12)", () => {
     expect(text).not.toContain("é");
     expect(text).toContain("## How to end");
     expect(readFileSync(join(w.home, "runs", "issue-1-r1", "inputs", "issue.md"), "utf8")).toContain(body);
+  }, 60_000);
+});
+
+/** A hand-made started subject: `observed issue` and `subject.started` under story, issue #1's (a child shares it). */
+function handMade(rt: Runtime, subject: string, issue: number): void {
+  const graph = rt.load.policies.find((p) => p.name === "story")!.graph!;
+  const j = subjectContext(rt, subject).journal;
+  j.append("world", { kind: "observed", data: { sensor: "issue", key: String(issue), value: { labels: ["flaiwheel"], assignee: "you" } } });
+  j.append("runtime", { kind: "subject.started", data: { policy: "story", graph, issue, title: `subject ${subject}`, owner: "you" } });
+}
+
+describe("child subjects issue-<n>-<slice> (fan-out experiment)", () => {
+  test("open() orders issue-1, issue-1-s1, issue-1-s2, issue-1-s10, issue-2", () => {
+    w = new CliWorld();
+    const rt = openRuntime(w.env(), w.repo);
+    for (const [id, n] of [["issue-2", 2], ["issue-1-s10", 1], ["issue-1-s2", 1], ["issue-1", 1], ["issue-1-s1", 1]] as const) handMade(rt, id, n);
+    const t = new Tick(rt, () => {});
+    try {
+      for (const id of ["issue-2", "issue-1-s10", "issue-1-s2", "issue-1", "issue-1-s1"]) expect(t.subject(id)).toBeDefined();
+      expect(t.open().map((c) => c.subject)).toEqual(["issue-1", "issue-1-s1", "issue-1-s2", "issue-1-s10", "issue-2"]);
+    } finally {
+      t.release();
+    }
+  });
+
+  test("reject issue-1-s1 escalation is accepted by the owner command", () => {
+    w = new CliWorld();
+    const rt = openRuntime(w.env(), w.repo);
+    handMade(rt, "issue-1-s1", 1);
+    const j = subjectContext(rt, "issue-1-s1").journal;
+    j.append("runtime", { kind: "escalated", data: { reason: "run issue-1-s1-r1 stuck: no way" } });
+    j.append("runtime", { kind: "waiting", data: { goal: "escalation", who: "owner", versions: {} } });
+    expect(w.ok(["reject", "issue-1-s1", "escalation", "--note", "drop it"])).toEqual(["rejected escalation (issue-1-s1:5)"]);
+    const last = readJournal(homePaths(w.home), "issue-1-s1").at(-1)!;
+    expect(last).toMatchObject({ subject: "issue-1-s1", author: "owner", kind: "decided", data: { goal: "escalation", verdict: "reject" } });
+    // the tick sees the child journal and closes it abandoned
+    expect(entryLines(w.tick()).filter((l) => l.startsWith("issue-1-s1:"))).toEqual([
+      expect.stringMatching(/^issue-1-s1:6 world observed base main [0-9a-f]+$/),
+      "issue-1-s1:7 runtime subject.closed abandoned",
+    ]);
   }, 60_000);
 });

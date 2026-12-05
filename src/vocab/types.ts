@@ -100,6 +100,11 @@ export interface ObservationModule extends ProducerRules {
   state(value: unknown): ObservedState;
   /** One line for a value, for failure texts and wait escalations: `1 open: c1`, `PR #1 not merged`. Pure. */
   describe(key: string, value: unknown): string;
+  /**
+   * It waits on flaiwheel's own subjects, not on the world: a wait on it never counts against `limits.wait`
+   * (each subject it waits on has its own limits; fanout-goals §4.6).
+   */
+  waitsOnSubjects?: boolean;
 }
 
 /** What a trigger sees of an issue. */

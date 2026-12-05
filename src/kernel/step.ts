@@ -22,7 +22,7 @@ import {
   type RunInfo,
 } from "./history.ts";
 import { branchValue, valueText } from "./products.ts";
-import { analyze, skippedAtStart, type Analysis, type GoalState } from "./states.ts";
+import { analyze, ownEvidenceHolds, skippedAtStart, type Analysis, type GoalState } from "./states.ts";
 
 export type Action =
   | { type: "close"; reason: string }
@@ -183,6 +183,11 @@ function reworkLimitReached(a: Analysis, s: GoalState): boolean {
   return reworkCount(a.history) >= limit && !approvedFor(a.history, s.failure.held.seq);
 }
 
+/** An observe goal whose observation waits on flaiwheel's own subjects: no `limits.wait` (fanout-goals §4.6). */
+export function waitsOnSubjects(g: FlatGoal): boolean {
+  return g.producer.kind === "observe" && OBSERVATIONS[g.producer.name]?.waitsOnSubjects === true;
+}
+
 /** The fixed behaviour's escalations, in order; the first that applies (SPEC §7.4). */
 function fixedEscalation(a: Analysis, now: number): Action | undefined {
   const h = a.history;
@@ -217,6 +222,7 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
     for (const g of a.graph.goals) {
       const s = a.states.get(g.name)!;
       if (s.producing?.kind !== "wait") continue;
+      if (waitsOnSubjects(g)) continue;
       const start = Math.max(Date.parse(s.producing.at), approved ? atMs(approved) : -Infinity);
       if (now - start <= limits.wait) continue;
       let reason = `${g.name} waited ${formatDuration(limits.wait)} for ${s.producing.who === "owner" ? "the owner" : "the world"}`;
@@ -365,8 +371,12 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Act
   if (skippedAtStart(h, graph)) return [{ type: "close", reason: "skipped" }];
   const a = analyze(h, graph);
 
-  // 1. a done goal holds
-  for (const d of graph.done) if (a.states.get(d)?.state === "holds") return [{ type: "close", reason: d }];
+  // 1. a done goal holds, judged on its own evidence (fanout-goals §4.1): a done goal whose evidence holds at
+  // the current versions closes even while a goal it stands on went stale (merging moves the base)
+  for (const d of graph.done) {
+    const g = graph.goals.find((x) => x.name === d);
+    if (g && ownEvidenceHolds(a, g)) return [{ type: "close", reason: d }];
+  }
 
   // an escalation decided: rejected closes; approved resets (derived from the journal)
   if (escalationDecision(h)?.data.verdict === "reject") return [{ type: "close", reason: "abandoned" }];

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  compareSubjects,
+  RunId,
+  SubjectId,
+  subjectOfRun,
   CAPABILITY_ONLY,
   ENTRY_AUTHOR,
   ENTRY_KINDS,
@@ -102,6 +106,37 @@ describe("envelope", () => {
   test("a data run of another subject fails", () => {
     const data = { run: "issue-2-r1" };
     expect(validateEntry(envelope("run.crashed", { data })).ok).toBe(false);
+  });
+});
+
+describe("child subject ids (fan-out: issue-<n>-<slice>)", () => {
+  test("issue-1-s1 is a SubjectId", () => {
+    expect(SubjectId.safeParse("issue-1-s1").success).toBe(true);
+    expect(SubjectId.safeParse("issue-12-api2").success).toBe(true);
+    expect(SubjectId.safeParse("issue-1-r").success).toBe(true); // `r` alone is not r<digits>
+    expect(SubjectId.safeParse("issue-1-r2b").success).toBe(true);
+  });
+  test("issue-1-r2 refused as a subject", () => {
+    expect(SubjectId.safeParse("issue-1-r2").success).toBe(false);
+    expect(SubjectId.safeParse("issue-1-r10").success).toBe(false);
+  });
+  test("issue-1-s1-r3 parses to subject issue-1-s1", () => {
+    expect(RunId.safeParse("issue-1-s1-r3").success).toBe(true);
+    expect(subjectOfRun("issue-1-s1-r3")).toBe("issue-1-s1");
+    expect(RunId.safeParse("issue-1-r2-r3").success).toBe(false);
+    expect(validateEntry(envelope("answered", { subject: "issue-1-s1", id: "issue-1-s1:3" })).ok).toBe(true);
+    const run = { subject: "issue-1-s1", id: "issue-1-s1:3", author: "agent:issue-1-s1-r1", run: "issue-1-s1-r1" };
+    expect(validateEntry(envelope("run.ended", run)).ok).toBe(true);
+    expect(validateEntry(envelope("run.ended", { ...run, author: "agent:issue-1-r1", run: "issue-1-r1" })).ok).toBe(false);
+  });
+  test("issue-1/s1 and issue-1-S1 and issue-1-s1/../x refused", () => {
+    for (const bad of ["issue-1/s1", "issue-1-S1", "issue-1-s1/../x", "issue-1-1s", "issue-1-s-1", "issue-1-"]) {
+      expect(SubjectId.safeParse(bad).success).toBe(false);
+    }
+  });
+  test("subject order: issue number, parent first, slices in natural order", () => {
+    const ids = ["issue-2", "issue-1-s10", "issue-1-s2", "issue-1", "issue-1-s1"];
+    expect(ids.sort(compareSubjects)).toEqual(["issue-1", "issue-1-s1", "issue-1-s2", "issue-1-s10", "issue-2"]);
   });
 });
 

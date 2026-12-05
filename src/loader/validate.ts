@@ -94,10 +94,13 @@ export function validateWork(work: Work, ctx: ValidateContext): { refusals: Refu
     }
   }
 
-  // rework: the capability must produce something the goal stands on (or the goal itself)
+  // rework: the capability must make the product kind of something the goal stands on (or the goal itself),
+  // so a builder reworks a goal on observed code too (fanout-goals §4.3); a skill ref must be a `by:` producer exactly
   for (const g of work.goals.values()) {
     if (g.rework === undefined) continue;
-    const cap = capabilityOf(g.rework);
+    const ref = g.rework;
+    const skilled = ref.includes("/");
+    const kind = CAPABILITY_MODULES[capabilityOf(ref)]?.product;
     const upstream = new Set<string>();
     const stack = [g.name];
     while (stack.length > 0) {
@@ -108,9 +111,13 @@ export function validateWork(work: Work, ctx: ValidateContext): { refusals: Refu
     }
     const ok = [...upstream].some((n) => {
       const p = work.goals.get(n)!.producer;
-      return p.kind === "by" && capabilityOf(p.name) === cap;
+      if (skilled) return p.kind === "by" && p.name === ref;
+      return kind !== undefined && producerRules(p)?.product === kind;
     });
-    if (!ok) refuse("rework", `goal ${g.name}: rework ${g.rework} produces nothing ${g.name} stands on`, g.name);
+    if (!ok) {
+      const what = skilled ? `no goal ${g.name} stands on is by: ${ref}` : `nothing ${g.name} stands on makes ${kind ?? "a product"}`;
+      refuse("rework", `goal ${g.name}: rework ${ref}: ${what}`, g.name);
+    }
   }
 
   // cycle and order

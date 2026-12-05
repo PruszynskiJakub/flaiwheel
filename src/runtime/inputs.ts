@@ -26,7 +26,7 @@ import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal,
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
 import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
-import { baseRef, forge, issueNumber, storyBranch, tracker, type SubjectContext } from "./context.ts";
+import { baseRef, forge, storyBranch, subjectIssue, tracker, type SubjectContext } from "./context.ts";
 import { latestHandoff, type LeftHandoff } from "./handoff.ts";
 import type { Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
@@ -272,7 +272,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
   const graph = h.pinned;
   const cap = capabilityOf(run.capability);
   const mod = CAPABILITY_MODULES[cap]!;
-  const issue = tracker(ctx).read(issueNumber(ctx.subject));
+  const issue = tracker(ctx).read(subjectIssue(ctx));
   const goal = graph ? producedGoalOf(run, graph) : undefined;
   const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
   const spec = ctx.paths.spec(ctx.subject);
@@ -405,7 +405,7 @@ function diffFile(s: RunState): string {
 export function inputFiles(s: RunState): Map<string, string> {
   const files = new Map<string, string>();
   const mod = CAPABILITY_MODULES[s.cap]!;
-  files.set("issue.md", `# Issue #${issueNumber(s.ctx.subject)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
+  files.set("issue.md", `# Issue #${subjectIssue(s.ctx)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
   if (hasRework(s)) files.set("rework.md", reworkFile(s));
   if (hasFindings(s)) files.set("findings.md", findingsFile(s));
   if (s.handoff) files.set("handoff.md", s.handoff.text);

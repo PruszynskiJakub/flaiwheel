@@ -155,10 +155,38 @@ describe("refusals (SPEC §4.2 step 3)", () => {
   test("a rework capability that can't produce what it reacts to", () => {
     const r = refusalsFor({ "a.yaml": base("  code: { by: builder }\n  last: { run: tests, on: code, rework: writer }") });
     expect(codes(r)).toEqual(["rework"]);
-    expect(r.refusals[0]!.message).toBe("p: goal last: rework writer produces nothing last stands on");
+    expect(r.refusals[0]!.message).toBe("p: goal last: rework writer: nothing last stands on makes text");
     // reworking the writer is fine when the goal stands on its text
     const ok = refusalsFor({ "a.yaml": base("  spec: { by: writer }\n  last: { approve: owner, on: spec, rework: writer }") });
     expect(codes(ok)).toEqual([]);
+  });
+
+  // fanout-goals §4.3: the rework capability must make the product kind of something upstream
+  test("rework builder accepted when an upstream goal produces code via by: builder/x", () => {
+    const r = refusalsFor({ "a.yaml": base("  code: { by: builder/x, with: { skills: [flaiwheel-build] } }\n  last: { run: tests, on: code, rework: builder }") });
+    expect(codes(r)).toEqual([]);
+  });
+
+  test("rework builder refused when nothing upstream makes code", () => {
+    const r = refusalsFor({ "a.yaml": base("  spec: { by: writer }\n  last: { approve: owner, on: spec, rework: builder }") });
+    expect(codes(r)).toEqual(["rework"]);
+    expect(r.refusals[0]!.message).toBe("p: goal last: rework builder: nothing last stands on makes code");
+  });
+
+  test("rework writer/slice refused unless a goal is by: writer/slice exactly", () => {
+    const plain = refusalsFor({ "a.yaml": base("  spec: { by: writer }\n  last: { approve: owner, on: spec, rework: writer/slice }") });
+    expect(codes(plain)).toEqual(["rework"]);
+    expect(plain.refusals[0]!.message).toBe("p: goal last: rework writer/slice: no goal last stands on is by: writer/slice");
+    const other = refusalsFor({ "a.yaml": base("  spec: { by: writer/other, with: { skills: [flaiwheel-spec] } }\n  last: { approve: owner, on: spec, rework: writer/slice }") });
+    expect(codes(other)).toEqual(["rework"]);
+    const ok = refusalsFor({ "a.yaml": base("  spec: { by: writer/slice, with: { skills: [flaiwheel-spec] } }\n  last: { approve: owner, on: spec, rework: writer/slice }") });
+    expect(codes(ok)).toEqual([]);
+  });
+
+  test("existing story/pr-delivery/hotfix/triage still load", () => {
+    const r = load();
+    expect(r.refusals).toEqual([]);
+    expect(r.policies.map((p) => p.name)).toEqual(["pr-delivery", "story", "hotfix", "triage"]);
   });
 
   test("an on: at a kind the producer can't consume", () => {

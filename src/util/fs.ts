@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { RunId, SubjectId } from "../schema/common.ts";
 
-/** Refuse an id that is not `issue-<n>` before it becomes part of a path (no `../` escapes the home). */
+/** Refuse an id that is not `issue-<n>` or `issue-<n>-<slice>` before it becomes part of a path (no `../` escapes the home). */
 function subjectPart(subject: string): string {
   if (!SubjectId.safeParse(subject).success) throw new Error(`not a subject id: ${JSON.stringify(subject)}`);
   return subject;
