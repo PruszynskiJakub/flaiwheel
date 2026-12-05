@@ -117,7 +117,7 @@ export function guardHook(input: string): { code: 0 | 2; stderr: string } {
 function refuse(reason: string): { code: 2; stderr: string } {
   return {
     code: 2,
-    stderr: `refused: ${reason}. Bash runs \`flaiwheel\` commands only in this run (no git, cat, cd or other programs, no redirection but 2>&1 and >&2); read files with the Read, Glob and Grep tools.\n`,
+    stderr: `refused: ${reason}.${reason === "command substitution" ? " Put text with backticks in single quotes: flaiwheel finding 'the \`x\` flag is unchecked'." : ""} Bash runs \`flaiwheel\` commands only in this run (no git, cat, cd or other programs, no redirection but 2>&1 and >&2); read files with the Read, Glob and Grep tools.\n`,
   };
 }
 

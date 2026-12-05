@@ -12,12 +12,12 @@ Without this, code lands before a test that saw it fail, rework gets patched bli
 3. **Test-first.** One behaviour at a time: write its test, run it and see it fail, write the least code that passes, run the suite. A docs-only change or a pure refactor needs no new test, only a green suite.
 4. **Review your diff** (`git diff <base>...HEAD`, `git status`) as the judge will: every requirement met, nothing beyond it, no debug output, no stray files.
 5. **Commit and check.** `git add -A && git commit -m "<what and why>"`, then `flaiwheel check <name>` for each check in your brief. A check fails: back to step 2.
-6. **Hand off.** `flaiwheel handoff proof "<each test that went red first; the checks that passed>"`; add what is easy to miss or not proven yet.
+6. **Hand off.** `flaiwheel handoff proof '<each test that went red first; the checks that passed>'`; add what is easy to miss or not proven yet.
 
 ## Rules
 
 - Stay inside the spec and the rework points. Write anything else you spot in the handoff's notes instead of changing it.
-- If the spec is ambiguous or contradicts the code, ask (`flaiwheel ask`) rather than guess.
+- If the spec is ambiguous or contradicts the code, ask rather than guess: `flaiwheel ask '<the question>'`, then `flaiwheel end waiting`.
 - Write files only inside your worktree.
 
 Done when: each required behaviour has a passing test that would fail without the change, the work is committed, every check in the brief passed on the committed head, and the diff holds nothing unrelated.

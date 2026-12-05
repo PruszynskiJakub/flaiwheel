@@ -115,7 +115,7 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       if (text !== undefined && Buffer.byteLength(text) > HANDOFF_CAP) {
         return failed(`refused: the handoff is ${Buffer.byteLength(text)} bytes, over 8 KB (${HANDOFF_CAP}); shorten a section with \`flaiwheel handoff <section> <text>\`, then end`);
       }
-      const wrote = text !== undefined && text !== seedHandoff(readHistory(ctx.journal.entries), info, ctx.subject);
+      const wrote = text !== undefined && text !== seedHandoff(readHistory(ctx.journal.entries), info, ctx.paths.handoff);
       recordHeadAtEnd(ctx, info);
       const e = ctx.journal.append(author, {
         kind: "run.ended",
@@ -130,7 +130,7 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       const text = rest.join(" ");
       if (!first || !isHandoffSection(first) || !text.trim()) return failed(usage, 2);
       const path = ctx.paths.handoff(run);
-      const before = existsSync(path) ? readFileSync(path, "utf8") : seedHandoff(readHistory(ctx.journal.entries), info, ctx.subject);
+      const before = existsSync(path) ? readFileSync(path, "utf8") : seedHandoff(readHistory(ctx.journal.entries), info, ctx.paths.handoff);
       const after = setHandoffSection(before, first, text);
       writeFileAtomic(path, after);
       const n = Buffer.byteLength(after);

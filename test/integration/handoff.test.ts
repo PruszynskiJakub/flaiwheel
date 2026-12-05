@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
-import { HANDOFF_SECTIONS, setHandoffSection } from "../../src/runtime/handoff.ts";
+import { HANDOFF_SECTIONS, handoffSection, setHandoffSection } from "../../src/runtime/handoff.ts";
 import { CliWorld, HAPPY } from "../helpers/cli-world.ts";
 
 let w: CliWorld | undefined;
@@ -24,6 +24,12 @@ describe("the handoff file (unit)", () => {
     const t = setHandoffSection(seed, "proof", "tests went red first: test.sh");
     expect(t).toBe("# Handoff: code\n\n## Goal\nmake it\n\n## Proof\ntests went red first: test.sh\n\n## Easy to miss\n\n## Not proven yet\n\n## Notes\nold\n\n## Resume\n");
     expect(setHandoffSection(t, "notes", "new")).toContain("## Notes\nnew\n");
+  });
+  test("a body line that reads as a heading is escaped, so it doesn't split the section", () => {
+    const seed = setHandoffSection("# Handoff: code\n", "goal", "make it");
+    const t = setHandoffSection(seed, "notes", "see below\n## Proof\nnot a section");
+    expect(handoffSection(t, "notes")).toBe("see below\n\\## Proof\nnot a section");
+    expect(handoffSection(t, "proof")).toBe("");
   });
 });
 
@@ -49,6 +55,42 @@ describe("the handoff through the CLI", () => {
     const brief = readFileSync(join(w.home, "runs", "issue-1-r3", "brief.md"), "utf8");
     expect(brief).toContain("write ok, not nope");
     expect(brief).toContain("- issue-1-r2 builder for code: ended ok · committed ok.txt");
+  }, 60_000);
+
+  test("a crashed run leaves what it had written: the retry is seeded with it and its brief shows it", () => {
+    const r2: ScriptStep[] = [{ cli: ["handoff", "resume", "half done: ok.txt left"] }, { exit: 3 }];
+    w = new CliWorld({ agents: { ...HAPPY, builder: [r2, HAPPY.builder![0]!] } });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick();
+    expect(w.entries().some((e) => e.kind === "run.crashed" && JSON.stringify(e.data).includes('"issue-1-r2"'))).toBe(true);
+    w.tick(); // r3, the retry after the crash
+    expect(handoffOf(w, "issue-1-r3")).toBe(handoffOf(w, "issue-1-r2"));
+    expect(handoffOf(w, "issue-1-r3")).toContain("## Resume\nhalf done: ok.txt left\n");
+    const brief = readFileSync(join(w.home, "runs", "issue-1-r3", "brief.md"), "utf8");
+    expect(brief).toContain("(it starts as issue-1-r2's, below)");
+    expect(brief).toContain("half done: ok.txt left");
+  }, 60_000);
+
+  test("a run stopped at the time limit leaves what it had written; one that wrote nothing passes the earlier handoff on", () => {
+    const r2: ScriptStep[] = [{ cli: ["handoff", "resume", "half done: ok.txt left"] }, { sleep: 5000 }];
+    w = new CliWorld({
+      team: "overlays:\n  - limits: { time: 2s }\n",
+      agents: { ...HAPPY, builder: [r2, [{ sleep: 5000 }], HAPPY.builder![0]!] },
+    });
+    w.tick();
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick();
+    expect(w.entries().some((e) => e.kind === "run.stopped" && JSON.stringify(e.data).includes('"issue-1-r2"'))).toBe(true);
+    w.ok(["approve", "issue-1", "escalation"]);
+    w.tick(); // r3 is seeded with r2's handoff, writes nothing and is stopped too
+    expect(handoffOf(w, "issue-1-r3")).toContain("## Resume\nhalf done: ok.txt left\n");
+    expect(w.entries().some((e) => e.kind === "run.stopped" && JSON.stringify(e.data).includes('"issue-1-r3"'))).toBe(true);
+    w.ok(["approve", "issue-1", "escalation"]);
+    w.tick();
+    const brief = readFileSync(join(w.home, "runs", "issue-1-r4", "brief.md"), "utf8");
+    expect(brief).toContain("(it starts as issue-1-r2's, below)");
+    expect(handoffOf(w, "issue-1-r4")).toBe(handoffOf(w, "issue-1-r2"));
   }, 60_000);
 
   test("an unknown section is a usage error; a judge can write its handoff", () => {

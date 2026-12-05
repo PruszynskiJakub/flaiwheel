@@ -231,6 +231,9 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(t.some((l) => / runtime run\.started issue-1-r3 judge \(claude sonnet, snapshot at [0-9a-f]{40}\)$/.test(l))).toBe(true);
     const snapshot = join(w.home, "snapshots", "issue-1-r3");
     expect(existsSync(snapshot)).toBe(true); // the launcher returned; the run still reads it
+    // its installed skill is in the snapshot and read-only like the rest of it
+    for (const f of ["SKILL.md", ".gitignore"]) expect(statSync(join(snapshot, ".claude", "skills", "flaiwheel-review", f)).mode & 0o222).toBe(0);
+    expect(statSync(join(snapshot, ".claude", "skills", "flaiwheel-review")).mode & 0o222).toBe(0);
     // the writer's (scripted) run.ended is already there: wait for the judge's own
     await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r3"));
     const a = args(w, "issue-1-r3");

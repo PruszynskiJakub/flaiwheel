@@ -213,6 +213,9 @@ describe("the Bash guard: flaiwheel commands only (live run 1, B2)", () => {
     const r = guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: "git log" } }));
     expect(r.code).toBe(2);
     expect(r.stderr).toStartWith("refused: `git` is not flaiwheel. Bash runs `flaiwheel` commands only");
+    const sub = guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: 'flaiwheel finding "the `x` flag"' } }));
+    expect(sub.stderr).toStartWith("refused: command substitution. Put text with backticks in single quotes: flaiwheel finding 'the `x` flag is unchecked'. Bash runs");
+    expect(guardHook(JSON.stringify({ tool_name: "Bash", tool_input: { command: "flaiwheel finding 'the `x` flag'" } }))).toEqual({ code: 0, stderr: "" });
     expect(guardHook("not json").code).toBe(2);
     expect(guardHook(JSON.stringify({ tool_name: "Bash", tool_input: {} })).code).toBe(2);
   });
@@ -281,6 +284,12 @@ describe("graphDiff (policy migrate)", () => {
     expect(graphDiff(graphOf(load({ team: "overlays:\n  - goals:\n      second-review: { by: judge, on: code, needs: [tests], rework: builder }\n      pr: { needs: [second-review] }\n" }), "story"), before)).toEqual([
       "- second-review",
     ]);
+  });
+  test("a pin from before skills (no with.skills) is the same graph as one with the default skills; another list differs", () => {
+    const old = { ...before, goals: before.goals.map((g) => (g.producer.kind === "by" ? (({ with: _w, ...rest }) => rest)(g) : g)) };
+    expect(graphDiff(old, graphOf(load(), "story"))).toEqual([]);
+    const team = "overlays:\n  - goals:\n      review: { with: { skills: [review-security] } }\n";
+    expect(graphDiff(old, graphOf(load({ team }), "story"))).toEqual(["~ review"]);
   });
   test("the pin as the journal holds it (JSON) is the same graph", () => {
     expect(graphDiff(JSON.parse(JSON.stringify(before)), graphOf(load(), "story"))).toEqual([]);

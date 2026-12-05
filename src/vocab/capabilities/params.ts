@@ -7,7 +7,11 @@ import { capabilityOf, Name } from "../../schema/common.ts";
 
 /** `with: { skills: [<name>…], do: "<text>" }` on a `by:` goal, both optional; strict, so an unknown key is refused. */
 export const CAPABILITY_PARAMS = z.strictObject({
-  skills: z.array(Name).min(1).optional(),
+  skills: z
+    .array(Name)
+    .min(1)
+    .refine((xs) => new Set(xs).size === xs.length, "a skill is named twice")
+    .optional(),
   do: z.string().min(1).optional(),
 });
 

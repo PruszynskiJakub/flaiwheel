@@ -91,6 +91,16 @@ describe("what a brief carries when it applies", () => {
     expect(skills[0]!.hash).toMatch(/^[0-9a-f]{64}$/);
   }, 60_000);
 
+  test("a do: text too long for the brief: the last-resort cut keeps How to end whole", () => {
+    const team = `overlays:\n  - goals:\n      spec: { with: { do: "${"Mind the edge cases. ".repeat(450)}" } }\n`;
+    w = new CliWorld({ agents: HAPPY, team });
+    w.tick();
+    const b = brief(w, "issue-1-r1");
+    expect(Buffer.byteLength(b)).toBeLessThanOrEqual(8 * 1024);
+    expect(b).toContain("\n[brief cut at 8 KB]\n\n## How to end\n");
+    expect(b).toContain("Commands you may use");
+  }, 60_000);
+
   test("the builder's worktree holds its marked skill, which never reaches a commit", () => {
     w = new CliWorld({ agents: HAPPY });
     w.tick();

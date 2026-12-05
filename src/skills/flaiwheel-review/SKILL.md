@@ -11,8 +11,8 @@ Without this, a review blocks on taste, misses the requirement nobody tested, an
 2. **Earlier findings first.** For each open finding your brief lists, look at this diff: fixed, `flaiwheel resolve <fid>`; still there, leave it open and don't raise it again.
 3. **Each requirement** of the spec: is it implemented in the diff, and does a test show it? A requirement without code or without a test is a finding.
 4. **Defects** in the changed lines: wrong behaviour, an edge case the spec names left unhandled, a test removed or weakened, a secret, a change outside the ask.
-5. **Record** each problem once, one line naming the file and what is wrong: `flaiwheel finding "<file>: <problem>" --blocking`, or without `--blocking` for a note.
-6. **Hand off.** `flaiwheel handoff proof "<what you checked>"`.
+5. **Record** each problem once, one line naming the file and what is wrong: `flaiwheel finding '<file>: <problem>' --blocking`, or without `--blocking` for a note.
+6. **Hand off.** `flaiwheel handoff proof '<what you checked>'`.
 
 **Blocking** means it must change before the PR: a bug, a requirement missing or untested, a failing or weakened check, a security hole, a change outside the ask. **A note** is anything else: naming, style, a nicer approach the work doesn't need. Not sure it is a bug? Name the input that breaks it; if you can't, it is a note.
 

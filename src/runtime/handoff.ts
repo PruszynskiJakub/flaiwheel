@@ -68,7 +68,13 @@ function render(p: Parsed): string {
 /** The handoff with one section's body replaced (the others, and their order, kept). */
 export function setHandoffSection(text: string, section: HandoffSection, body: string): string {
   const p = parse(text);
-  p.bodies.set(section, body.trim());
+  // a body line that reads as one of the six headings would split the section when parsed again: escape it
+  const escaped = body
+    .trim()
+    .split("\n")
+    .map((l) => (HANDOFF_SECTIONS.some(([, h]) => new RegExp(`^## ${h}\\s*$`).test(l)) ? `\\${l}` : l))
+    .join("\n");
+  p.bodies.set(section, escaped);
   return render(p);
 }
 
@@ -82,30 +88,52 @@ function producedName(r: Pick<RunInfo, "goal" | "capability">, graph: FlatGraph 
   return graph ? (producedGoalOf(r, graph)?.name ?? r.goal) : r.goal;
 }
 
-/** The latest handoff an earlier run of the same produced goal wrote (`run.ended.handoff`), if its file is there. */
-export function latestHandoff(h: History, run: Pick<RunInfo, "run" | "goal" | "capability">): { run: string; path: string; text: string } | undefined {
-  const goal = producedName(run, h.pinned);
-  const at = h.runs.findIndex((r) => r.run === run.run);
-  for (let i = (at < 0 ? h.runs.length : at) - 1; i >= 0; i--) {
-    const r = h.runs[i]!;
-    if (producedName(r, h.pinned) !== goal || r.end?.kind !== "ended") continue;
-    const e = h.entries[r.end.seq - 1];
-    const path = e?.kind === "run.ended" ? e.data.handoff : undefined;
-    if (!path || !existsSync(path)) continue;
-    return { run: r.run, path, text: readFileSync(path, "utf8") };
-  }
-  return undefined;
+type RunRef = Pick<RunInfo, "run" | "goal" | "capability">;
+export type HandoffPath = (run: string) => string;
+export interface LeftHandoff {
+  run: string;
+  path: string;
+  text: string;
 }
 
-/** What the launcher writes before the run starts: the latest handoff of the goal, else the headings and the Goal. */
-export function seedHandoff(h: History, run: Pick<RunInfo, "run" | "goal" | "capability">, subject: string): string {
-  const prev = latestHandoff(h, run);
-  if (prev) return prev.text;
+/** The six headings with Goal filled in from the goal and its `do:` text: the seed when no earlier run left a handoff. */
+function headingsSeed(h: History, run: RunRef): string {
   const graph = h.pinned;
   const goal = graph ? producedGoalOf(run, graph) : undefined;
   const name = goal?.name ?? run.goal;
   const title = h.started?.data.title;
   const doText = typeof goal?.with?.do === "string" ? goal.with.do : undefined;
-  const line = `\`${name}\` of ${subject}${title ? ` (${JSON.stringify(title)})` : ""}, made true by the ${run.capability}.`;
+  const line = `\`${name}\` of ${h.subject}${title ? ` (${JSON.stringify(title)})` : ""}, made true by the ${run.capability}.`;
   return render({ title: `# Handoff: ${name}`, bodies: new Map([["goal", doText ? `${line}\n\n${doText}` : line]]) });
+}
+
+/**
+ * The latest handoff an earlier run of the same produced goal left: one that ended with `run.ended.handoff`, or one
+ * stopped or crashed mid-way whose file differs from its own seed ("leaves what it had written", §10.7). Walked
+ * oldest first, so each earlier run's seed is known when it is compared.
+ */
+export function latestHandoff(h: History, run: RunRef, pathOf: HandoffPath): LeftHandoff | undefined {
+  const goal = producedName(run, h.pinned);
+  const at = h.runs.findIndex((r) => r.run === run.run);
+  let last: LeftHandoff | undefined;
+  for (const r of h.runs.slice(0, at < 0 ? h.runs.length : at)) {
+    if (producedName(r, h.pinned) !== goal || !r.end) continue;
+    if (r.end.kind === "ended") {
+      const e = h.entries[r.end.seq - 1];
+      const path = e?.kind === "run.ended" ? e.data.handoff : undefined;
+      if (path && existsSync(path)) last = { run: r.run, path, text: readFileSync(path, "utf8") };
+      continue;
+    }
+    if (!r.started) continue;
+    const path = pathOf(r.run);
+    if (!existsSync(path)) continue;
+    const text = readFileSync(path, "utf8");
+    if (text !== (last?.text ?? headingsSeed(h, r))) last = { run: r.run, path, text };
+  }
+  return last;
+}
+
+/** What the launcher writes before the run starts: the latest handoff of the goal, else the headings and the Goal. */
+export function seedHandoff(h: History, run: RunRef, pathOf: HandoffPath): string {
+  return latestHandoff(h, run, pathOf)?.text ?? headingsSeed(h, run);
 }

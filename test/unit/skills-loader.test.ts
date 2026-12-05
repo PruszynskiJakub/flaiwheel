@@ -103,6 +103,11 @@ describe("skill refusals (SPEC §4.2 step 3)", () => {
     const r = loadPolicies({ ...input(), team: { label: ".flaiwheel/team.yaml", text: team }, skills: builtinInfos() });
     expect(codes(r)).toEqual([]);
   });
+  test("a skill named twice is unknown-with (it would be inlined and counted twice)", () => {
+    const r = load({ policies: { "s.yaml": withSkills("flaiwheel-build, flaiwheel-build") } });
+    expect(codes(r)).toEqual(["unknown-with"]);
+    expect(r.refusals[0]!.message).toContain("a skill is named twice");
+  });
   test("a key the schema doesn't know is unknown-with", () => {
     expect(codes(load({ policies: { "s.yaml": "policy: s\nextends: pr-delivery\nstarts: { issue: { labels: [flaiwheel, s, x] } }\ngoals:\n  code: { by: builder, with: { fast: true } }\n" } }))).toEqual(["unknown-with"]);
   });

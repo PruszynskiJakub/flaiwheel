@@ -193,7 +193,7 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
     const versions = goal ? (goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {}) : {};
     writeShim(binDir);
     if (cap.runner === "snapshot") writeDiff(ctx, h, r.run, cwd);
-    writeFileAtomic(ctx.paths.handoff(r.run), seedHandoff(h, r, ctx.subject));
+    writeFileAtomic(ctx.paths.handoff(r.run), seedHandoff(h, r, ctx.paths.handoff));
     writeFileAtomic(ctx.paths.brief(r.run), buildBrief(rt, ctx, r, cwd, mode));
 
     try {

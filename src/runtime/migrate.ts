@@ -7,6 +7,7 @@
 import { readHistory } from "../kernel/index.ts";
 import type { FlatGoal, FlatGraph } from "../schema/index.ts";
 import { canonical } from "../util/hash.ts";
+import { defaultSkillOf } from "../vocab/capabilities/params.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
 
@@ -18,13 +19,26 @@ function comparable(g: FlatGoal, added: Set<string>): string {
 }
 
 /**
+ * A graph pinned before skills (882f575) has no `with.skills` on its `by:` goals; the runtime reads that as the
+ * capability's default skill (`skillsOf`), so for comparison it is written in, and such a pin isn't reported changed.
+ */
+function withDefaultSkills(g: FlatGraph): FlatGraph {
+  if (g.goals.every((x) => x.producer.kind !== "by" || x.with?.skills !== undefined)) return g;
+  return {
+    ...g,
+    goals: g.goals.map((x) => (x.producer.kind !== "by" || x.with?.skills !== undefined ? x : { ...x, with: { skills: [defaultSkillOf(x.producer.name)], ...(x.with ?? {}) } })),
+  };
+}
+
+/**
  * How `next` differs from `pinned`, in words: `+ goal` added, `- goal` removed, `~ goal` changed (beyond what an
  * added or removed goal implies: a `needs:` on it, a people-last entry), `~ done`, `~ limits`, `~ starts`, `~ if`
  * (the policy's), `~ order` (graph order of the goals both have). When none of these names it but the flat graphs
  * still differ (the sources, overlays or ancestors they came from, a goal's source label): `~ sources`. Empty
  * exactly when the two graphs are the same, so `migrate` writes whenever the pin would change.
  */
-export function graphDiff(pinned: FlatGraph, next: FlatGraph): string[] {
+export function graphDiff(pinnedAsWritten: FlatGraph, next: FlatGraph): string[] {
+  const pinned = withDefaultSkills(pinnedAsWritten);
   const before = new Map(pinned.goals.map((g) => [g.name, g]));
   const after = new Map(next.goals.map((g) => [g.name, g]));
   const added = [...after.keys()].filter((n) => !before.has(n));
