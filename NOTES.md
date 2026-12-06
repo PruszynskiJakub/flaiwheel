@@ -217,6 +217,8 @@ General rules from [fanout-goals.md](docs/wiki/explorations/fanout-goals.md) §4
 
 - **Files SPEC §14's layout doesn't list** (refactor/plugin-seams, c1): §14 names `tracker-local`, `forge-local`, `harness-scripted` and `harness-claude` under `adapters/`. The branch adds `adapters/tracker.ts`, `forge.ts` and `remote.ts` (the interfaces), `adapters/registry.ts` (adapters by `kind`, harnesses by name) and `vocab/context.io.ts` (the IO halves' context and contracts, so no vocab file imports `runtime/`); `remote-local.ts` and `run-hooks.ts` were already outside the list. Open: list them in §14, or read §14's layout as indicative.
 
+- **A capability bundles several concerns** (owner, 2026-12-06): executor, workspace, grants and product sit in one module, and only the executor and the method can be configured. [capabilities-decomposed.md](docs/wiki/explorations/capabilities-decomposed.md) proposes `makes:` on a goal, grants derived under invariants I1–I10, `rework:`/`apart:`/crew by goal. That would also answer the slicer question above and the builder's MCP question. A grammar change (SPEC §2, §4.1, §5, §6, §10.3); phase 0 there is a refactor with no output change. Open: its §10 questions.
+
 Earlier questions were ruled on 2026-12-04 (next section).
 
 ## Rulings (2026-12-04)
