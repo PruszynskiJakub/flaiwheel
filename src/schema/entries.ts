@@ -38,7 +38,8 @@ export function authorRun(author: Author): string | null {
 // Entry data, one strict schema per kind (SPEC §6)
 
 const GoalOrEscalation = Name; // `escalation` is a kebab name too
-const Outcome = z.enum(["accept", "needs-info", "duplicate", "wont-fix"]);
+// experiment (capabilities-decomposed.md): a decider goal names its values (`with: { of }`); the agent command checks them
+const Outcome = Name;
 export type Outcome = z.infer<typeof Outcome>;
 const DiffId = z.string().min(1);
 const FindingId = z.string().regex(/^F[1-9][0-9]*$/, "must be F<n>");

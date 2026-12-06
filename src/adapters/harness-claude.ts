@@ -94,14 +94,19 @@ export function checkRules(checks: readonly string[]): string[] {
   return [...new Set(parts.map((c) => c.trim()).filter(Boolean))].map((c) => `Bash(${c}:*)`);
 }
 
-export function policyArgs(p: ToolPolicy, folders: Folders, checks: readonly string[]): string[] {
+export function policyArgs(p: ToolPolicy, folders: Folders, checks: readonly string[], cwd?: string): string[] {
   const out: string[] = [];
   if (p.restricted) out.push("--restricted", "--strict-mcp-config");
   if (p.mode === "bypass") out.push("--dangerously-skip-permissions");
   else out.push("--permission-mode", "default");
   if (p.tools) out.push("--tools", p.tools.join(","));
   if (p.checks && writes(p) && p.mode !== "bypass") throw new Error("a policy with a write tool may not allow the checks: a check runs what the run wrote");
-  const allow = [...p.allow, ...(p.checks ? checkRules(checks) : [])];
+  // experiment: a path-limited write is an allow rule per glob, under the run's real cwd (`Edit` also covers shell writes there)
+  if (p.writes && p.mode === "bypass") throw new Error("a policy in bypass may not limit its writes by path: no path rule holds there");
+  if (p.writes && cwd === undefined) throw new Error("a path-limited policy needs the run's cwd");
+  // only Edit path rules are honoured, and they cover every file-editing tool (Claude Code says so for a Write rule)
+  const byGlob = p.writes ? p.writes.map((g) => `Edit(/${realPath(cwd!).replace(/\/+$/, "")}/${g})`) : [];
+  const allow = [...p.allow, ...byGlob, ...(p.checks ? checkRules(checks) : [])];
   if (allow.length > 0) out.push("--allowedTools", ...allow);
   const reads = p.reads.map((w) => folders[w]);
   const byPath = writes(p) ? reads.flatMap((d) => WRITE_TOOLS.map((t) => pathRule(t, d))) : [];
@@ -123,6 +128,8 @@ export interface ClaudeCommandInput {
   folders: Folders;
   /** The repo's check commands, allowed where the policy says `checks`. */
   checks?: readonly string[];
+  /** The run's goal's tool policy (experiment: its grants changed by `with: { may }`); absent: its capability's. */
+  policy?: ToolPolicy;
   /** The claude binary; default `claude`. */
   bin?: string;
   /** `--settings`: a file or JSON with flaiwheel's hooks; default `hookSettings()` (SPEC §10.8). */
@@ -137,10 +144,10 @@ export interface ClaudeCommand {
 
 /** The `claude -p` command line, env and cwd for a run, from its capability's tool policy. Pure. */
 export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
-  const policy = CAPABILITY_MODULES[capabilityOf(i.capability)]!.toolPolicy;
+  const policy = i.policy ?? CAPABILITY_MODULES[capabilityOf(i.capability)]!.toolPolicy;
   // stream-json (which needs --verbose with -p): the transcript of every command the agent ran, kept in the run folder
   const cmd = [i.bin ?? "claude", "-p", i.brief, "--output-format", "stream-json", "--verbose"];
-  const args = policyArgs(policy, i.folders, i.checks ?? []);
+  const args = policyArgs(policy, i.folders, i.checks ?? [], i.cwd);
   const firstAddDir = args.indexOf("--add-dir");
   const flags = firstAddDir < 0 ? args : args.slice(0, firstAddDir);
   const dirs = firstAddDir < 0 ? [] : args.slice(firstAddDir);
@@ -369,6 +376,7 @@ export class ClaudeHarness implements Harness {
       // real paths: Claude Code matches path rules against the resolved path (a home under /tmp is /private/tmp)
       folders: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, realPath(v)])) as Folders,
       checks: spec.checks ?? [],
+      ...(spec.toolPolicy ? { policy: spec.toolPolicy } : {}),
       bin: this.bin,
       settings,
       ...(this.model ? { model: this.model } : {}),

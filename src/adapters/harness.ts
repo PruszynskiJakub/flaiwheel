@@ -1,5 +1,7 @@
 /** The harness interface (SPEC §10.3), shared by the scripted and claude adapters. */
 
+import type { ToolPolicy } from "../vocab/types.ts";
+
 export type Guarantee = "read-only";
 
 /**
@@ -52,6 +54,8 @@ export interface RunSpec {
   home: string;
   /** The repo's check commands (`repo.yaml` `checks`), for a tool policy that allows them (SPEC §10.3). */
   checks?: string[];
+  /** The tool policy of the run's goal (experiment: grants changed by `with: { may }`); absent: its capability's. */
+  toolPolicy?: ToolPolicy;
   /** The pinned `limits.time`; absent: no limit. */
   timeoutMs?: number;
   /** One line of the agent's output, as it comes. */

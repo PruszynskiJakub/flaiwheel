@@ -1,29 +1,24 @@
+import { capabilityModule } from "../grants.ts";
 import type { CapabilityModule } from "../types.ts";
 import { failedSummary } from "./evidence.ts";
-import { CAPABILITY_PARAMS, DEFAULT_SKILLS } from "./params.ts";
-import { FLAIWHEEL_BASH } from "./policy.ts";
+import { DEFAULT_SKILLS, WRITER_PARAMS } from "./params.ts";
 
-export const writer: CapabilityModule = {
+export const writer: CapabilityModule = capabilityModule({
   name: "writer",
-  mayChange: "subjects/<s>/spec.md only",
-  runner: "subject-folder",
-  readsRepoAt: "base",
-  readOnly: false,
+  grants: { write: "subject", repo: "base", subject: false, exec: "inspect", config: "isolated", credentials: false },
+  needs: { write: "subject" },
   product: "text",
   productIds: ["text"],
   reads: {},
   endsWith: "spec.md written",
-  params: CAPABILITY_PARAMS,
+  params: WRITER_PARAMS,
+  textFiles: ["spec.md"],
+  // experiment: a goal names its text product's files and end check (today's writer/slice: spec.md, slices.json, slices)
+  shape: (p) => ({
+    textFiles: Array.isArray(p.files) ? (p.files as string[]) : ["spec.md"],
+    ...(typeof p.check === "string" ? { endCheck: p.check } : {}),
+  }),
   defaultSkill: DEFAULT_SKILLS.writer,
-  toolPolicy: {
-    restricted: true,
-    mode: "default",
-    tools: ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Skill"],
-    allow: ["Read", "Glob", "Grep", "Edit", "Write", FLAIWHEEL_BASH],
-    deny: [], // its reads are denied to its write tools by path: they reach the subject folder alone
-    reads: ["snapshot", "inputs", "plugin"],
-    checks: false, // it can write: a file it writes, a check would run (SPEC §10.3)
-  },
   // SPEC §7.4: ok; the runtime hashes spec.md into product.text, since the kernel reads no files
   evidence: () => ({ ok: true, product: {}, detail: {}, fill: "text" }),
   evidenceText: (ev) => (ev.ok ? `text ${ev.product.text ?? "?"}` : failedSummary(ev)),
@@ -31,7 +26,6 @@ export const writer: CapabilityModule = {
   yourPart: () => "write spec.md, then `flaiwheel end ok`",
   refSkillPrefix: "flaiwheel-",
   raisesFindings: false,
-  checkCommand: true,
   ownCommands: [],
   readingOrder: () => [
     { file: "issue.md", line: "issue.md: the issue to spec." },
@@ -45,4 +39,4 @@ export const writer: CapabilityModule = {
     ];
   },
   stopHow: () => "write spec.md",
-};
+});

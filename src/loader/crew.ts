@@ -27,9 +27,12 @@ export function applyCrewOverride(
   return { crew: { ...crew, staff }, refusals };
 }
 
-/** A capability ref is staffed by its own line if one exists, else by its capability's line. */
-export function staffLine(crew: CrewFile, ref: string): StaffLine | undefined {
-  return crew.staff[ref] ?? crew.staff[capabilityOf(ref)];
+/**
+ * A capability ref is staffed by its own line if one exists, else by its capability's line; a goal's own line
+ * (`goals:`, experiment) wins over both.
+ */
+export function staffLine(crew: CrewFile, ref: string, goal?: string): StaffLine | undefined {
+  return (goal !== undefined ? crew.goals?.[goal] : undefined) ?? crew.staff[ref] ?? crew.staff[capabilityOf(ref)];
 }
 
 /** The model family: `opus`, `sonnet`, `haiku` inside a model name, else the name without its version. */

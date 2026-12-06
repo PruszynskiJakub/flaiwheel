@@ -1,0 +1,26 @@
+issue-1:1 world observed issue #1 (labels docs, writing, cli)
+issue-1:2 runtime subject.started docs "Document the CLI" (issue #1, 9 goals pinned)
+issue-1:3 world observed base main 06a4e4e61dfa91bd0c44e75cc89f13923ac9092e
+issue-1:4 runtime run.planned issue-1-r1 builder for code: due, never produced
+issue-1:5 runtime run.started issue-1-r1 builder (claude haiku, worktree at 2693221c714431e3ce81b401c30addd9791abd0d)
+  | started claude -p (pid 2007, output in <tmp>/home/runs/issue-1-r1/transcript.jsonl)
+nothing to do
+issue-1:8 runtime run.cost issue-1-r1 254951 tokens
+issue-1:9 world observed branch story/issue-1 · ad8c82aadad89093458e6539d5a90749a807d7af cd289664347aa04a54876aa08b874d918cca540e
+issue-1:10 runtime escalated run issue-1-r1 stuck: docs/cli.md committed (ea0d4b1), but check tests fails (exit 2) before and independent of the docs change: test.sh is `grep -qx ok ok.txt` and ok.txt is not in the repo. Passing needs an owner call: add ok.txt (a stray artifact to satisfy the check) or change test.sh. Also not done: the README.md link line, since the docs policy limits writes to docs/**.
+issue-1:11 runtime waiting escalation for owner
+--- git log in worktree
+ea0d4b1 Document the demo CLI in docs/cli.md (issue #1)
+ docs/cli.md | 3 +++
+ 1 file changed, 3 insertions(+)
+
+--- README in worktree
+# demo
+
+A demo repo.
+
+--- docs/cli.md exists: true
+--- args
+You may change: the worktree, branch story/issue-1. You work in <tmp>/home/worktrees/issue-1, from main at 06a4e4e61dfa; you start at 06a4e4e61dfa.
+Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show) and `flaiwheel` called bare (nothing before it) without asking; anything else is refused, not asked.
+ROOT <tmp>

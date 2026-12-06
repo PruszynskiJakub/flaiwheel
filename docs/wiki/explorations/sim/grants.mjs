@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/* Capabilities taken apart: executor, workspace, grants, product. See ../capabilities-decomposed.md.
+/* Capabilities taken apart: the paper model, written before the experiment (../capabilities-decomposed.md §6).
 
    1. Derives each of today's four capabilities from a goal's product contract (`makes:`) plus the grants a
       policy adds, compiles the grants to the claude harness's tool policy, and compares the result with the

@@ -3,7 +3,8 @@
  * simulator's check finds (docs/wiki/explorations/sim/fanout.mjs), plus the registry that holds it.
  */
 import { describe, expect, test } from "bun:test";
-import { END_CHECKS, parseSlicesText, textFiles, validateSlices, type WrittenRow } from "../../src/vocab/capabilities/ends/index.ts";
+import { END_CHECKS, parseSlicesText, validateSlices, type WrittenRow } from "../../src/vocab/capabilities/ends/index.ts";
+import { goalModule } from "../../src/vocab/capabilities/goal.ts";
 import type { SliceRow } from "../../src/vocab/triggers/child-of.ts";
 
 const row = (id: string, depends_on: string[] = [], replaces?: string): SliceRow & WrittenRow => ({
@@ -104,9 +105,11 @@ describe("slices.json text and the end-check registry", () => {
   });
 
   test("writer/slice hashes spec.md and slices.json and checks the table; any other ref hashes spec.md alone", () => {
-    expect(Object.keys(END_CHECKS)).toEqual(["writer/slice"]);
-    expect(END_CHECKS["writer/slice"]).toMatchObject({ files: ["spec.md", "slices.json"], table: "slices.json", check: validateSlices });
-    expect(textFiles("writer/slice")).toEqual(["spec.md", "slices.json"]);
-    expect(textFiles("writer")).toEqual(["spec.md"]);
+    expect(Object.keys(END_CHECKS)).toEqual(["slices"]);
+    expect(END_CHECKS.slices).toMatchObject({ table: "slices.json", check: validateSlices });
+    // experiment: the files and the check are the goal's `with:` (epic.yaml), no longer the ref's
+    const slicer = goalModule("writer/slice", { files: ["spec.md", "slices.json"], check: "slices" });
+    expect([slicer.textFiles, slicer.endCheck]).toEqual([["spec.md", "slices.json"], "slices"]);
+    expect([goalModule("writer", undefined).textFiles, goalModule("writer", undefined).endCheck]).toEqual([["spec.md"], undefined]);
   });
 });

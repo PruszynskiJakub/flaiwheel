@@ -5,6 +5,11 @@ import { type Cond, condText, evalCond, isStatic } from "./expr.ts";
 import { normaliseIf } from "./resolve.ts";
 import type { LimitsText, OverlayStatus, Refusal } from "./types.ts";
 import { union, type Work, type WorkGoal } from "./work.ts";
+import { grantsLooser, mergeGrants, type Grants } from "../vocab/grants.ts";
+import { CAPABILITY_MODULES } from "../vocab/capabilities/index.ts";
+import { capabilityOf } from "../schema/index.ts";
+
+const isObject = (x: unknown): x is Record<string, Json> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 export interface PreparedOverlay {
   overlay: Overlay;
@@ -108,6 +113,16 @@ export function applyOverlay(work: Work, p: PreparedOverlay, refusals: Refusal[]
       const merged: Record<string, Json> = { ...(base.with ?? {}) };
       for (const [k, v] of Object.entries(g.with)) {
         const old = merged[k];
+        // experiment: an overlay's `may` narrows the goal's grants or is refused (I10), whether the goal had one or not
+        if (k === "may" && base.producer.kind === "by" && isObject(v) && (old === undefined || isObject(old))) {
+          const ref = base.producer.name;
+          const next = { ...(old ?? {}), ...v };
+          const own = CAPABILITY_MODULES[capabilityOf(ref)]?.grants;
+          const looser = own ? grantsLooser(mergeGrants(own, (old ?? {}) as Partial<Grants>), mergeGrants(own, next as Partial<Grants>)) : [];
+          if (looser.length > 0) loosens(name, `loosens its grants: ${looser.join("; ")}`);
+          else merged[k] = next;
+          continue;
+        }
         if (old === undefined) merged[k] = v;
         // a by: goal's orientation text: the overlay's goes after the goal's, as its own paragraph (SPEC §4.2)
         else if (k === "do" && base.producer.kind === "by" && typeof old === "string" && typeof v === "string") {

@@ -32,6 +32,7 @@ import { baseSensor, branchSensorAt, lastObserved, recordObservation } from "./s
 import { pidAlive, takeSubjectLock } from "./subject-lock.ts";
 import { entryLine, type SummaryContext } from "./summary.ts";
 import { writeWaiting } from "./waiting.ts";
+import { moduleOfRun } from "./inputs.ts";
 
 export const SETTLE_ROUNDS = 20;
 
@@ -416,9 +417,10 @@ export class Tick {
         let ok = a.ok;
         const detail: Record<string, Json> = { ...a.detail };
         if (a.fill === "text") {
-          // the files the run's ref declares (spec.md alone by default; writer/slice adds slices.json)
-          const ref = readHistory(j.entries).runById.get(a.run)?.capability ?? "writer";
-          const text = textProduct(ctx, ref);
+          // the files the run's goal declares (spec.md alone by default; experiment: `with: { files }`)
+          const hist = readHistory(j.entries);
+          const run = hist.runById.get(a.run);
+          const text = textProduct(ctx, (run ? moduleOfRun(hist, run).textFiles : undefined) ?? ["spec.md"]);
           if ("text" in text) product.text = text.text;
           else {
             ok = false;

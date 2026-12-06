@@ -39,6 +39,8 @@ export type StaffLine = z.infer<typeof StaffLine>;
 
 export const CrewFile = z.strictObject({
   staff: z.record(CapabilityRef, StaffLine),
+  /** Experiment (capabilities-decomposed.md): a goal's own line, over its capability's: the executor staffs a goal. */
+  goals: z.record(Name, StaffLine).optional(),
   apart: z.array(z.tuple([CapabilityRef, CapabilityRef])).default([]),
 });
 export type CrewFile = z.infer<typeof CrewFile>;

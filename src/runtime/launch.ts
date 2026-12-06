@@ -17,7 +17,7 @@ import { baseValue, goalStates, openEscalation, producedGoalOf, readHistory, run
 import { last } from "../kernel/history.ts";
 import { skillsOf, staffLine } from "../loader/index.ts";
 import { capabilityOf } from "../schema/index.ts";
-import { CAPABILITY_MODULES, defaultSkillOf } from "../vocab/index.ts";
+import { defaultSkillOf, goalModule } from "../vocab/index.ts";
 import { ensureDir, writeFileAtomic } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
 import { dropWorktree, ensureWorktree } from "../util/worktree.ts";
@@ -138,7 +138,8 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
   const r = last(h.runs);
   if (!r || runPhase(r) !== "planned") return false;
 
-  const line = rt.load.crew ? staffLine(rt.load.crew, r.capability) : undefined;
+  // experiment: the goal the run produces may have a crew line of its own
+  const line = rt.load.crew ? staffLine(rt.load.crew, r.capability, producedGoalOf(r, graph)?.name) : undefined;
   if (!line) {
     io.note(`cannot launch ${r.run}: no crew line staffs ${r.capability}`);
     return false;
@@ -155,8 +156,9 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
     return false;
   }
 
-  const cap = CAPABILITY_MODULES[capabilityOf(r.capability)]!;
   const goal = producedGoalOf(r, graph);
+  // experiment: the goal's grants and product params (`with:`) decide its workspace, env and tool policy
+  const cap = goalModule(r.capability, goal?.with);
   // the skills the pinned goal names, from the repo's checkout or the built-ins (SPEC §10.6)
   let skills: SkillSource[];
   try {
@@ -243,9 +245,10 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
       subject: ctx.subject,
       capability: r.capability,
       cwd,
-      env: runEnv(rt, ctx, r.run, binDir, cap.runner === "worktree"),
+      env: runEnv(rt, ctx, r.run, binDir, cap.grants.credentials),
       home: rt.paths.home,
       checks: Object.values(rt.config.checks),
+      toolPolicy: cap.toolPolicy,
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
       onOutput: (l) => io.print(`  | ${l}`),
     });

@@ -1,6 +1,7 @@
 /** Step 3 and 4 of SPEC §4.2 for one flattened policy: refusals and warnings. Pure. */
 import { capabilityOf } from "../schema/index.ts";
 import { CAPABILITY_MODULES } from "../vocab/capabilities/index.ts";
+import { goalModuleRefusals } from "../vocab/capabilities/goal.ts";
 import { DOORS } from "../vocab/doors/index.ts";
 import { TRIGGERS } from "../vocab/triggers/index.ts";
 import { formatZodError } from "../schema/index.ts";
@@ -48,6 +49,8 @@ export function validateWork(work: Work, ctx: ValidateContext): { refusals: Refu
     if (params) {
       const r = params.safeParse(g.with ?? {});
       if (!r.success) refuse("unknown-with", `goal ${g.name}: with: ${formatZodError(r.error)}`, g.name);
+      // experiment: the goal's grants and product params, against the invariants (src/vocab/grants.ts)
+      else if (g.producer.kind === "by") for (const why of goalModuleRefusals(g.producer.name, g.with)) refuse("grants", `goal ${g.name}: ${why}`, g.name);
     } else if (g.with !== undefined && Object.keys(g.with).length > 0) {
       refuse("unknown-with", `goal ${g.name}: ${producerText(g.producer)} takes no with: (${Object.keys(g.with).join(", ")})`, g.name);
     }

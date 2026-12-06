@@ -1,26 +1,18 @@
+import { capabilityModule } from "../grants.ts";
 import type { CapabilityModule, EvidenceRule } from "../types.ts";
 import { failedSummary } from "./evidence.ts";
 import { CAPABILITY_PARAMS, DEFAULT_SKILLS } from "./params.ts";
 
-export const builder: CapabilityModule = {
+export const builder: CapabilityModule = capabilityModule({
   name: "builder",
-  mayChange: "the worktree, branch story/<s>",
-  runner: "worktree",
-  readOnly: false,
+  grants: { write: "worktree", subject: true, exec: "any", config: "repo", credentials: true },
+  needs: { write: "worktree" },
   product: "code",
   productIds: ["diff", "tree"],
   reads: { decision: "whole", text: "whole" },
   endsWith: "work committed",
   params: CAPABILITY_PARAMS,
   defaultSkill: DEFAULT_SKILLS.builder,
-  toolPolicy: {
-    restricted: false, // the repo's own CLAUDE.md, skills and settings load
-    mode: "bypass", // nobody answers a prompt; it works in its own worktree
-    allow: [],
-    deny: [],
-    reads: ["subject", "plugin"],
-    checks: false, // it runs anything
-  },
   // SPEC §7.4: the branch's diff and tree, or failed when nothing was committed
   evidence(run): EvidenceRule {
     const b = run.branch();
@@ -36,7 +28,6 @@ export const builder: CapabilityModule = {
   yourPart: (checks) => ["commit", ...checks.map((c) => `\`flaiwheel check ${c}\``), "`flaiwheel end ok`"].join(", then "),
   refSkillPrefix: "flaiwheel-",
   raisesFindings: false,
-  checkCommand: true,
   ownCommands: [],
   readingOrder: (v) =>
     v.hasSpec ? [{ file: v.spec, line: `${v.spec}: the spec; what must be true when you are done.` }] : [{ file: "issue.md", line: "issue.md: the issue; there is no spec." }],
@@ -48,4 +39,4 @@ export const builder: CapabilityModule = {
     ];
   },
   stopHow: (checks) => ["commit", ...checks.map((c) => `flaiwheel check ${c}`)].join(", "),
-};
+});

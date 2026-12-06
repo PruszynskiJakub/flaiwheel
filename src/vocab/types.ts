@@ -4,6 +4,7 @@
  */
 import type { z } from "zod";
 import type { Capability, Json, Versions } from "../schema/common.ts";
+import type { GrantNeeds, Grants } from "./grants.ts";
 
 /** What a producer makes (SPEC §5, products and views). */
 export type ProductKind = "code" | "text" | "decision" | "receipt" | "fact";
@@ -51,16 +52,37 @@ export interface ToolPolicy {
   reads: readonly FolderWord[];
   /** Whether the repo's check commands are allowed (where the run reads the repo). */
   checks: boolean;
+  /**
+   * Experiment: the only paths in its cwd its write tools may touch (globs relative to the cwd), each allowed as a path
+   * rule by the harness; absent: wherever its tools reach. Only for a run outside bypass.
+   */
+  writes?: readonly string[];
 }
 
 export interface CapabilityModule extends ProducerRules {
   name: Capability;
-  /** What a run of it may change (SPEC §10.1). */
+  /** What a run of it may do (experiment: capabilities-decomposed.md); the fields below marked derived follow from it. */
+  grants: Grants;
+  /** What its product needs of the grants (I5, I7). */
+  needs: GrantNeeds;
+  /**
+   * Its product's params from a goal's `with:` (experiment): the fields they change. Absent: it takes none beyond
+   * `skills`, `do` and `may`. Pure; called with `{}` for the defaults.
+   */
+  shape?(params: Readonly<Record<string, Json>>): Partial<CapabilityDecl>;
+  /** A text product's files in the subject folder, hashed together in this order (writer; default `spec.md`). */
+  textFiles?: readonly string[];
+  /** The end check `end ok` must pass, by name (`slices`); absent: none. */
+  endCheck?: string;
+  /** A decision's allowed values (decider: `flaiwheel outcome <value>`). */
+  choices?: readonly string[];
+  /** Derived: what a run of it may change (SPEC §10.1). */
   mayChange: string;
+  /** Derived. */
   runner: Runner;
-  /** A read-only snapshot of the repo at the base it reads besides its runner (SPEC §10.1, R3: the writer). */
+  /** Derived: a read-only snapshot of the repo at the base it reads besides its runner (SPEC §10.1, R3: the writer). */
   readsRepoAt?: "base";
-  /** Read-only is a guarantee the harness and the runner must both give. */
+  /** Derived: read-only is a guarantee the harness and the runner must both give. */
   readOnly: boolean;
   /** The ids its product is made of. */
   productIds: readonly string[];
@@ -70,7 +92,7 @@ export interface CapabilityModule extends ProducerRules {
   params: z.ZodType<Record<string, unknown>>;
   /** The skill a goal of it follows when its `with:` names none (SPEC §10.6). */
   defaultSkill: string;
-  /** What its run may use, mapped by the harness to its flags (SPEC §10.3). */
+  /** Derived: what its run may use, mapped by the harness to its flags (SPEC §10.3). */
   toolPolicy: ToolPolicy;
   /** Its row of SPEC §7.4's evidence table: the attested evidence for a run of it that ended ok. Pure. */
   evidence(run: RunEnded): EvidenceRule;
@@ -95,7 +117,7 @@ export interface CapabilityModule extends ProducerRules {
    * findings (rework.md lists them as findings, not as a failure), and they are its to judge, not causes sent back to it.
    */
   raisesFindings: boolean;
-  /** Whether `flaiwheel check <name>` is among its commands (SPEC §10.5): not for a run that reads no repo. */
+  /** Derived: whether `flaiwheel check <name>` is among its commands (SPEC §10.5): not for a run that reads no repo. */
   checkCommand: boolean;
   /** Its own commands, as the brief's command line spells them (SPEC §11), after the shared ones. */
   ownCommands: readonly string[];
@@ -283,3 +305,8 @@ export interface PredicateModule {
   /** Pure. `undefined` when the inputs it needs are unknown. */
   eval(args: readonly string[], inputs: PredicateInputs): boolean | number | undefined;
 }
+
+/** The fields a capability module derives from its grants. */
+export type DerivedFields = "mayChange" | "runner" | "readsRepoAt" | "readOnly" | "toolPolicy" | "checkCommand";
+/** A capability module as its file declares it: everything but the derived fields. */
+export type CapabilityDecl = Omit<CapabilityModule, DerivedFields>;

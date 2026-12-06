@@ -38,6 +38,7 @@ export type RefusalCode =
   | "unknown-module"
   | "unknown-check"
   | "unknown-with"
+  | "grants"
   | "unknown-skill"
   | "starts"
   | "done"

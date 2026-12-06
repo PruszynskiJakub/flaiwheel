@@ -20,10 +20,10 @@ import { subjectContext, type Runtime } from "./repo.ts";
 import { renderStatus, statusJson } from "./status.ts";
 import { explainWhy } from "./why.ts";
 import { HANDOFF_CAP, HANDOFF_SECTIONS, isHandoffSection, seedHandoff, setHandoffSection } from "./handoff.ts";
+import { moduleOfRun } from "./inputs.ts";
 
 export const AGENT_COMMANDS = ["brief", "status", "news", "why", "check", "finding", "resolve", "outcome", "ask", "handoff", "end"] as const;
 const ONLY: Partial<Record<string, Capability>> = { finding: "judge", resolve: "judge", outcome: "decider" };
-const OUTCOMES = ["accept", "needs-info", "duplicate", "wont-fix"] as const;
 
 export interface AgentArgs {
   positional: string[];
@@ -117,8 +117,9 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       if (text !== undefined && Buffer.byteLength(text) > HANDOFF_CAP) {
         return failed(`refused: the handoff is ${Buffer.byteLength(text)} bytes, over 8 KB (${HANDOFF_CAP}); shorten a section with \`flaiwheel handoff <section> <text>\`, then end`);
       }
-      // the ref's end check (fan-out experiment: writer/slice): every problem listed, the run stays live to fix them
-      const problems = status === "ok" ? endCheckProblems(ctx, info.capability) : undefined;
+      // the goal's end check (experiment: `with: { check }`): every problem listed, the run stays live to fix them
+      const runMod = moduleOfRun(readHistory(ctx.journal.entries), info);
+      const problems = status === "ok" ? endCheckProblems(ctx, runMod.textFiles ?? ["spec.md"], runMod.endCheck) : undefined;
       if (problems && problems.length > 0) {
         const n = problems.length;
         return {
@@ -174,8 +175,10 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       return ok(`resolved ${fid} at ${diff}`);
     }
     case "outcome": {
-      const outcome = OUTCOMES.find((o) => o === first);
-      if (!outcome || rest.length > 0) return failed(`usage: flaiwheel outcome ${OUTCOMES.join("|")} --note <text>`, 2);
+      // experiment: the values are the goal's (`with: { of }`), today's four by default
+      const choices = moduleOfRun(readHistory(ctx.journal.entries), info).choices ?? [];
+      const outcome = choices.find((o) => o === first);
+      if (!outcome || rest.length > 0) return failed(`usage: flaiwheel outcome ${choices.join("|")} --note <text>`, 2);
       if (a.note === undefined) return failed("outcome needs --note", 2);
       const e = ctx.journal.append(author, { kind: "outcome.recorded", data: { outcome }, run, note: a.note });
       return ok(`recorded outcome ${outcome} (${e.id})`);

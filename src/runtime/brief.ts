@@ -22,8 +22,7 @@ import { dirname, join } from "node:path";
 import { goalStates, type RunInfo } from "../kernel/index.ts";
 import { skillsOf } from "../loader/index.ts";
 import type { Capability } from "../schema/index.ts";
-import { textFiles } from "../vocab/capabilities/ends/index.ts";
-import { CAPABILITY_MODULES, defaultSkillOf } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, defaultSkillOf, type CapabilityModule } from "../vocab/index.ts";
 import { storyBranch, type SubjectContext } from "./context.ts";
 import { HANDOFF_SECTIONS } from "./handoff.ts";
 import { capBytes, DO_EXCERPT, DO_INLINE, hasRework, inputFiles, readRunState, REWORK_LINES, shortId, type RunState } from "./inputs.ts";
@@ -48,8 +47,8 @@ export function shortIds(text: string): string {
 }
 
 /** The commands each capability may use (SPEC §11, §10.5), on one line. */
-export function allowedCommands(cap: Capability): string {
-  const mod = CAPABILITY_MODULES[cap]!;
+export function allowedCommands(capOrModule: Capability | CapabilityModule): string {
+  const mod = typeof capOrModule === "string" ? CAPABILITY_MODULES[capOrModule]! : capOrModule;
   const check = mod.checkCommand ? ["check <name>"] : [];
   const all = ["brief", "status", "news", "why <goal>", ...check, ...mod.ownCommands, "ask '<question>'", "handoff <section> '<text>'", "end ok|waiting|stuck [--note '<text>']"];
   return `flaiwheel ${all.join(" | ")}`;
@@ -75,12 +74,12 @@ function plural(n: number, one: string, many = `${one}s`): string {
 
 /** A text producer may change its text product's files in the subject folder (an end check's files for its ref: writer/slice adds slices.json), and nothing else. */
 function textMayChange(s: RunState): string {
-  return `${textFiles(s.run.capability).map((f) => `subjects/${s.ctx.subject}/${f}`).join(", ")} only`;
+  return `${(s.mod.textFiles ?? ["spec.md"]).map((f) => `subjects/${s.ctx.subject}/${f}`).join(", ")} only`;
 }
 
 /** Where the run works and what it may change, after "Why now". */
 function whereLine(s: RunState): string {
-  const mod = CAPABILITY_MODULES[s.cap]!;
+  const mod = s.mod;
   const may = mod.product === "text" ? textMayChange(s) : mod.mayChange.replace("<s>", s.ctx.subject);
   switch (mod.runner) {
     case "worktree":
@@ -100,7 +99,7 @@ function skillLines(names: readonly string[]): string[] {
 
 /** What the run's Bash runs without asking (SPEC §10.2 section 5, §10.3), from its capability's tool policy. */
 function bashLine(s: RunState): string {
-  const policy = CAPABILITY_MODULES[s.cap]!.toolPolicy;
+  const policy = s.mod.toolPolicy;
   if (policy.mode === "bypass") return "Bash runs anything in your worktree but the door commands named in Rules, which are denied.";
   const checks = policy.checks ? Object.values(s.rt.config.checks).map((c) => c.trim()).filter(Boolean) : [];
   const runs = ["read-only commands (ls, cat, grep, rg, find, git log|diff|show)", "`flaiwheel` called bare (nothing before it)"];
@@ -128,7 +127,7 @@ function readingLines(s: RunState, files: ReadonlyMap<string, string>): string[]
     if (s.causes.length === 0 && s.reReview) add("rework.md", `rework.md: why the code changed (${labels(s.reReview.causes)}); the diff should answer it.`);
     else add("rework.md", `rework.md: what sent this back (${labels([...s.causes, ...(s.reReview?.causes ?? [])])}); deal with each first.`);
   }
-  const mod = CAPABILITY_MODULES[s.cap]!;
+  const mod = s.mod;
   if (files.has("findings.md") && mod.raisesFindings) {
     const ids = s.findings.map((f) => f.data.fid);
     add("findings.md", `findings.md: ${plural(ids.length, "open finding")} (${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ", …" : ""}); resolve each this diff fixes, don't raise them again.`);
@@ -197,8 +196,8 @@ function standLines(s: RunState): string[] {
 
 /** The commands that finish the work, for this capability (SPEC §10.2 section 5). */
 function finishLines(s: RunState): string[] {
-  const files = textFiles(s.run.capability);
-  return CAPABILITY_MODULES[s.cap]!.finishLines({
+  const files = s.mod.textFiles ?? ["spec.md"];
+  return s.mod.finishLines({
     spec: s.spec,
     textFiles: files,
     textPaths: files.map((f) => join(dirname(s.spec), f)),
@@ -242,7 +241,7 @@ export function prepareRun(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: 
     ...finishLines(s),
     "Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.",
     "Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.",
-    `Commands (none pushes, opens a PR or approves): ${allowedCommands(s.cap)}`,
+    `Commands (none pushes, opens a PR or approves): ${allowedCommands(s.mod)}`,
     bashLine(s),
     "",
   ].join("\n");

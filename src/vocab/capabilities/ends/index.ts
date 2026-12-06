@@ -8,22 +8,15 @@ import type { SliceRow } from "../../triggers/child-of.ts";
 import { validateSlices, type WrittenRow } from "./slices.ts";
 
 export interface EndCheck {
-  /** The subject-folder files the text product is the hash of, in this order. */
-  files: readonly string[];
-  /** The file the check reads its table from (one of `files`). */
+  /** The file the check reads its table from (one of the goal's `files`). */
   table: string;
   /** Every problem with the table as written, against the sealed table and the abandoned slices. */
   check: (table: readonly WrittenRow[], sealed: readonly SliceRow[], abandoned: readonly string[]) => string[];
 }
 
-/** Registry: one line per capability ref. */
+/** Registry: one line per end check, named by a writer goal's `with: { check }` (experiment: no longer by capability ref). */
 export const END_CHECKS: Readonly<Record<string, EndCheck>> = {
-  "writer/slice": { files: ["spec.md", "slices.json"], table: "slices.json", check: validateSlices },
+  slices: { table: "slices.json", check: validateSlices },
 };
-
-/** The text product's files for a capability ref: its entry's, else spec.md alone. */
-export function textFiles(ref: string): readonly string[] {
-  return END_CHECKS[ref]?.files ?? ["spec.md"];
-}
 
 export { parseSlicesText, sliceIdProblem, validateSlices, type WrittenRow } from "./slices.ts";

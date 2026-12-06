@@ -81,7 +81,7 @@ export const INVALID_DATA: Record<EntryKind, unknown> = {
   escalated: { reason: "" },
   "finding.raised": { fid: "1", blocking: true, title: "bad", diff: "d1" },
   "finding.resolved": { fid: "F1" },
-  "outcome.recorded": { outcome: "maybe" },
+  "outcome.recorded": { outcome: "Maybe!" }, // experiment: any kebab name is a value; the agent command checks the goal's
   "question.asked": { question: "" },
   "run.ended": { status: "quiet" },
   decided: { goal: "spec-approved", verdict: "yes", versions: {} },

@@ -25,7 +25,7 @@ import { baseValue, branchValue, goalStates, openFindings, producedGoalOf, quest
 import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal, type FlatGraph } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
-import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, goalModule, OBSERVATIONS, type CapabilityModule } from "../vocab/index.ts";
 import { baseRef, storyBranch, subjectIssue, type SubjectContext } from "./context.ts";
 import { latestHandoff, type LeftHandoff } from "./handoff.ts";
 import type { Runtime } from "./repo.ts";
@@ -88,6 +88,8 @@ export interface RunState {
   h: History;
   graph: FlatGraph | undefined;
   cap: Capability;
+  /** The module of the run's goal: its capability's, with the goal's `with:` applied (experiment). */
+  mod: CapabilityModule;
   goal: FlatGoal | undefined;
   /** The goal the run produces (a rework planned for `tests` produces `code`). */
   produced: string;
@@ -273,9 +275,10 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
   const cap = capabilityOf(run.capability);
-  const mod = CAPABILITY_MODULES[cap]!;
   const issue = ctx.tracker.read(subjectIssue(ctx));
   const goal = graph ? producedGoalOf(run, graph) : undefined;
+  // experiment: the goal's own grants and product params (its `with:`), not only its capability's
+  const mod = goalModule(run.capability, goal?.with);
   const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
   const spec = ctx.paths.spec(ctx.subject);
   const asked = questions(h);
@@ -296,6 +299,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
     h,
     graph,
     cap,
+    mod,
     goal,
     produced: goal?.name ?? run.goal,
     title: issue?.ok ? issue.issue.title : (h.started?.data.title ?? ""),
@@ -378,7 +382,7 @@ function answersFile(s: RunState): string {
 function repoFile(s: RunState): string {
   const { rt, ctx } = s;
   const b = branchValue(s.h);
-  const mod = CAPABILITY_MODULES[s.cap]!;
+  const mod = s.mod;
   const out = [`# The repo, for ${s.run.run}`, "", `- repo: ${rt.repo}`, `- base: ${ctx.config.base} at ${s.base}`];
   if (mod.runner === "worktree") out.push(`- your worktree: ${s.cwd}, branch ${storyBranch(ctx.subject)}`);
   if (mod.runner === "snapshot") out.push(`- your snapshot: ${s.cwd}, read-only, at the diff's head`);
@@ -413,7 +417,7 @@ function diffFile(s: RunState): string {
 /** The run's input files by name, each only when it applies (SPEC §10.2). */
 export function inputFiles(s: RunState): Map<string, string> {
   const files = new Map<string, string>();
-  const mod = CAPABILITY_MODULES[s.cap]!;
+  const mod = s.mod;
   files.set("issue.md", `# Issue #${subjectIssue(s.ctx)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
   if (hasRework(s)) files.set("rework.md", reworkFile(s));
   if (hasFindings(s)) files.set("findings.md", findingsFile(s));
@@ -438,4 +442,10 @@ export function writeInputs(dir: string, files: ReadonlyMap<string, string>): vo
     writeFileSync(join(dir, name), text);
     chmodSync(join(dir, name), 0o444);
   }
+}
+
+/** The module a run uses: its goal's (the goal it produces, with that goal's `with:`), else its capability's. */
+export function moduleOfRun(h: History, run: Pick<RunInfo, "goal" | "capability">): CapabilityModule {
+  const goal = h.pinned ? producedGoalOf(run, h.pinned) : undefined;
+  return goalModule(run.capability, goal?.with);
 }
