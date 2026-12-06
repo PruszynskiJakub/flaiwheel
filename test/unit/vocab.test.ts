@@ -28,15 +28,18 @@ describe("registries", () => {
     expect(Object.keys(PREDICATES).sort()).toEqual(["extends", "labels", "only-paths", "paths", "policy", "size"]);
   });
 
-  test("end checks (fan-out experiment): keyed by a capability ref with a skill, each hashing spec.md first", () => {
-    expect(Object.keys(END_CHECKS)).toEqual(["writer/slice"]);
+  test("end checks: keyed by a capability ref with a skill; a table check reads one of its files", () => {
+    expect(Object.keys(END_CHECKS)).toEqual(["writer/slice", "writer/pr"]);
     for (const [ref, e] of Object.entries(END_CHECKS)) {
       const [cap, skill] = ref.split("/");
       expect(CAPABILITIES as readonly string[]).toContain(cap!);
       expect(skill).toBeTruthy();
-      expect(e.files[0]).toBe("spec.md");
-      expect(e.files).toContain(e.table);
+      expect(e.files.length).toBeGreaterThan(0);
+      expect(e.table === undefined).toBe(e.check === undefined);
+      if (e.table !== undefined) expect(e.files).toContain(e.table);
     }
+    expect(END_CHECKS["writer/slice"]!.files[0]).toBe("spec.md");
+    expect(END_CHECKS["writer/pr"]!.files).toEqual(["pr.md"]);
   });
 
   test("each entry's name is its registry key", () => {

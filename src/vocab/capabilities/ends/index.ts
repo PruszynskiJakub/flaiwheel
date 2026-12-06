@@ -10,15 +10,16 @@ import { validateSlices, type WrittenRow } from "./slices.ts";
 export interface EndCheck {
   /** The subject-folder files the text product is the hash of, in this order. */
   files: readonly string[];
-  /** The file the check reads its table from (one of `files`). */
-  table: string;
+  /** The file the check reads its table from (one of `files`); absent: `end ok` checks only that the files are written. */
+  table?: string;
   /** Every problem with the table as written, against the sealed table and the abandoned slices. */
-  check: (table: readonly WrittenRow[], sealed: readonly SliceRow[], abandoned: readonly string[]) => string[];
+  check?: (table: readonly WrittenRow[], sealed: readonly SliceRow[], abandoned: readonly string[]) => string[];
 }
 
 /** Registry: one line per capability ref. */
 export const END_CHECKS: Readonly<Record<string, EndCheck>> = {
   "writer/slice": { files: ["spec.md", "slices.json"], table: "slices.json", check: validateSlices },
+  "writer/pr": { files: ["pr.md"] }, // the PR body open-pr reads (NOTES, Rulings 2026-12-06)
 };
 
 /** The text product's files for a capability ref: its entry's, else spec.md alone. */

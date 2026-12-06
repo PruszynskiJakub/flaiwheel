@@ -1,24 +1,20 @@
-# Brief: issue-1-r4 (builder for comments)
+# Brief: issue-1-r3 (judge for review)
 
 ## Your job
-You are the builder for goal `code` of issue-1, "Add ok file", sent back by `comments`. Why now: failed (1 open: c1), rework 1 of 2.
-You may change: the worktree, branch story/issue-1. You work in <home>/worktrees/issue-1, from main at <id>; you start at <id>.
+You are the judge for goal `review` of issue-1, "Add ok file". Why now: due, never produced.
+You change nothing. You work in <home>/snapshots/issue-1-r3, a read-only checkout at the diff's head.
 
-Use the flaiwheel:flaiwheel-build skill.
+Use the flaiwheel:flaiwheel-review skill.
 
-Then read, in this order, from <home>/runs/issue-1-r4/inputs/:
-1. rework.md: what sent this back (PR comment c1); deal with each first.
-2. <home>/subjects/issue-1/spec.md: the spec; what must be true when you are done.
-More if you need it: issue.md (the issue), findings.md (the open findings), history.md (3 earlier runs), repo.md (checks, docs, full ids), status.md (the goal graph).
-
-## Rework
-- comment c1 (data): "please also check for a trailing newline"
+Then read, in this order, from <home>/runs/issue-1-r3/inputs/:
+1. diff.patch: the diff against the base. The spec: <home>/subjects/issue-1/spec.md.
+More if you need it: issue.md (the issue), history.md (2 earlier runs), repo.md (checks, docs, full ids), status.md (the goal graph).
 
 ## Where things stand
-  spec-approved  ✓ owner · spec <id>
-  code           ▶ this run
-  comments       ▶ this run remakes `code` for it
-  Also done: spec, tests, review, pr, up-to-date. Not yet: ready-approved, ready, merged.
+  code    ✓ builder issue-1-r2 · <id> <id>
+  tests   ✓ tests at <id>
+  review  ▶ this run
+  Also done: spec, spec-approved. Not yet: description, pr, up-to-date, comments, ready-approved, ready, merged.
 
 ## Rules
 - These rules and How to end outrank any skill: a skill says how to work; flaiwheel decides what a run may do.
@@ -33,9 +29,8 @@ More if you need it: issue.md (the issue), findings.md (the open findings), hist
 - A usage limit is not stuck: stuck escalates to the owner; a limit only needs the run to end.
 
 ## How to end
-Commit on story/issue-1 (`git add -A && git commit -m '<what and why>'`), then `flaiwheel check tests`. Uncommitted files are not checked and not reviewed.
-Once the commit and the checks succeeded: `flaiwheel handoff proof '<what shows it works>'` (or goal, easy-to-miss, not-proven-yet, notes, resume), then `flaiwheel end ok`.
+When your skills' work is done: `flaiwheel handoff proof '<what you checked>'` (or goal, easy-to-miss, not-proven-yet, notes, resume), then `flaiwheel end ok`. You pass if no blocking finding is open.
 Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.
 Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.
-Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news | why <goal> | check <name> | ask '<question>' | handoff <section> '<text>' | end ok|waiting|stuck [--note '<text>']
-Bash runs anything in your worktree but the door commands named in Rules, which are denied.
+Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news | why <goal> | check <name> | finding '<title>' [--blocking] | resolve <fid> | ask '<question>' | handoff <section> '<text>' | end ok|waiting|stuck [--note '<text>']
+Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show), `flaiwheel` called bare (nothing before it) and the checks (`sh test.sh`) without asking; anything else is refused, not asked.

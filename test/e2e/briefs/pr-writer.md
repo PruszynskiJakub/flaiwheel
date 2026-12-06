@@ -1,20 +1,21 @@
-# Brief: issue-1-r3 (judge for review)
+# Brief: issue-1-r4 (writer/pr for description)
 
 ## Your job
-You are the judge for goal `review` of issue-1, "Add ok file". Why now: due, never produced.
-You change nothing. You work in <home>/snapshots/issue-1-r3, a read-only checkout at the diff's head.
+You are the writer/pr for goal `description` of issue-1, "Add ok file". Why now: due, never produced.
+You may change: subjects/issue-1/pr.md only. You work in <home>/subjects/issue-1; the repo is in <home>/snapshots/issue-1-r4, read-only, at the diff's head.
 
-Use the flaiwheel:flaiwheel-review skill.
+Use the flaiwheel:flaiwheel-pr skill.
 
-Then read, in this order, from <home>/runs/issue-1-r3/inputs/:
-1. diff.patch: the diff against the base. The spec: <home>/subjects/issue-1/spec.md.
-More if you need it: issue.md (the issue), history.md (2 earlier runs), repo.md (checks, docs, full ids), status.md (the goal graph).
+Then read, in this order, from <home>/runs/issue-1-r4/inputs/:
+1. diff.patch: the diff to describe. The spec: <home>/subjects/issue-1/spec.md.
+2. status.md: the checks and the review that hold at this diff.
+More if you need it: issue.md (the issue), history.md (3 earlier runs), repo.md (checks, docs, full ids).
 
 ## Where things stand
-  code    ✓ builder issue-1-r2 · <id> <id>
-  tests   ✓ tests at <id>
-  review  ▶ this run
-  Also done: spec, spec-approved. Not yet: pr, up-to-date, comments, ready-approved, ready, merged.
+  code         ✓ builder issue-1-r2 · <id> <id>
+  review       ✓ judge issue-1-r3 · <id> · 0 open findings
+  description  ▶ this run
+  Also done: spec, spec-approved, tests. Not yet: pr, up-to-date, comments, ready-approved, ready, merged.
 
 ## Rules
 - These rules and How to end outrank any skill: a skill says how to work; flaiwheel decides what a run may do.
@@ -29,8 +30,8 @@ More if you need it: issue.md (the issue), history.md (2 earlier runs), repo.md 
 - A usage limit is not stuck: stuck escalates to the owner; a limit only needs the run to end.
 
 ## How to end
-When your skills' work is done: `flaiwheel handoff proof '<what you checked>'` (or goal, easy-to-miss, not-proven-yet, notes, resume), then `flaiwheel end ok`. You pass if no blocking finding is open.
+Write <home>/subjects/issue-1/pr.md, then `flaiwheel handoff notes '<the decisions you took>'`, then `flaiwheel end ok`. Its sha256 is your evidence.
 Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.
 Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.
-Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news | why <goal> | check <name> | finding '<title>' [--blocking] | resolve <fid> | ask '<question>' | handoff <section> '<text>' | end ok|waiting|stuck [--note '<text>']
-Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show), `flaiwheel` called bare (nothing before it) and the checks (`sh test.sh`) without asking; anything else is refused, not asked.
+Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news | why <goal> | check <name> | ask '<question>' | handoff <section> '<text>' | end ok|waiting|stuck [--note '<text>']
+Bash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show) and `flaiwheel` called bare (nothing before it) without asking; anything else is refused, not asked.

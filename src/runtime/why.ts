@@ -6,7 +6,7 @@
  */
 import { goalStates, readHistory, type GoalState, type History } from "../kernel/index.ts";
 import { capabilityOf, type Capability, type Entry, type FlatGoal, type FlatGraph } from "../schema/index.ts";
-import { CAPABILITY_MODULES, DOORS } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, DOORS, textFiles } from "../vocab/index.ts";
 import type { SubjectContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { goalDetail } from "./status.ts";
@@ -14,8 +14,8 @@ import { goalDetail } from "./status.ts";
 export type WhyResult = { ok: true; lines: string[] } | { ok: false; error: string };
 
 /** The calling run's part, as its capability module says it. `checks` are the checks the policy runs on code. */
-export function yourPart(cap: Capability, checks: string[]): string {
-  return CAPABILITY_MODULES[cap].yourPart(checks);
+export function yourPart(ref: string, checks: string[]): string {
+  return CAPABILITY_MODULES[capabilityOf(ref)].yourPart(checks, textFiles(ref));
 }
 
 /** Who produces the goal; ` once these hold` only when blockers are listed above it. */
@@ -95,9 +95,8 @@ export function explainWhy(rt: Runtime, ctx: SubjectContext, run: string, goal: 
   if (h.closed) lines.push(`${ctx.subject} is closed (${h.closed.data.reason}).`);
   else if (s.state !== "holds" && s.state !== "off") {
     const info = h.runById.get(run);
-    const cap = info ? capabilityOf(info.capability) : undefined;
     const checks = graph.goals.filter((g) => g.producer.kind === "run" && g.on.includes("code")).map((g) => g.producer.name);
-    const part = cap ? ` Your part: ${yourPart(cap, checks)}.` : "";
+    const part = info ? ` Your part: ${yourPart(info.capability, checks)}.` : "";
     lines.push(`${producerSentence(target, rt, lines.length > 1)}${part}`);
   }
   return { ok: true, lines };

@@ -88,6 +88,7 @@ function whereLine(s: RunState): string {
     case "snapshot":
       return `You change nothing. You work in ${s.cwd}, a read-only checkout at the diff's head.`;
     case "subject-folder":
+      if (s.snapshot && s.readsCode) return `You may change: ${may}. You work in ${s.cwd}; the repo is in ${s.snapshot}, read-only, at the diff's head.`;
       if (s.snapshot) return `You may change: ${may}. You work in ${s.cwd}; the repo is in ${s.snapshot}, read-only, at the base ${shortId(s.base)}.`;
       return `You change nothing but the outcome. You work in ${s.cwd}; you can't read the repo: decide from the issue and the owner's notes.`;
   }
@@ -134,7 +135,7 @@ function readingLines(s: RunState, files: ReadonlyMap<string, string>): string[]
     add("findings.md", `findings.md: ${plural(ids.length, "open finding")} (${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ", …" : ""}); resolve each this diff fixes, don't raise them again.`);
   }
   if (files.has("handoff.md")) add("handoff.md", `handoff.md: what ${s.handoff!.run} left for the next run of \`${s.produced}\`; pick up from its Resume.`);
-  for (const item of mod.readingOrder({ spec: s.spec, hasSpec: s.hasSpec })) {
+  for (const item of mod.readingOrder({ spec: s.spec, hasSpec: s.hasSpec, textFiles: textFiles(s.run.capability), readsCode: s.readsCode })) {
     add(item.file, item.line);
     for (const f of item.covers ?? []) named.add(f);
   }

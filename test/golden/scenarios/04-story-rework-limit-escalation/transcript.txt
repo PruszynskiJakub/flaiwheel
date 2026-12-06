@@ -17,6 +17,7 @@ nothing to do
 $ flaiwheel status issue-1
 …
   review          ✗ judge issue-1-r5 · D2 · F1 open (blocking) · rework 1 of 1
+  description     ○ needs review
   pr              ○ needs review
 …
   escalation      ⏸ waiting for you: rework limit 1 reached -> flaiwheel approve|reject issue-1 escalation

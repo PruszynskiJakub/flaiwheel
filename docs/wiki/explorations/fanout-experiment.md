@@ -22,7 +22,7 @@ Status: experiment, built on branch `experiment/fanout` (commits 77cae3f to cd55
 | End check | `src/vocab/capabilities/ends/` (`END_CHECKS`, `writer/slice` validates `slices.json`, text hash over `spec.md` and `slices.json`) |
 | Skill | `src/skills/flaiwheel-slice/` |
 | Runtime | per-subject base (`src/runtime/repo.ts`), child ids (`src/schema/common.ts`), end rule and mid-tick base re-read (`src/runtime/tick.ts`), `subjectIssue` (`src/runtime/context.ts`), printer for door-made subjects, `waiting.md` filter |
-| Tests | `test/integration/fanout-{observations,doors,chain,endcheck,git,dag,failure}.test.ts`, plus unit tests in kernel-step, loader, schema-entries, vocab, util, tick-rules |
+| Tests | `test/integration/fanout-{observations,doors,endcheck}.test.ts`, `test/e2e/fanout-{chain,git,dag,failure}.test.ts`, plus unit tests in kernel-step, loader, schema-entries, vocab, util, tick-rules |
 
 Kernel and loader changes, all general rules from fanout-goals §4:
 

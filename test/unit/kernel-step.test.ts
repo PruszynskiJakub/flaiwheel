@@ -35,13 +35,14 @@ function types(actions: Action[]): string[] {
   return actions.map((a) => `${a.type}${"goal" in a ? ` ${a.goal}` : a.type === "close" ? ` ${a.reason}` : ""}`);
 }
 
-/** Played up to `waiting ready-approved` (issue-1:25), as story-happy. */
+/** Played up to `waiting ready-approved`, as story-happy: spec, builder, judge, then the PR body's writer. */
 function atReadyApproved(graph = story()): Sim {
   const s = new Sim(graph);
   s.start();
   s.tick();
   s.tick();
   s.approve("spec-approved");
+  s.tick();
   s.tick();
   s.tick();
   return s;
@@ -85,7 +86,8 @@ describe("§7.1 goal states", () => {
     const a = atReadyApproved();
     expect(a.states().get("ready-approved")!.producing).toMatchObject({ kind: "wait", who: "owner" });
     const d = atCode();
-    d.tick(); // judge, then pr crossed
+    d.tick(); // judge
+    d.tick(); // the PR body's writer, then pr crossed
     d.entries.splice(d.entries.findIndex((e) => e.kind === "door.finished"));
     expect(d.states().get("pr")!.producing).toMatchObject({ kind: "door", key: "issue-1/pr/1" });
     expect(types(d.step())).toEqual([]);
@@ -126,7 +128,7 @@ describe("§7.1 goal states", () => {
     s.start();
     s.tick();
     s.approve("spec-approved");
-    s.ticks(2);
+    s.ticks(3);
     s.approve("ready-approved");
     s.tick();
     expect(s.state("migration-approved")).toBe("off");
@@ -166,11 +168,13 @@ describe("§7.1 goal states", () => {
     s.settle();
     // code holds; tests ran by policy; review is planned, not run
     const st = s.states();
-    expect(st.get("migration-approved")!).toMatchObject({ state: "blocked", blockedBy: ["review"] });
+    expect(st.get("migration-approved")!).toMatchObject({ state: "blocked", blockedBy: ["review", "description"] });
     expect(s.entries.some((e) => e.kind === "waiting" && e.data.goal === "migration-approved")).toBe(false);
-    s.tick();
+    s.tick(); // review
+    expect(s.states().get("migration-approved")!).toMatchObject({ state: "blocked", blockedBy: ["description"] });
+    s.tick(); // the PR body's writer
     const w = s.entries.findIndex((e) => e.kind === "waiting" && e.data.goal === "migration-approved");
-    const r = s.entries.findIndex((e) => e.kind === "evidence" && e.data.goal === "review");
+    const r = s.entries.findIndex((e) => e.kind === "evidence" && e.data.goal === "description");
     expect(w).toBeGreaterThan(r);
   });
 
@@ -186,7 +190,7 @@ describe("§7.1 goal states", () => {
     s.start();
     s.tick();
     s.approve("spec-approved");
-    s.ticks(3);
+    s.ticks(4);
     const st = s.states();
     expect(st.get("sec-review")!.state).toBe("off");
     expect(st.get("ready-approved")!.state).toBe("producing");
@@ -212,6 +216,7 @@ describe("§7.1 goal states", () => {
     s.approve("spec-approved");
     s.tick(); // builder
     s.tick(); // review
+    s.tick(); // the PR body's writer
     expect(s.states().get("ready-approved")!).toMatchObject({ state: "blocked", blockedBy: ["sec-review"] });
     s.tick(); // sec-review
     expect(s.states().get("sec-review")!.state).toBe("holds");
@@ -258,7 +263,7 @@ describe("§5 products, views and staleness", () => {
 
   test("receipts: open-pr is stale when the branch head changes (implied), up-to-date when the base or tree does", () => {
     const s = atReadyApproved();
-    expect(s.states().get("pr")!.versions).toEqual({ head: s.branch!.head! });
+    expect(s.states().get("pr")!.versions).toEqual({ description: "H2", head: s.branch!.head! });
     expect(s.states().get("up-to-date")!.versions).toEqual({ base: "C0", tree: "T1" });
     s.base = "C7";
     s.observe();
@@ -269,7 +274,7 @@ describe("§5 products, views and staleness", () => {
   test("receipts: open-pr's implied version is the head commit, so a new commit at an earlier tree is pushed again (R1, GOLDENS 12)", () => {
     const s = atReadyApproved();
     const head = s.branch!.head!;
-    expect(s.states().get("pr")!.versions).toEqual({ head });
+    expect(s.states().get("pr")!.versions).toEqual({ description: "H2", head });
     // a new commit with the same diff and tree (a resolution that brings the tree back): checks and the judge hold
     s.branch = { diff: s.branch!.diff, tree: s.branch!.tree };
     s.observe();
@@ -310,8 +315,9 @@ describe("§7.2 failure and rework", () => {
       () => undefined,
       ({ sim, run }) => sim.agentEnd(run), // commits nothing
     ];
-    s.tick(); // judge; pr fails; builder planned
-    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r4 builder for pr: failed \(wall: "INTERNAL-ONLY" in notes.txt\), rework 1 of 2$/);
+    s.tick(); // judge
+    s.tick(); // the PR body's writer; pr fails; builder planned
+    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r5 builder for pr: failed \(wall: "INTERNAL-ONLY" in notes.txt\), rework 1 of 2$/);
     expect(s.entries.at(-1)).toMatchObject({ cause: s.entries.length - 1 });
     expect(types(s.step())).toEqual([]);
     s.tick(); // builder ends without a commit: the door is due again, crossed under key /2
@@ -329,11 +335,11 @@ describe("§7.2 failure and rework", () => {
     s.branch = { diff: "D2", tree: "T2" };
     s.agents.builder = [() => undefined, ({ sim, run }) => sim.agentEnd(run)];
     s.settle();
-    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r4 builder for tests: failed \(tests failed\), rework 1 of 2$/);
+    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r5 builder for tests: failed \(tests failed\), rework 1 of 2$/);
     s.tick(); // builder ends ok, nothing new: code evidence again at D2 T2, tests due again
     const checks = s.entries.filter((e) => e.kind === "evidence" && e.data.goal === "tests" && e.data.class === "computed" && e.data.run === undefined);
     expect(checks.length).toBe(2);
-    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r5 builder for tests: failed \(tests failed\), rework 2 of 2$/);
+    expect(s.log.at(-1)).toMatch(/run.planned issue-1-r6 builder for tests: failed \(tests failed\), rework 2 of 2$/);
   });
 
   test("a failed goal without rework escalates; after approval it is due again", () => {
@@ -342,10 +348,10 @@ describe("§7.2 failure and rework", () => {
     s.approve("ready-approved");
     s.settle();
     expect(s.log.slice(-4)).toEqual([
-      "27 door.requested issue-1/ready/1",
-      "28 door.finished issue-1/ready/1 failed",
-      "29 escalated ready failed (the forge said no), no rework",
-      "30 waiting escalation for owner",
+      "31 door.requested issue-1/ready/1",
+      "32 door.finished issue-1/ready/1 failed",
+      "33 escalated ready failed (the forge said no), no rework",
+      "34 waiting escalation for owner",
     ]);
     s.approve("escalation");
     expect(types(s.step())).toEqual(["cross_door ready"]);
@@ -391,12 +397,12 @@ describe("§7.2 failure and rework", () => {
     expect(a).toEqual([
       {
         type: "plan_run",
-        run: "issue-1-r4",
+        run: "issue-1-r5",
         goal: "ready-approved",
         capability: "builder",
         reason: 'rejected ("rename the file"), rework not counted',
         rework: false,
-        cause: 26,
+        cause: 30,
       },
     ]);
   });
@@ -484,12 +490,16 @@ describe("§7.3 one step", () => {
     s.add("run.started", "runtime", { run: "issue-1-r3", capability: "judge", harness: "scripted", model: null, runner: "snapshot", cwd: "/x", versions: { code: "D1" } });
     s.agentEnd("issue-1-r3");
     s.exec(s.step()[0]!);
+    s.exec(s.step()[0]!); // plan the PR body's writer
+    s.add("run.started", "runtime", { run: "issue-1-r4", capability: "writer/pr", harness: "scripted", model: null, runner: "subject-folder", cwd: "/x", versions: { code: "D1" } });
+    s.agentEnd("issue-1-r4");
+    s.exec(s.step()[0]!);
     expect(types(s.step())).toEqual(["cross_door pr", "ask migration-approved"]);
     const w = atReadyApproved();
     w.approve("ready-approved");
     w.settle();
     expect(types(w.step())).toEqual([]);
-    expect(w.log.slice(-2)).toEqual(["29 observed pr-merged open", "30 waiting merged for world"]);
+    expect(w.log.slice(-2)).toEqual(["33 observed pr-merged open", "34 waiting merged for world"]);
   });
 
   test("one door per step", () => {
@@ -868,7 +878,7 @@ describe("fan-out general rules (fanout-goals §4)", () => {
     s.failDoor.ready = "the forge said no";
     s.approve("ready-approved");
     s.settle();
-    expect(s.log.at(-1)).toBe("30 waiting escalation for owner");
+    expect(s.log.at(-1)).toBe("34 waiting escalation for owner");
     const st = s.states().get("ready")!;
     expect(st.state).toBe("failed");
     expect(st.dueReason).toBeUndefined();
@@ -892,7 +902,7 @@ describe("fan-out general rules (fanout-goals §4)", () => {
     s.failDoor.ready = "the forge said no";
     s.approve("ready-approved");
     s.settle();
-    expect(s.log.at(-2)).toBe("29 escalated ready failed (the forge said no), no rework");
+    expect(s.log.at(-2)).toBe("33 escalated ready failed (the forge said no), no rework");
     s.approve("escalation");
     const st = s.states().get("ready")!;
     expect(st.state).toBe("due");

@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { readJournal } from "../journal/index.ts";
 import { producedGoalOf, readHistory } from "../kernel/index.ts";
 import { capabilityOf } from "../schema/index.ts";
-import { CAPABILITY_MODULES, type CapabilityModule } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, textFiles, type CapabilityModule } from "../vocab/index.ts";
 import { homePaths } from "../util/fs.ts";
 
 /** Blocks per run before the Stop hook lets the turn end. */
@@ -37,7 +37,7 @@ const OR_ELSE = "(or flaiwheel ask, then flaiwheel end waiting; or flaiwheel end
 
 /** The one-line reason a block gives: how this capability ends. */
 export function stopReason(capability: string, checks: readonly string[]): string {
-  const how = (CAPABILITY_MODULES[capabilityOf(capability)] as CapabilityModule | undefined)?.stopHow(checks);
+  const how = (CAPABILITY_MODULES[capabilityOf(capability)] as CapabilityModule | undefined)?.stopHow(checks, textFiles(capability));
   return `You have not ended: ${how}, then flaiwheel end ok ${OR_ELSE}.`;
 }
 

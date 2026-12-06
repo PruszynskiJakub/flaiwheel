@@ -126,12 +126,15 @@ describe("status failed text", () => {
 
 describe("why: your part", () => {
   test("builder, with and without checks", () => {
-    expect(builder.yourPart(["tests", "lint"])).toBe("commit, then `flaiwheel check tests`, then `flaiwheel check lint`, then `flaiwheel end ok`");
-    expect(builder.yourPart([])).toBe("commit, then `flaiwheel end ok`");
+    expect(builder.yourPart(["tests", "lint"], ["spec.md"])).toBe("commit, then `flaiwheel check tests`, then `flaiwheel check lint`, then `flaiwheel end ok`");
+    expect(builder.yourPart([], ["spec.md"])).toBe("commit, then `flaiwheel end ok`");
   });
-  test("writer", () => expect(writer.yourPart(["tests"])).toBe("write spec.md, then `flaiwheel end ok`"));
-  test("judge", () => expect(judge.yourPart(["tests"])).toBe("raise or resolve findings, then `flaiwheel end ok`"));
-  test("decider", () => expect(decider.yourPart([])).toBe("`flaiwheel outcome <outcome> --note <why>`, then `flaiwheel end ok`"));
+  test("writer: its text files", () => {
+    expect(writer.yourPart(["tests"], ["spec.md"])).toBe("write spec.md, then `flaiwheel end ok`");
+    expect(writer.yourPart(["tests"], ["pr.md"])).toBe("write pr.md, then `flaiwheel end ok`");
+  });
+  test("judge", () => expect(judge.yourPart(["tests"], ["spec.md"])).toBe("raise or resolve findings, then `flaiwheel end ok`"));
+  test("decider", () => expect(decider.yourPart([], ["spec.md"])).toBe("`flaiwheel outcome <outcome> --note <why>`, then `flaiwheel end ok`"));
 });
 
 const finishView = (over: Partial<FinishView> = {}): FinishView => ({
@@ -160,9 +163,9 @@ describe("findings and the product read", () => {
   test("only the judge raises findings", () => {
     expect([writer, builder, judge, decider].map((m) => m.raisesFindings)).toEqual([false, false, true, false]);
   });
-  test("only the builder makes code, only the judge reads it (inputs.ts finds the rework by these)", () => {
+  test("only the builder makes code; the writer (on code: the PR body) and the judge read it (inputs.ts finds the rework by these)", () => {
     expect(Object.values(CAPABILITY_MODULES).filter((m) => m.product === "code").map((m) => m.name)).toEqual(["builder"]);
-    expect(Object.values(CAPABILITY_MODULES).filter((m) => m.reads.code !== undefined).map((m) => m.name)).toEqual(["judge"]);
+    expect(Object.values(CAPABILITY_MODULES).filter((m) => m.reads.code !== undefined).map((m) => m.name)).toEqual(["writer", "judge"]);
   });
   test("only the writer makes text (brief.ts names its text files as what it may change)", () => {
     expect(Object.values(CAPABILITY_MODULES).filter((m) => m.product === "text").map((m) => m.name)).toEqual(["writer"]);
@@ -176,21 +179,32 @@ describe("brief: reading order", () => {
       { file: "issue.md", line: "issue.md: the issue to spec." },
       { file: "repo.md", line: "repo.md: the checks, and the orientation docs to read first in the snapshot." },
     ];
-    expect(writer.readingOrder({ spec, hasSpec: false })).toEqual(want);
-    expect(writer.readingOrder({ spec, hasSpec: true })).toEqual(want);
+    expect(writer.readingOrder({ spec, hasSpec: false, textFiles: ["spec.md"], readsCode: false })).toEqual(want);
+    expect(writer.readingOrder({ spec, hasSpec: true, textFiles: ["spec.md"], readsCode: false })).toEqual(want);
+  });
+  test("writer on code (the PR body), with and without a spec", () => {
+    expect(writer.readingOrder({ spec, hasSpec: true, textFiles: ["pr.md"], readsCode: true })).toEqual([
+      { file: "diff.patch", line: `diff.patch: the diff to describe. The spec: ${spec}.` },
+      { file: "status.md", line: "status.md: the checks and the review that hold at this diff." },
+    ]);
+    expect(writer.readingOrder({ spec, hasSpec: false, textFiles: ["pr.md"], readsCode: true })[0]).toEqual({
+      file: "diff.patch",
+      line: "diff.patch: the diff to describe. There is no spec: describe it against issue.md.",
+      covers: ["issue.md"],
+    });
   });
   test("builder, with and without a spec", () => {
-    expect(builder.readingOrder({ spec, hasSpec: true })).toEqual([{ file: spec, line: `${spec}: the spec; what must be true when you are done.` }]);
-    expect(builder.readingOrder({ spec, hasSpec: false })).toEqual([{ file: "issue.md", line: "issue.md: the issue; there is no spec." }]);
+    expect(builder.readingOrder({ spec, hasSpec: true, textFiles: ["spec.md"], readsCode: false })).toEqual([{ file: spec, line: `${spec}: the spec; what must be true when you are done.` }]);
+    expect(builder.readingOrder({ spec, hasSpec: false, textFiles: ["spec.md"], readsCode: false })).toEqual([{ file: "issue.md", line: "issue.md: the issue; there is no spec." }]);
   });
   test("judge, with and without a spec (without, the line stands for issue.md)", () => {
-    expect(judge.readingOrder({ spec, hasSpec: true })).toEqual([{ file: "diff.patch", line: `diff.patch: the diff against the base. The spec: ${spec}.` }]);
-    expect(judge.readingOrder({ spec, hasSpec: false })).toEqual([
+    expect(judge.readingOrder({ spec, hasSpec: true, textFiles: ["spec.md"], readsCode: false })).toEqual([{ file: "diff.patch", line: `diff.patch: the diff against the base. The spec: ${spec}.` }]);
+    expect(judge.readingOrder({ spec, hasSpec: false, textFiles: ["spec.md"], readsCode: false })).toEqual([
       { file: "diff.patch", line: "diff.patch: the diff against the base. There is no spec: judge it against issue.md.", covers: ["issue.md"] },
     ]);
   });
   test("decider", () => {
-    expect(decider.readingOrder({ spec, hasSpec: true })).toEqual([{ file: "issue.md", line: "issue.md: the issue to decide on." }]);
+    expect(decider.readingOrder({ spec, hasSpec: true, textFiles: ["spec.md"], readsCode: false })).toEqual([{ file: "issue.md", line: "issue.md: the issue to decide on." }]);
   });
 });
 
@@ -199,6 +213,9 @@ describe("brief: how to end", () => {
     expect(writer.finishLines(finishView())).toEqual([
       "Write /h/subjects/s/spec.md, then `flaiwheel handoff notes '<the decisions you took>'`, then `flaiwheel end ok`. Its sha256 is your evidence.",
     ]);
+  });
+  test("writer, pr.md alone", () => {
+    expect(writer.finishLines(finishView({ textFiles: ["pr.md"], textPaths: ["/h/subjects/s/pr.md"] }))[0]).toStartWith("Write /h/subjects/s/pr.md, then ");
   });
   test("writer, an end check's files", () => {
     const v = finishView({ textFiles: ["spec.md", "slices.json"], textPaths: ["/h/subjects/s/spec.md", "/h/subjects/s/slices.json"] });
@@ -225,13 +242,14 @@ describe("brief: how to end", () => {
 
 describe("Stop hook: how it ends", () => {
   test("builder, with and without checks", () => {
-    expect(builder.stopHow(["tests", "lint"])).toBe("commit, flaiwheel check tests, flaiwheel check lint");
-    expect(builder.stopHow([])).toBe("commit");
+    expect(builder.stopHow(["tests", "lint"], ["spec.md"])).toBe("commit, flaiwheel check tests, flaiwheel check lint");
+    expect(builder.stopHow([], ["spec.md"])).toBe("commit");
   });
   test("writer, judge, decider", () => {
-    expect(writer.stopHow(["tests"])).toBe("write spec.md");
-    expect(judge.stopHow(["tests"])).toBe("raise or resolve findings");
-    expect(decider.stopHow([])).toBe("flaiwheel outcome <outcome> --note <why>");
+    expect(writer.stopHow(["tests"], ["spec.md"])).toBe("write spec.md");
+    expect(writer.stopHow(["tests"], ["pr.md"])).toBe("write pr.md");
+    expect(judge.stopHow(["tests"], ["spec.md"])).toBe("raise or resolve findings");
+    expect(decider.stopHow([], ["spec.md"])).toBe("flaiwheel outcome <outcome> --note <why>");
   });
 });
 

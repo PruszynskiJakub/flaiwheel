@@ -379,7 +379,9 @@ describe("the claude harness end to end, with a fake claude", () => {
       const t = w.tick(env);
       expect(t).toContain("issue-1: issue-1-r3 ended and its process is still there; its worktree is left alone");
       expect(t.some((l) => / runtime evidence review ok /.test(l))).toBe(true);
-      expect(t.some((l) => /open-pr/.test(l))).toBe(true); // not a worktree door
+      // no run launches: the PR body's writer is planned, not started, so the PR (not a worktree door) waits for it
+      expect(t.some((l) => / runtime run\.planned issue-1-r4 writer\/pr for description/.test(l))).toBe(true);
+      expect(t.some((l) => / runtime run\.started issue-1-r4 /.test(l))).toBe(false);
       expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(false);
     } finally {
       writeFileSync(pidFile, own);

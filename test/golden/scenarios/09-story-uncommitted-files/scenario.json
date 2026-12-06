@@ -7,13 +7,13 @@
     { "tick": 1 },
     { "fact": "path", "path": "<home>/logs/issue-1-r2-tests-1.log", "contains": ["<home>/checkouts/issue-1-"], "note": "the check ran in a fresh checkout under checkouts/ (its log starts with the dir pwd printed)" },
     { "fact": "path", "path": "<home>/checkouts", "empty": true, "note": "the check's fresh checkout is gone afterwards" },
-    { "tick": 1 },
+    { "tick": 2 },
     { "owner": ["approve", "issue-1", "ready-approved"] },
     { "tick": 1 },
     { "world": ["merge", "1"], "label": "merge PR 1" },
     { "tick": 1 },
-    { "fact": "journal", "kind": "evidence", "count": 4, "note": "one evidence each for spec, code, tests, review: one evidence tests entry, no second check by the policy" },
-    { "fact": "runs", "capabilities": ["writer", "builder", "judge"], "note": "the judge's agents.json script ends ok only if the branch's diff against the base names only ok.txt (the PR's diff); otherwise it crashes and a second judge runs" },
+    { "fact": "journal", "kind": "evidence", "count": 5, "note": "one evidence each for spec, code, tests, review, description: one evidence tests entry, no second check by the policy" },
+    { "fact": "runs", "capabilities": ["writer", "builder", "judge", "writer/pr"], "note": "the judge's agents.json script ends ok only if the branch's diff against the base names only ok.txt (the PR's diff); otherwise it crashes and a second judge runs" },
     { "fact": "prs", "count": 1, "states": ["merged"], "note": "one PR, merged" },
     { "fact": "path", "path": "<home>/checkouts", "empty": true, "note": "no check checkout left behind" }
   ]

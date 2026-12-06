@@ -13,6 +13,7 @@ Everything known about flaiwheel lives in this repo. Read in this order.
 - [decisions/goal-policies.md](decisions/goal-policies.md): the goal-policy model for v1. Calls A–O, and what stays open (D, G, H, I, N, P). Fan-out is built and merged as an experiment, pending rulings F1–F6.
 - [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md): R1–R4 and D1–D10. Skills by name, the brief as a map of files, handoffs, hooks, tool policy at the harness.
 - [decisions/limits-rework-and-time-only.md](decisions/limits-rework-and-time-only.md): limits are rework, time and wait. No token or cost limit.
+- [decisions/pr-body.md](decisions/pr-body.md): P1–P5. pr-delivery's `description` goal: the PR body, `pr.md`, written by `writer/pr` under `flaiwheel-pr`.
 
 ## Explorations (the design and its reasons)
 
@@ -21,6 +22,7 @@ Everything known about flaiwheel lives in this repo. Read in this order.
 - [explorations/fanout-experiment.md](explorations/fanout-experiment.md): the fan-out experiment, merged to main (d424928): built on real git, 14 scenarios, zero kernel branches, compared with norn.
 - [explorations/plugin-architecture.md](explorations/plugin-architecture.md): the five seams closed on `refactor/plugin-seams` (c1–c5), compared with the pi coding agent's extensions, and a closed core with open edges as packages. Proposed, not built; needs an ADR.
 - [explorations/home-repo.md](explorations/home-repo.md): flaiwheel run from a home repo with optional client repos (the softnet pattern): one model, home first; the spec decides the repos; one graph with per-repo products; a derived wall; state outside every repo. Owner rulings taken (NOTES.md, 2026-12-06, the home repo); per-repo products need an ADR. Not built.
+- [explorations/capability-axes.md](explorations/capability-axes.md): what a capability bundles (executor, workspace, grant, product, outcome detail, protocol, method, presentation) and which parts should be config. The product kind fixes the grant (13 of 108 combinations valid); outcome detail and narrowing should move to `with:`. Analysis, not built. Simulator: `bun docs/wiki/explorations/sim/capabilities.mjs`.
 - [explorations/policy-selection.md](explorations/policy-selection.md): how an issue picks its policy, which v1 leaves underspecified. Proposed. Cases: `bun docs/wiki/explorations/sim/match.mjs`.
 - [explorations/always-on-policies.md](explorations/always-on-policies.md): learning and simplification policies. Some owner calls agreed; not in v1.
 - [explorations/policy-model-seams.md](explorations/policy-model-seams.md): input to the goal-policy grilling.

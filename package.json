@@ -8,6 +8,10 @@
   },
   "scripts": {
     "test": "bun test",
+    "test:unit": "bun test test/unit",
+    "test:integration": "bun test test/integration",
+    "test:local": "bun test test/unit test/integration && tsc --noEmit",
+    "test:e2e": "ls test/e2e/*.test.ts test/golden/*.test.ts | xargs -P 6 -n 1 bun test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

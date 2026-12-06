@@ -10,9 +10,9 @@
     { "tick": 1 },
     { "owner": ["approve", "issue-1", "escalation"] },
     { "tick": 1 },
-    { "tick": 1 },
+    { "tick": 2 },
     { "fact": "prs", "count": 1, "note": "one PR" },
     { "fact": "journal", "kind": "escalated", "count": 1, "note": "the stop escalated once" },
-    { "fact": "runs", "capabilities": ["writer", "builder", "builder", "judge"], "note": "the stopped builder, then a builder that finishes in time, then the judge" }
+    { "fact": "runs", "capabilities": ["writer", "builder", "builder", "judge", "writer/pr"], "note": "the stopped builder, then a builder that finishes in time, then the judge and the PR body's writer" }
   ]
 }

@@ -11,4 +11,5 @@ All knowledge about flaiwheel lives here: start at `docs/wiki/index.md` (decisio
 - `src/kernel/`, `src/loader/` and the pure halves of `src/vocab/` do no IO. A test scans imports.
 - A new vocabulary entry is a file in `src/vocab/` plus a registry line. A change in `src/kernel/` for one is a grammar change: stop and write it in `NOTES.md`.
 - The prototype at `../flaiwheel` (`src/`, `test/`) may be read for technique (git spawning, locking, the golden runner). Never copy its names or its policy model.
-- `bun test` and `bunx tsc --noEmit` pass before every commit.
+- `bun run test:local` (unit, integration, typecheck; about 2 min) passes before every commit. `bun run test:e2e` (`test/e2e` and `test/golden`; several minutes) passes before a merge to main.
+- Where a test goes: no IO → `test/unit`. Real IO on one component (git, journal, a door, a sensor) → `test/integration`. Drives the CLI or a whole tick (`helpers/cli-world.ts`) → `test/e2e`. A GOLDENS.md scenario → `test/golden`.

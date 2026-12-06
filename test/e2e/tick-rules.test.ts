@@ -36,6 +36,7 @@ function upToReadyApproved(world: CliWorld, env: Record<string, string> = {}): v
   world.ok(["approve", "issue-1", "spec-approved"]);
   world.tick(env);
   world.tick(env);
+  world.tick(env); // the PR body (pr-delivery's description), then the PR
 }
 
 describe("owner authority from inside a run (SPEC §10.5)", () => {
@@ -295,17 +296,17 @@ describe("the tick (SPEC §12)", () => {
     w = new CliWorld({ agents: HAPPY });
     upToReadyApproved(w);
     w.ok(["approve", "issue-1", "ready-approved"]);
-    expect(entryLines(w.tick()).at(-1)).toBe("issue-1:30 runtime waiting merged for world · PR #1");
+    expect(entryLines(w.tick()).at(-1)).toBe("issue-1:34 runtime waiting merged for world · PR #1");
     expect(w.waitingMd()).toContain("# Waiting on the world\n\n- issue-1 merged · PR #1");
     const now = Date.now();
     w.now = new Date(now + 4 * 86_400_000).toISOString();
-    expect(entryLines(w.tick())).toEqual(["issue-1:31 runtime escalated merged waited 3d for the world (PR #1 not merged)", "issue-1:32 runtime waiting escalation for owner"]);
-    expect(w.ok(["approve", "issue-1", "escalation"])).toEqual(["approved escalation (issue-1:33)"]);
+    expect(entryLines(w.tick())).toEqual(["issue-1:35 runtime escalated merged waited 3d for the world (PR #1 not merged)", "issue-1:36 runtime waiting escalation for owner"]);
+    expect(w.ok(["approve", "issue-1", "escalation"])).toEqual(["approved escalation (issue-1:37)"]);
     expect(w.tick()).toEqual(["nothing to do"]);
     w.now = new Date(now + 6 * 86_400_000).toISOString();
     expect(w.tick()).toEqual(["nothing to do"]);
     w.ok(["world", "merge", "1"]);
-    expect(entryLines(w.tick())).toEqual(["issue-1:34 world observed pr-merged #1 · merged", "issue-1:35 runtime subject.closed merged"]);
+    expect(entryLines(w.tick())).toEqual(["issue-1:38 world observed pr-merged #1 · merged", "issue-1:39 runtime subject.closed merged"]);
   }, 90_000);
 
   test("waiting.md lists what waits for the owner newest first", () => {

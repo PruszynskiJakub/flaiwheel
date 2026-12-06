@@ -83,8 +83,11 @@ export interface CapabilityModule extends ProducerRules {
    * text. Absent: no parts, the text as is. Pure.
    */
   failedText?(ev: EvidenceView | undefined, text: string): { at: string[]; what: string };
-  /** The calling run's part, as `why` ends with it; `checks` are the checks the policy runs on code. Pure. */
-  yourPart(checks: readonly string[]): string;
+  /**
+   * The calling run's part, as `why` ends with it; `checks` are the checks the policy runs on code, `files` its text
+   * product's files (spec.md alone, or its ref's end-check files). Pure.
+   */
+  yourPart(checks: readonly string[], files: readonly string[]): string;
   /**
    * The default skill of a `<capability>/<part>` ref is this prefix and the part (SPEC §3: `judge/<area>` →
    * `review-<area>`; `writer/slice` → `flaiwheel-slice`, fan-out experiment).
@@ -100,11 +103,25 @@ export interface CapabilityModule extends ProducerRules {
   /** Its own commands, as the brief's command line spells them (SPEC §11), after the shared ones. */
   ownCommands: readonly string[];
   /** The brief's numbered reading order after the shared files (SPEC §10.2 section 1). Pure. */
-  readingOrder(v: { spec: string; hasSpec: boolean }): readonly ReadingItem[];
+  readingOrder(v: ReadingView): readonly ReadingItem[];
   /** The brief's How to end lines that finish its work (SPEC §10.2 section 5). Pure. */
   finishLines(v: FinishView): string[];
-  /** How a run of it ends, as the Stop hook's one-line reason says it before `, then flaiwheel end ok` (SPEC §10.8). Pure. */
-  stopHow(checks: readonly string[]): string;
+  /**
+   * How a run of it ends, as the Stop hook's one-line reason says it before `, then flaiwheel end ok` (SPEC §10.8);
+   * `files` as for `yourPart`. Pure.
+   */
+  stopHow(checks: readonly string[], files: readonly string[]): string;
+}
+
+/** What a capability's reading order is made from. */
+export interface ReadingView {
+  /** The subject's spec.md path, and whether it is written. */
+  spec: string;
+  hasSpec: boolean;
+  /** Its text product's file names (a text producer). */
+  textFiles: readonly string[];
+  /** Whether its goal is `on:` code: it gets `diff.patch`, and a writer reads the repo at the code's head. */
+  readsCode: boolean;
 }
 
 /** One numbered line of a brief's reading order. */

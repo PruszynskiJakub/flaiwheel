@@ -8,7 +8,7 @@
     { "tick": 1 },
     { "fact": "journal", "kind": "waiting", "count": 1, "note": "migration-approved not asked before the review held: after the builder only spec-approved was ever waited for" },
     { "fact": "waiting-md", "lacks": ["migration-approved"], "note": "migration-approved not asked before the review held" },
-    { "tick": 1 },
+    { "tick": 2 },
     { "fact": "waiting-md", "contains": ["migration-approved", "ready-approved"], "note": "waiting.md lists both approvals" },
     { "owner": ["approve", "issue-1", "migration-approved"] },
     { "owner": ["approve", "issue-1", "ready-approved"] },

@@ -94,6 +94,10 @@ export class LocalForge implements Forge {
     return this.update(n, (p) => (p.keys.includes(key) ? p : { ...p, keys: [...p.keys, key] }));
   }
 
+  setBody(n: number, body: string): ForgePr {
+    return this.update(n, (p) => (p.body === body ? p : { ...p, body }));
+  }
+
   markReady(n: number, key?: string): ForgePr {
     return this.update(n, (p) => ({ ...p, draft: false, keys: key && !p.keys.includes(key) ? [...p.keys, key] : p.keys }));
   }

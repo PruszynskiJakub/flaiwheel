@@ -1,6 +1,6 @@
 # flaiwheel v1: specification
 
-Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief, handoff, hooks: NOTES.md, Rulings 2026-12-05; the brief as a map of input files: Rulings 2026-12-05, D8; tool policy at the harness, skills by name: Rulings 2026-12-05, D9-D10).
+Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief, handoff, hooks: NOTES.md, Rulings 2026-12-05; the brief as a map of input files: Rulings 2026-12-05, D8; tool policy at the harness, skills by name: Rulings 2026-12-05, D9-D10; the PR body: Rulings 2026-12-06).
 
 This is the contract v1 is built against. When code and this file disagree, this file wins. The design and its reasons are in [goal-policies.md](wiki/explorations/goal-policies.md); its rulings are in [decisions/goal-policies.md](wiki/decisions/goal-policies.md). This file says only what to build. If something here is ambiguous, pick the simplest reading, write it down in `NOTES.md`, and carry on.
 
@@ -14,7 +14,7 @@ flaiwheel moves a piece of work from a tracker issue to a merged pull request. A
 - the goal grammar: `extends`, `without`, team overlays, goal states, graph order, pinning;
 - built-in policies: `pr-delivery` (a base), `story`, `hotfix`, `triage`;
 - capabilities `writer`, `builder`, `judge`, `decider`, staffed by a crew file;
-- skills: the method an agent follows, as Claude Code skill folders; built-ins `flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-decide`, `review-security`, overridable per repo (§10.6);
+- skills: the method an agent follows, as Claude Code skill folders; built-ins `flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-decide`, `flaiwheel-pr`, `review-security`, overridable per repo (§10.6);
 - harnesses: `scripted` (deterministic, for tests) and `claude`;
 - a local tracker, a local forge and a local git remote, so everything runs offline;
 - `policy explain`, `policy check`, `policy match`, `policy migrate`.
@@ -132,7 +132,8 @@ goals:
   code:           { by: builder }
   tests:          { run: tests, on: code, rework: builder }
   review:         { by: judge, on: code, needs: [tests], rework: builder }
-  pr:             { door: open-pr, needs: [review], rework: builder }
+  description:    { by: writer/pr, on: code, needs: [review] }   # pr.md, the PR body
+  pr:             { door: open-pr, on: description, needs: [review], rework: builder }
   up-to-date:     { door: update-branch, on: base, needs: [pr], rework: builder }
   comments:       { observe: pr-comments-resolved, needs: [pr], rework: builder }
   ready-approved: { approve: owner, on: code, needs: [pr] }
@@ -171,7 +172,9 @@ limits: { rework: 0, time: 30m }
 
 The goal names of `pr-delivery` are a public API: overlays hook into them.
 
-Graph order for `story`: spec, spec-approved, code, tests, review, pr, up-to-date, comments, ready-approved, ready, merged.
+Graph order for `story`: spec, spec-approved, code, tests, review, description, pr, up-to-date, comments, ready-approved, ready, merged.
+
+`description` is the PR body, written by the writer under the `flaiwheel-pr` skill once the review holds. It reads the code as a diff, so a clean merge of the base keeps it and a rework rewrites it. A policy that redefines `pr` keeps `on: description` or drops the goal with `without: [description]`; a `pr` on nothing leaves `description` dangling (§4.2).
 
 ## 5. Vocabulary in v1
 
@@ -191,12 +194,12 @@ Each entry is a module with a fixed interface. Adding one changes neither the ke
 | Producer | Product kind | Product id | Reads `on:` as |
 |---|---|---|---|
 | `builder` | code | the branch's diff id and tree id | decision / text |
-| `writer` | text | sha256 of `spec.md` | — |
+| `writer` | text | sha256 of its files: `spec.md`; `pr.md` for `writer/pr` | **diff** (code) |
 | `judge` | decision | its evidence entry | **diff** |
 | `decider` | decision | the recorded outcome | — |
 | check | decision | its evidence entry | **tree** |
 | `approve` | decision | the `decided` entry | **diff** (code), hash (text) |
-| `open-pr` | receipt | the head commit it pushed | — (implied: the branch **head**) |
+| `open-pr` | receipt | the head commit it pushed | **hash** (text: the PR body); implied: the branch **head** |
 | `update-branch` | receipt | the base it merged | **tree**, and `base` |
 | `mark-ready`, `label` | receipt | its `door.finished` | decision |
 | observation | fact | the observed value | — |
@@ -312,7 +315,7 @@ Every crossing writes `door.requested` before the effect and `door.finished` aft
 
 | Door | Effect | Replay finds | Touches worktree |
 |---|---|---|---|
-| `open-pr` | wall scan (§8.1); push the branch head commit to `story/<subject>` (never force); open a draft PR if none, else only push. Its receipt names the pushed commit's tree. | a PR for the subject and the remote branch at the head commit | no |
+| `open-pr` | wall scan (§8.1); push the branch head commit to `story/<subject>` (never force); open a draft PR if none, else push and set its body. The body is the text of the goal it is `on:` (`pr.md`), then `---`, `Closes #<n>.` and a line naming the subject; without that text, the footer alone. Its receipt names the pushed commit's tree. | a PR for the subject with the body it would set, and the remote branch at the head commit | no |
 | `update-branch` | fetch base; merge it into the branch; push. Already contains base: ok, no change. Conflict: abort the merge, fail with the conflicting files. | the branch contains the base sha | yes |
 | `mark-ready` | mark the PR ready | the PR is ready | no |
 | `label` | add `triage:<outcome>` and one comment with the outcome's note | the label is there | no |
@@ -335,7 +338,7 @@ An agent can run a check during its run (`flaiwheel check tests`). The same evid
 
 | Capability | May change | Runs in | Ends with |
 |---|---|---|---|
-| `writer` | `subjects/<s>/spec.md` only | the subject folder; reads a read-only snapshot of the repo at the base | `spec.md` written |
+| `writer` | its files in `subjects/<s>/` only: `spec.md`; `pr.md` for `writer/pr` | the subject folder; reads a read-only snapshot of the repo at the base, or at the code's head when it is `on:` code | its files written |
 | `builder` | the worktree, branch `story/<s>` | `worktrees/<s>` | work committed |
 | `judge` | nothing | a read-only snapshot at the code's head | findings raised or resolved |
 | `decider` | nothing | the subject folder | an outcome recorded |
@@ -356,7 +359,7 @@ The brief is a short map, not a container. `runs/<run>/brief.md` is built by cod
 | `handoff.md` | a copy of this run's handoff seed: the latest handoff of this goal (§10.7) | a run whose goal has an earlier handoff |
 | `history.md` | one line per earlier run of the subject, oldest first: `<run> <capability> for <goal>: <how it ended>` (`crashed`, `stopped at the time limit` for a run without `run.ended`), then its whole `end --note` | a run with earlier runs |
 | `answers.md` | every `question.asked` of this subject with its `answered` text | a subject with questions |
-| `diff.patch` | the diff to review: the snapshot's head against the base | a judge |
+| `diff.patch` | the diff to review or describe: the snapshot's head against the base | a judge; a writer `on:` code |
 | `repo.md` | full ids (base, start commit, head, diff, tree), the checks with their commands, the orientation docs present (README.md, AGENTS.md, CLAUDE.md, CONTRIBUTING.md, docs/) and where they are | writer, builder, judge |
 | `status.md` | the goal graph as `flaiwheel status` prints it, full ids | every run |
 | `do.md` | the goal's `do:` text, when it is over 600 bytes | rarely |
@@ -500,6 +503,7 @@ A skill is a Claude Code skill folder: `SKILL.md` with frontmatter `name` and `d
 | `flaiwheel-build` | `builder` |
 | `flaiwheel-review` | `judge` |
 | `flaiwheel-decide` | `decider` |
+| `flaiwheel-pr` | — (`writer/pr`) |
 | `review-security` | — (`judge/security`) |
 
 **Naming.** A `by:` goal names its skills in `with: { skills: […] }`; written, the list replaces the default (keep it by naming it: `skills: [flaiwheel-review, review-security]`). Absent, the loader writes the default in. `with: { do: "…" }` is orientation text for this goal, quoted in the brief's first section. Both are checked by the capability module's `with:` schema; no new grammar word.
@@ -697,9 +701,10 @@ Live run lessons not taken into v1: the `watch` log showing agent entries (3), a
 
 ## Appendix B: what this spec adds to goal-policies.md
 
-Four things the exploration didn't state, needed to build it:
+Five things the exploration didn't state, needed to build it:
 
 1. **One rework per failure** (§7.2). Without it, an observe goal that stays failed (comments the person hasn't resolved yet) would plan a builder every tick until the rework limit.
 2. **Implied versions on doors** (§5). Without them, a rework after the PR opened would never push again: `pr` has no `on:`. `open-pr`'s is the head commit, not the tree, so a resolution that brings back an earlier tree is still pushed.
 3. **No agent command crosses a door** (§11). The exploration said a door "refuses and lists what's missing" when an agent asks early. In v1 agents can't ask; `flaiwheel why` answers the same question without a journal entry.
 4. **`pr` has `rework: builder`** in `pr-delivery`. Without it, a wall hit escalates instead of sending the builder back, as the prototype did.
+5. **`pr` is `on: description`** (2026-12-06). The PR body is a text product like the spec, so it goes stale with the diff and the PR is pushed again with a new body, through the same staleness as everything else.
