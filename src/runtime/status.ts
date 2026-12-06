@@ -14,7 +14,7 @@ import {
 } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import { capabilityOf, type Entry, type EntryOf, type FlatGraph } from "../schema/index.ts";
-import { OBSERVATIONS } from "../vocab/index.ts";
+import { DOORS, OBSERVATIONS } from "../vocab/index.ts";
 import { knownSubjects, subjectBase, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { versionsText } from "./summary.ts";
@@ -74,13 +74,14 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       return `owner${Object.keys(s.versions).length > 0 ? ` · ${versionsText(entries, graph, g.name, s.versions)}` : ""}`;
     case "door": {
       const fin = e?.kind === "door.finished" ? (e as EntryOf<"door.finished">) : undefined;
-      const result = (fin?.data.result ?? {}) as { summary?: string; pr?: number; tree?: string };
-      if (g.producer.name === "open-pr" && typeof result.pr === "number") {
-        const pr = rt.forge.read(result.pr);
-        return `PR #${result.pr}${pr?.draft ? " (draft)" : ""} at ${result.tree ?? "?"}`;
-      }
-      if (g.producer.name === "update-branch") return `contains ${subjectBase(rt.config, entries)} ${fin?.data.versions.base ?? "?"}`;
-      return result.summary ?? "done";
+      const result = (fin?.data.result ?? {}) as Record<string, unknown> & { summary?: string };
+      const text = DOORS[g.producer.name]?.describe?.({
+        result,
+        versions: fin?.data.versions,
+        base: () => subjectBase(rt.config, entries),
+        prDraft: (n) => rt.forge.read(n)?.draft,
+      });
+      return text ?? result.summary ?? "done";
     }
     case "observe": {
       const o = OBSERVATIONS[g.producer.name]!;

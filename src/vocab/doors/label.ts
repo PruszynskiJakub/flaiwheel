@@ -9,4 +9,5 @@ export const label: DoorModule = {
   touchesWorktree: false,
   product: "receipt",
   reads: { decision: "whole" },
+  verb: "labels the issue",
 };

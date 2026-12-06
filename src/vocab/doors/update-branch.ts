@@ -11,4 +11,7 @@ export const updateBranch: DoorModule = {
   reads: { code: "tree" },
   readsBase: true,
   implied: ["tree"],
+  receiptVersion: "base",
+  verb: "merges the base into the branch",
+  describe: ({ versions, base }) => `contains ${base()} ${versions?.base ?? "?"}`,
 };

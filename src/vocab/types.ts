@@ -84,6 +84,29 @@ export interface DoorModule extends ProducerRules {
   replay: string;
   /** A door that touches the worktree waits while a run is live (SPEC §7.3). */
   touchesWorktree: boolean;
+  /**
+   * The key of its `door.finished` versions that is its receipt id (SPEC §5, products): `open-pr` the head commit
+   * it pushed, `update-branch` the base it merged. Absent: the `door.finished` entry id.
+   */
+  receiptVersion?: "head" | "base";
+  /** How `why` says flaiwheel crosses it (`opens it`); absent: `crosses it`. */
+  verb?: string;
+  /**
+   * How `status` shows it held (SPEC §11), from its `door.finished`; undefined: the result's summary, else `done`.
+   * Pure: what it needs of the world comes through `held`.
+   */
+  describe?(held: DoorHeld): string | undefined;
+}
+
+/** What a door's `describe` sees of its held `door.finished`, and lookups the caller answers. */
+export interface DoorHeld {
+  result: Record<string, unknown>;
+  /** Absent when the held entry is not a `door.finished`. */
+  versions: Readonly<Record<string, string>> | undefined;
+  /** The subject's base branch name. */
+  base(): string;
+  /** Whether PR `n` is a draft, as the forge says now; undefined if it has no such PR. */
+  prDraft(n: number): boolean | undefined;
 }
 
 export type ObservedState = "holds" | "failed" | "pending";

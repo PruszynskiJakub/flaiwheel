@@ -6,19 +6,12 @@
  */
 import { goalStates, readHistory, type GoalState, type History } from "../kernel/index.ts";
 import { capabilityOf, type Capability, type Entry, type FlatGoal, type FlatGraph } from "../schema/index.ts";
+import { DOORS } from "../vocab/index.ts";
 import type { SubjectContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { goalDetail } from "./status.ts";
 
 export type WhyResult = { ok: true; lines: string[] } | { ok: false; error: string };
-
-/** How each door is crossed, in words. */
-const DOOR_VERB: Record<string, string> = {
-  "open-pr": "opens it",
-  "update-branch": "merges the base into the branch",
-  "mark-ready": "marks the PR ready",
-  label: "labels the issue",
-};
 
 /** The calling run's part, by capability. `checks` are the checks the policy runs on code. */
 export function yourPart(cap: Capability, checks: string[]): string {
@@ -40,7 +33,7 @@ function producerSentence(g: FlatGoal, rt: Runtime, blocked: boolean): string {
   const when = blocked ? " once these hold" : "";
   switch (p.kind) {
     case "door":
-      return `${g.name} is a door: flaiwheel ${DOOR_VERB[p.name] ?? "crosses it"}${when}.`;
+      return `${g.name} is a door: flaiwheel ${DOORS[p.name]?.verb ?? "crosses it"}${when}.`;
     case "run":
       return `${g.name} is a check: flaiwheel runs \`${rt.config.checks[p.name] ?? p.name}\` on the committed tree${when}.`;
     case "approve":
