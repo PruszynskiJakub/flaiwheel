@@ -217,6 +217,8 @@ General rules from [fanout-goals.md](docs/wiki/explorations/fanout-goals.md) §4
 
 - **Files SPEC §14's layout doesn't list** (refactor/plugin-seams, c1): §14 names `tracker-local`, `forge-local`, `harness-scripted` and `harness-claude` under `adapters/`. The branch adds `adapters/tracker.ts`, `forge.ts` and `remote.ts` (the interfaces), `adapters/registry.ts` (adapters by `kind`, harnesses by name) and `vocab/context.io.ts` (the IO halves' context and contracts, so no vocab file imports `runtime/`); `remote-local.ts` and `run-hooks.ts` were already outside the list. Open: list them in §14, or read §14's layout as indicative.
 
+- **A builder's worktree shares `.git` with the repo** (run-profiles exploration, 2026-12-06; probe `docs/evidence/git-isolation-probe/`): `ensureWorktree`, `withCheckout` and the doors' git calls all use the repo's own `.git`, and `GIT_ENV` switches off only system and global config. A builder can set repo config (`core.fsmonitor`, a clean filter) that runs inside flaiwheel's own `git status`/`git diff`, plant a hook that runs at the open-pr push (`cwd: repo`) and in the person's own git sessions, and move other subjects' `story/*` branches. SPEC §10.5 frames authority as a guard against mistakes, but `npm install` with husky sets `core.hooksPath` by accident. Open: give the builder its own clone and have doors fetch from it and push from flaiwheel's repo (run-profiles §5), or snapshot and compare config, hooks and refs around each builder run (norn's way), or accept and say so in §10.5.
+
 Earlier questions were ruled on 2026-12-04 (next section).
 
 ## Rulings (2026-12-04)

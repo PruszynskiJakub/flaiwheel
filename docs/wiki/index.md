@@ -21,6 +21,7 @@ Everything known about flaiwheel lives in this repo. Read in this order.
 - [explorations/fanout-experiment.md](explorations/fanout-experiment.md): the fan-out experiment, merged to main (d424928): built on real git, 14 scenarios, zero kernel branches, compared with norn.
 - [explorations/plugin-architecture.md](explorations/plugin-architecture.md): the five seams closed on `refactor/plugin-seams` (c1–c5), compared with the pi coding agent's extensions, and a closed core with open edges as packages. Proposed, not built; needs an ADR.
 - [explorations/policy-selection.md](explorations/policy-selection.md): how an issue picks its policy, which v1 leaves underspecified. Proposed. Cases: `bun docs/wiki/explorations/sim/match.mjs`.
+- [explorations/run-profiles.md](explorations/run-profiles.md): capabilities split into config profiles (write paths, output, executor, skill) and a closed list of outputs; compared with norn's roles and grants; a git probe showing a builder's worktree shares `.git` with the repo. Exploring; calls 1–6 open.
 - [explorations/always-on-policies.md](explorations/always-on-policies.md): learning and simplification policies. Some owner calls agreed; not in v1.
 - [explorations/policy-model-seams.md](explorations/policy-model-seams.md): input to the goal-policy grilling.
 - [explorations/configurable-policies.md](explorations/configurable-policies.md), [explorations/attended-runs.md](explorations/attended-runs.md): written against the prototype; superseded where goal-policies differs.
