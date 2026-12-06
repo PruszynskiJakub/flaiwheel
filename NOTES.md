@@ -366,6 +366,34 @@ The owner's rulings from live experience: **"Limiting Bash only to flaiwheel is 
 - **What follows:** a CLI rename (e.g. `finding add`/`finding resolve`) touches the one specific skill and the brief only, not every work skill. Open: the agnostic skills' names (`flaiwheel-build` → `build`?), whether the specific skill is one skill or one per capability, and how it overlaps with the brief's Rules and How to end.
 - **Where skills and config live (owner, 2026-12-05).** Skills go in `.agents/skills/<name>/`, symlinked into `.claude/skills/`; all of flaiwheel's config lives in `.agents/` too. Conflicts with SPEC §3 (everything in `.flaiwheel/`) and §10.6 (repo skills read from `.flaiwheel/skills/`; built-ins delivered only through the per-run plugin; flaiwheel installs nothing into `.claude/skills/`). Open: config as `.agents/flaiwheel.yaml` (norn's shape: `.agents/norn.yaml`) or `.agents/flaiwheel/`; who makes the symlinks (the repo commits them, or flaiwheel writes them as norn rewrites `.claude/skills/` before each launch with its own `.gitignore`); whether built-ins still come through the plugin.
 
+## Rulings (2026-12-06, the home repo)
+
+A grilling on running flaiwheel the way `~/Projects/softnet` is run: a home repo holding our layer, with client repos cloned next to it. The design and its reasons are in [explorations/home-repo.md](docs/wiki/explorations/home-repo.md). Not built; SPEC is unchanged. Most rulings need SPEC amendments (the exploration's §10 lists them). Ruling 10 also needs an ADR, because it changes the kernel's version comparison.
+
+1. **One model, home first.** `flaiwheel init` runs in a **home**. The home is always a repo stories may change. Nested client repos are optional. "No nested repos" means the home is the only repo, which is v1 as it stands. There's no separate in-product mode.
+2. **You own the clones.** A nested repo is declared by path in the home's config. flaiwheel doesn't clone it. It checks that the path is a git repo with the declared remote and base, and that flaiwheel's files are excluded from it (the wall), and it refuses to tick otherwise.
+3. **Nested repos live inside the home root** and must be gitignored by the home (`policy check` refuses otherwise).
+4. **State lives outside every repo**, per home: `~/.local/state/flaiwheel/<home-id>/` (journals, worktrees, snapshots, runs, logs). It's never committed or kept in the home folder.
+5. **The spec decides the repos** through a typed `repos:` field, approved with the spec's hash. There's no label fallback. A name that isn't declared, or is declared read-only, is refused. The writer gets a read-only snapshot of every declared repo.
+6. **No spec, or `repos: [home]`, means the home only.** A home-only story is what softnet calls one. A policy that must reach a client repo has a `spec` goal.
+7. **The spec is committed in the home** on the story's home branch, and the home PR is where it is accepted. In a story that changes the home, the home code later joins the same PR.
+8. **One tracker per home; forge, remote, base, checks, `access: read | write` and `visibility` per repo.**
+9. **The wall is derived for `private` repos** (nested repos `private` by default, the home `open`): the home's name and remote URL, the tracker URL and story-key forms, flaiwheel's paths, AI attribution trailers, plus listed terms. It scans commit messages as well as the diff, PR title, body and comments.
+10. **One goal graph, per-repo products.** Policies are unchanged. `code` is a map `{ <repo>: diff+tree }`. One builder run sees every worktree. `tests` runs each repo's checks and holds when all pass. One judge reviews every diff. `pr` crosses once per repo (keys `<subject>/pr/<repo>/<n>`). Staleness is per repo. **A grammar change: needs an ADR before code.**
+11. **No landing order.** Each repo's PR opens, is marked ready and is observed on its own. `merged` holds when every PR has merged. People choose the merge order.
+12. **Read-only repos reach runs only as read-only snapshots** with no remote, at their base. No run gets a path into any of the owner's clones, write repos included.
+13. **`init` writes config only**: the repos, tracker and crew, the home's `.gitignore` lines, and empty policy, skill and spec folders. Built-ins stay in flaiwheel and are customised by `extends`, overlays and same-name skill overrides.
+14. **A builder works in a story folder**, `state/worktrees/<subject>/{home,<repo>,…}`, all on one branch. No repo's `CLAUDE.md` loads automatically. `repo.md` lists each repo's orientation docs, to be read as files.
+15. **What a client repo sees.** The branch is `<N>-<slug>` in every repo. A `private` repo's PR body is `pr.md` alone, with no footer. The home PR carries the footer and links to the client PRs, and the home issue gets one comment linking every PR. (v1's branch is `story/<subject>`, SPEC §8.)
+16. **`spec-approved` stays `approve: owner` for now.** The target is an observation of the home PR's approval at the spec's hash, a one-line policy change once a GitHub forge adapter exists.
+17. **Words: home, repo, state.** The home is the repo `init` ran in. A repo is any declared repo, the home included (no "member"). State is v1's "home" folder, renamed: `FLAIWHEEL_HOME` becomes `FLAIWHEEL_STATE`, touching SPEC §10.2, §13, the brief's "no edits to flaiwheel's home" rule and the brief snapshots.
+18. **Crew only at home level.** Models, harnesses and runners are set in the home's crew file only. The per-machine `~/.config/flaiwheel/crew.yaml` override (SPEC §3, `readLoadInput`) is dropped. The reviewed crew file is the client's model allowlist.
+
+**Open:**
+- **The config folder.** Is it `.flaiwheel/` (SPEC §3) or `.agents/` (Ruling 2026-12-05, skills)? Specs then go in `<config>/specs/<N>-<slug>/`.
+- **The slug.** Where `<N>-<slug>`'s slug comes from: the issue title, or the spec.
+- **Adapters.** GitHub and GitLab tracker and forge adapters (v1 has `local` only) are needed before a softnet story can run.
+
 ## Golden deviations
 
 Every difference between GOLDENS.md and the program found by the golden runner, with its verdict. A paper error keeps the paper's line in the expected file and is listed in the scenario's `known-differences.md`.
