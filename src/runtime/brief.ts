@@ -49,14 +49,9 @@ export function shortIds(text: string): string {
 
 /** The commands each capability may use (SPEC §11, §10.5), on one line. */
 export function allowedCommands(cap: Capability): string {
-  const own: Record<Capability, string[]> = {
-    writer: [],
-    builder: [],
-    judge: ["finding '<title>' [--blocking]", "resolve <fid>"],
-    decider: ["outcome accept|needs-info|duplicate|wont-fix --note '<text>'"],
-  };
-  const check = cap === "decider" ? [] : ["check <name>"]; // a decider reads no repo and runs no check
-  const all = ["brief", "status", "news", "why <goal>", ...check, ...own[cap], "ask '<question>'", "handoff <section> '<text>'", "end ok|waiting|stuck [--note '<text>']"];
+  const mod = CAPABILITY_MODULES[cap]!;
+  const check = mod.checkCommand ? ["check <name>"] : [];
+  const all = ["brief", "status", "news", "why <goal>", ...check, ...mod.ownCommands, "ask '<question>'", "handoff <section> '<text>'", "end ok|waiting|stuck [--note '<text>']"];
   return `flaiwheel ${all.join(" | ")}`;
 }
 
@@ -78,20 +73,15 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** A writer's text product files for its ref (spec.md alone, or an end check's files: writer/slice adds slices.json). */
-function writerFiles(s: RunState): readonly string[] {
-  return textFiles(s.run.capability);
-}
-
-/** A writer may change its text product's files in the subject folder, and nothing else. */
-function writerMayChange(s: RunState): string {
-  return `${writerFiles(s).map((f) => `subjects/${s.ctx.subject}/${f}`).join(", ")} only`;
+/** A text producer may change its text product's files in the subject folder (an end check's files for its ref: writer/slice adds slices.json), and nothing else. */
+function textMayChange(s: RunState): string {
+  return `${textFiles(s.run.capability).map((f) => `subjects/${s.ctx.subject}/${f}`).join(", ")} only`;
 }
 
 /** Where the run works and what it may change, after "Why now". */
 function whereLine(s: RunState): string {
   const mod = CAPABILITY_MODULES[s.cap]!;
-  const may = s.cap === "writer" ? writerMayChange(s) : mod.mayChange.replace("<s>", s.ctx.subject);
+  const may = mod.product === "text" ? textMayChange(s) : mod.mayChange.replace("<s>", s.ctx.subject);
   switch (mod.runner) {
     case "worktree":
       return `You may change: ${may}. You work in ${s.cwd}, from ${s.ctx.config.base} at ${shortId(s.base)}${s.start ? `; you start at ${shortId(s.start)}` : ""}.`;
@@ -138,27 +128,15 @@ function readingLines(s: RunState, files: ReadonlyMap<string, string>): string[]
     if (s.causes.length === 0 && s.reReview) add("rework.md", `rework.md: why the code changed (${labels(s.reReview.causes)}); the diff should answer it.`);
     else add("rework.md", `rework.md: what sent this back (${labels([...s.causes, ...(s.reReview?.causes ?? [])])}); deal with each first.`);
   }
-  if (files.has("findings.md") && s.cap === "judge") {
+  const mod = CAPABILITY_MODULES[s.cap]!;
+  if (files.has("findings.md") && mod.raisesFindings) {
     const ids = s.findings.map((f) => f.data.fid);
     add("findings.md", `findings.md: ${plural(ids.length, "open finding")} (${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ", …" : ""}); resolve each this diff fixes, don't raise them again.`);
   }
   if (files.has("handoff.md")) add("handoff.md", `handoff.md: what ${s.handoff!.run} left for the next run of \`${s.produced}\`; pick up from its Resume.`);
-  switch (s.cap) {
-    case "writer":
-      add("issue.md", "issue.md: the issue to spec.");
-      add("repo.md", "repo.md: the checks, and the orientation docs to read first in the snapshot.");
-      break;
-    case "builder":
-      if (s.hasSpec) first.push(`${first.length + 1}. ${s.spec}: the spec; what must be true when you are done.`);
-      else add("issue.md", "issue.md: the issue; there is no spec.");
-      break;
-    case "judge":
-      add("diff.patch", `diff.patch: the diff against the base.${s.hasSpec ? ` The spec: ${s.spec}.` : " There is no spec: judge it against issue.md."}`);
-      if (!s.hasSpec) named.add("issue.md");
-      break;
-    case "decider":
-      add("issue.md", "issue.md: the issue to decide on.");
-      break;
+  for (const item of mod.readingOrder({ spec: s.spec, hasSpec: s.hasSpec })) {
+    add(item.file, item.line);
+    for (const f of item.covers ?? []) named.add(f);
   }
   const what: Record<string, string> = {
     "issue.md": "the issue",
@@ -219,29 +197,15 @@ function standLines(s: RunState): string[] {
 
 /** The commands that finish the work, for this capability (SPEC §10.2 section 5). */
 function finishLines(s: RunState): string[] {
-  const others = HANDOFF_SECTIONS.map(([k]) => k).filter((k) => k !== "proof");
-  switch (s.cap) {
-    case "writer": {
-      const files = writerFiles(s);
-      if (files.length === 1) return [`Write ${s.spec}, then \`flaiwheel handoff notes '<the decisions you took>'\`, then \`flaiwheel end ok\`. Its sha256 is your evidence.`];
-      const dir = dirname(s.spec);
-      const paths = files.map((f) => join(dir, f));
-      return [
-        `Write ${paths.join(" and ")}, then \`flaiwheel handoff notes '<the decisions you took>'\`, then \`flaiwheel end ok\`. One sha256 over ${files.join(" and ")} is your evidence; \`end ok\` is refused, with every problem listed, until ${files.at(-1)} passes its check.`,
-      ];
-    }
-    case "builder": {
-      const checks = s.checks.length > 0 ? s.checks.map((c) => `\`flaiwheel check ${c}\``).join(", ") : "the checks";
-      return [
-        `Commit on ${storyBranch(s.ctx.subject)} (\`git add -A && git commit -m '<what and why>'\`), then ${checks}. Uncommitted files are not checked and not reviewed.`,
-        `Once the commit and the checks succeeded: \`flaiwheel handoff proof '<what shows it works>'\` (or ${others.join(", ")}), then \`flaiwheel end ok\`.`,
-      ];
-    }
-    case "judge":
-      return [`When your skills' work is done: \`flaiwheel handoff proof '<what you checked>'\` (or ${others.join(", ")}), then \`flaiwheel end ok\`. You pass if no blocking finding is open.`];
-    case "decider":
-      return ["`flaiwheel outcome <accept|needs-info|duplicate|wont-fix> --note '<why, for the author>'`, then `flaiwheel end ok`."];
-  }
+  const files = textFiles(s.run.capability);
+  return CAPABILITY_MODULES[s.cap]!.finishLines({
+    spec: s.spec,
+    textFiles: files,
+    textPaths: files.map((f) => join(dirname(s.spec), f)),
+    checks: s.checks,
+    branch: storyBranch(s.ctx.subject),
+    otherSections: HANDOFF_SECTIONS.map(([k]) => k).filter((k) => k !== "proof"),
+  });
 }
 
 /** The brief and the input files, from one state (SPEC §10.2). */

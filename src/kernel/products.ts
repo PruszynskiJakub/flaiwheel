@@ -10,6 +10,7 @@ import {
   CHECK_RULES,
   DOORS,
   OBSERVATIONS,
+  type DoorModule,
   type ProducerRules,
   type ProductKind,
   type View,
@@ -52,7 +53,7 @@ export interface Product {
 export interface Branch {
   diff: string | null;
   tree: string;
-  /** The head commit (R1: open-pr's implied version); absent in an observation written before it was recorded. */
+  /** The head commit (R1: the implied `head` version a door records); absent in an observation written before it was recorded. */
   head?: string;
   paths?: string[];
   size?: number;
@@ -109,10 +110,8 @@ export function productOf(
     }
     case "receipt": {
       if (!held) return undefined;
-      const door = goal.producer.name;
-      // open-pr: the head commit it pushed; update-branch: the base it merged; the others: their door.finished
-      const id = door === "open-pr" ? held.versions?.head : door === "update-branch" ? held.versions?.base : undefined;
-      return { kind, whole: id ?? held.id };
+      const door = goal.producer.kind === "door" ? DOORS[goal.producer.name] : undefined;
+      return { kind, whole: receiptId(door, held) };
     }
     case "fact": {
       const o = OBSERVATIONS[goal.producer.name]!;
@@ -120,6 +119,15 @@ export function productOf(
       return v === undefined ? undefined : { kind, whole: valueText(v.data.value) };
     }
   }
+}
+
+/**
+ * A door's receipt id (SPEC §5, products): the version its module names as its receipt (`receiptVersion`), else
+ * the `door.finished` entry id.
+ */
+export function receiptId(door: Pick<DoorModule, "receiptVersion"> | undefined, held: { id: string; versions?: Versions }): string {
+  const key = door?.receiptVersion;
+  return (key !== undefined ? held.versions?.[key] : undefined) ?? held.id;
 }
 
 /** The id a consumer reads of a product, through its view. */

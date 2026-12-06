@@ -89,8 +89,9 @@ export function makeWorld(o: WorldOptions = {}): World {
   journal.append("world", { kind: "observed", data: { sensor: "issue", key: "1", value: { labels, assignee: "you" } } });
   journal.append("runtime", { kind: "subject.started", data: { policy, graph, issue: 1, title, owner: "you" } });
 
-  const ctx: SubjectContext = { repo, paths, config, subject, journal };
   const remote = new LocalRemote(repo, config.remote);
+  const forge = new LocalForge(home);
+  const ctx: SubjectContext = { repo, paths, config, tracker, forge, remote, subject, journal };
   const worktree = () => ensureWorktree(repo, paths.worktree(subject), storyBranch(subject), "refs/remotes/origin/main");
   return {
     root,
@@ -99,7 +100,7 @@ export function makeWorld(o: WorldOptions = {}): World {
     home,
     ctx,
     tracker,
-    forge: new LocalForge(home),
+    forge,
     remote,
     cleanup: tmp.cleanup,
     reopen: () => ({ ...ctx, journal: new SubjectJournal(paths, subject, clock) }),
@@ -133,5 +134,5 @@ export function makeChild(w: World, slice: SliceRow, table: SliceRow[] = [slice]
     kind: "subject.started",
     data: { policy: graph.policy, graph, issue: 1, title: `${started.data.title} / ${slice.title}`, owner: "you" },
   });
-  return subjectContext({ repo: w.repo, paths: w.ctx.paths, config: w.ctx.config, clock }, subject);
+  return subjectContext({ ...w.ctx, clock }, subject);
 }

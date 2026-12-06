@@ -5,7 +5,7 @@
  */
 import type { CapabilityRef, Entry, FlatGoal, FlatGraph, Json, Versions } from "../schema/index.ts";
 import { capabilityOf } from "../schema/index.ts";
-import { DOORS, OBSERVATIONS } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, DOORS, OBSERVATIONS } from "../vocab/index.ts";
 import { openBlocking } from "./findings.ts";
 import {
   activeRun,
@@ -107,7 +107,7 @@ export function producedGoalOf(run: Pick<RunInfo, "goal" | "capability">, graph:
   return undefined;
 }
 
-/** `record_evidence` for every run that ended ok and has no attested evidence yet (SPEC §7.4). */
+/** `record_evidence` for every run that ended ok and has no attested evidence yet: its capability module's rule (SPEC §7.4). */
 function recordActions(a: Analysis): Action[] {
   const h = a.history;
   const out: Action[] = [];
@@ -119,30 +119,15 @@ function recordActions(a: Analysis): Action[] {
     const goalName = goal?.name ?? r.goal;
     const versions = r.started?.data.versions ?? a.states.get(goalName)?.versions ?? {};
     const base = { type: "record_evidence" as const, run: r.run, goal: goalName, class: "attested" as const, versions, cause: r.end.seq };
-    switch (capabilityOf(r.capability)) {
-      case "writer":
-        out.push({ ...base, ok: true, product: {}, detail: {}, fill: "text" });
-        break;
-      case "builder": {
-        const b = branchValue(h);
-        if (!b || b.diff === null) out.push({ ...base, ok: false, product: {}, detail: { summary: "nothing committed" } });
-        else out.push({ ...base, ok: true, product: { diff: b.diff, tree: b.tree }, detail: {} });
-        break;
-      }
-      case "judge": {
-        const open = openBlocking(h, r.end.seq);
-        const detail: Record<string, Json> = { open };
-        if (versions.code !== undefined) detail.diff = versions.code;
-        out.push({ ...base, ok: open.length === 0, product: {}, detail });
-        break;
-      }
-      case "decider": {
-        const o = r.outcome?.data.outcome;
-        if (o === undefined) out.push({ ...base, ok: false, product: {}, detail: { summary: "no outcome recorded" } });
-        else out.push({ ...base, ok: true, product: { outcome: o }, detail: {} });
-        break;
-      }
-    }
+    const end = r.end.seq;
+    const outcome = r.outcome?.data.outcome;
+    const rule = CAPABILITY_MODULES[capabilityOf(r.capability)].evidence({
+      versions,
+      branch: () => branchValue(h),
+      openBlocking: () => openBlocking(h, end),
+      outcome: () => outcome,
+    });
+    out.push({ ...base, ...rule });
   }
   return out;
 }

@@ -3,7 +3,7 @@
  * that do IO live in `*.io.ts` halves, added in later chunks.
  */
 import type { z } from "zod";
-import type { Capability } from "../schema/common.ts";
+import type { Capability, Json, Versions } from "../schema/common.ts";
 
 /** What a producer makes (SPEC §5, products and views). */
 export type ProductKind = "code" | "text" | "decision" | "receipt" | "fact";
@@ -72,6 +72,96 @@ export interface CapabilityModule extends ProducerRules {
   defaultSkill: string;
   /** What its run may use, mapped by the harness to its flags (SPEC §10.3). */
   toolPolicy: ToolPolicy;
+  /** Its row of SPEC §7.4's evidence table: the attested evidence for a run of it that ended ok. Pure. */
+  evidence(run: RunEnded): EvidenceRule;
+  /** What follows `<goal> ok|failed · ` on its evidence's journal line (`flaiwheel tick`, `journal`). Pure. */
+  evidenceText(ev: EvidenceView): string;
+  /** What follows `<capability> <run> · ` when `status` shows its goal held; `ev` absent when the held entry is none. Pure. */
+  heldText(ev: EvidenceView | undefined, now: { branch(): BranchView | undefined }): string;
+  /**
+   * When `status` shows its goal failed: the parts after `<capability> <run>` and what failed, given the failure's
+   * text. Absent: no parts, the text as is. Pure.
+   */
+  failedText?(ev: EvidenceView | undefined, text: string): { at: string[]; what: string };
+  /** The calling run's part, as `why` ends with it; `checks` are the checks the policy runs on code. Pure. */
+  yourPart(checks: readonly string[]): string;
+  /**
+   * The default skill of a `<capability>/<part>` ref is this prefix and the part (SPEC §3: `judge/<area>` →
+   * `review-<area>`; `writer/slice` → `flaiwheel-slice`, fan-out experiment).
+   */
+  refSkillPrefix: string;
+  /**
+   * Its run raises and resolves findings (SPEC §11): its brief lists the open findings first, its failure is its open
+   * findings (rework.md lists them as findings, not as a failure), and they are its to judge, not causes sent back to it.
+   */
+  raisesFindings: boolean;
+  /** Whether `flaiwheel check <name>` is among its commands (SPEC §10.5): not for a run that reads no repo. */
+  checkCommand: boolean;
+  /** Its own commands, as the brief's command line spells them (SPEC §11), after the shared ones. */
+  ownCommands: readonly string[];
+  /** The brief's numbered reading order after the shared files (SPEC §10.2 section 1). Pure. */
+  readingOrder(v: { spec: string; hasSpec: boolean }): readonly ReadingItem[];
+  /** The brief's How to end lines that finish its work (SPEC §10.2 section 5). Pure. */
+  finishLines(v: FinishView): string[];
+  /** How a run of it ends, as the Stop hook's one-line reason says it before `, then flaiwheel end ok` (SPEC §10.8). Pure. */
+  stopHow(checks: readonly string[]): string;
+}
+
+/** One numbered line of a brief's reading order. */
+export interface ReadingItem {
+  /** The input file it names, or the spec's path. */
+  file: string;
+  line: string;
+  /** Other input files the line stands for: the brief's More line leaves them out. */
+  covers?: readonly string[];
+}
+
+/** What a capability's How to end lines are made from. */
+export interface FinishView {
+  /** The subject's spec.md path. */
+  spec: string;
+  /** Its text product's file names (spec.md alone, or an end check's files), and their paths next to the spec. */
+  textFiles: readonly string[];
+  textPaths: readonly string[];
+  /** The checks on the code. */
+  checks: readonly string[];
+  /** The subject's story branch. */
+  branch: string;
+  /** The handoff sections besides `proof`. */
+  otherSections: readonly string[];
+}
+
+/** The subject's branch as last observed: its diff (null before a commit) and tree. */
+export interface BranchView {
+  diff: string | null;
+  tree: string;
+}
+
+/** What a capability's evidence rule sees of a run that ended ok; the kernel answers the lookups from the journal. */
+export interface RunEnded {
+  /** The versions the evidence is at. */
+  versions: Versions;
+  /** The subject's branch as last observed; undefined if never. */
+  branch(): BranchView | undefined;
+  /** The blocking findings open when the run ended. */
+  openBlocking(): string[];
+  /** The outcome the run recorded, if any. */
+  outcome(): string | undefined;
+}
+
+/** A run's attested evidence as its rule decides it. `fill: "text"`: the runtime hashes the text into `product.text`. */
+export interface EvidenceRule {
+  ok: boolean;
+  product: Record<string, string>;
+  detail: Record<string, Json>;
+  fill?: "text";
+}
+
+/** What the text views see of an evidence entry. */
+export interface EvidenceView {
+  ok: boolean;
+  product: Readonly<Record<string, string>>;
+  detail: Readonly<Record<string, Json>>;
 }
 
 export interface DoorModule extends ProducerRules {
@@ -84,6 +174,29 @@ export interface DoorModule extends ProducerRules {
   replay: string;
   /** A door that touches the worktree waits while a run is live (SPEC §7.3). */
   touchesWorktree: boolean;
+  /**
+   * The key of its `door.finished` versions that is its receipt id (SPEC §5, products): `open-pr` the head commit
+   * it pushed, `update-branch` the base it merged. Absent: the `door.finished` entry id.
+   */
+  receiptVersion?: "head" | "base";
+  /** How `why` says flaiwheel crosses it (`opens it`); absent: `crosses it`. */
+  verb?: string;
+  /**
+   * How `status` shows it held (SPEC §11), from its `door.finished`; undefined: the result's summary, else `done`.
+   * Pure: what it needs of the world comes through `held`.
+   */
+  describe?(held: DoorHeld): string | undefined;
+}
+
+/** What a door's `describe` sees of its held `door.finished`, and lookups the caller answers. */
+export interface DoorHeld {
+  result: Record<string, unknown>;
+  /** Absent when the held entry is not a `door.finished`. */
+  versions: Readonly<Record<string, string>> | undefined;
+  /** The subject's base branch name. */
+  base(): string;
+  /** Whether PR `n` is a draft, as the forge says now; undefined if it has no such PR. */
+  prDraft(n: number): boolean | undefined;
 }
 
 export type ObservedState = "holds" | "failed" | "pending";

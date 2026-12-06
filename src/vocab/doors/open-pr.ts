@@ -10,4 +10,10 @@ export const openPr: DoorModule = {
   product: "receipt",
   reads: {},
   implied: ["head"],
+  receiptVersion: "head",
+  verb: "opens it",
+  describe: ({ result, prDraft }) => {
+    if (typeof result.pr !== "number") return undefined;
+    return `PR #${result.pr}${prDraft(result.pr) ? " (draft)" : ""} at ${result.tree ?? "?"}`;
+  },
 };

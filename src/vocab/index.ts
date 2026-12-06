@@ -5,9 +5,9 @@
 export * from "./types.ts";
 export { globMatch, globToRegExp } from "./glob.ts";
 export { TRIGGERS } from "./triggers/index.ts";
-export { CAPABILITY_MODULES } from "./capabilities/index.ts";
+export { CAPABILITY_MODULES, defaultSkillOf } from "./capabilities/index.ts";
 export { DOOR_COMMANDS, DOORS_DENIED, FLAIWHEEL_BASH, WEB_TOOLS, WRITE_TOOLS } from "./capabilities/policy.ts";
-export { BUILTIN_SKILLS, CAPABILITY_PARAMS, defaultSkillOf } from "./capabilities/params.ts";
+export { BUILTIN_SKILLS, CAPABILITY_PARAMS } from "./capabilities/params.ts";
 export { END_CHECKS, textFiles } from "./capabilities/ends/index.ts";
 export { DOORS, doorKey } from "./doors/index.ts";
 export { OBSERVATIONS } from "./observations/index.ts";

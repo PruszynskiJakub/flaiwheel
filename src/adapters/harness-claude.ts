@@ -338,7 +338,7 @@ export class ClaudeHarness implements Harness {
   readonly guarantees: ReadonlySet<Guarantee> = new Set<Guarantee>(["read-only"]);
 
   skills(_run: Pick<RunSpec, "capability">): SkillMode {
-    return skillModeOf("claude");
+    return skillModeOf(this.name);
   }
 
   constructor(

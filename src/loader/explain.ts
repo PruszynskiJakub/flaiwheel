@@ -7,7 +7,7 @@ import { condText, evalCond, parsePinnedIf } from "./expr.ts";
 import { getPolicy } from "./load.ts";
 import { producerRules, producerText } from "./producers.ts";
 import { skillsOf } from "./skills.ts";
-import { defaultSkillOf } from "../vocab/capabilities/params.ts";
+import { defaultSkillOf } from "../vocab/capabilities/index.ts";
 import type { LoadResult } from "./types.ts";
 
 export interface ExplainOptions {

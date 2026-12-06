@@ -3,7 +3,7 @@
  * `observed { sensor: child-of, key: <parent>, value: { parent, slice, table } }`), and the parent's journal.
  */
 import { readJournal } from "../../journal/index.ts";
-import { closedReason, relationOf, type SubjectContext } from "../../runtime/context.ts";
+import { closedReason, relationOf, type SubjectContext } from "../context.io.ts";
 import type { Entry } from "../../schema/index.ts";
 import { childOf, parseRelation, type ChildRelation } from "./child-of.ts";
 

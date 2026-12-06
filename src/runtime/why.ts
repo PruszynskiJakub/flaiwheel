@@ -6,32 +6,16 @@
  */
 import { goalStates, readHistory, type GoalState, type History } from "../kernel/index.ts";
 import { capabilityOf, type Capability, type Entry, type FlatGoal, type FlatGraph } from "../schema/index.ts";
+import { CAPABILITY_MODULES, DOORS } from "../vocab/index.ts";
 import type { SubjectContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { goalDetail } from "./status.ts";
 
 export type WhyResult = { ok: true; lines: string[] } | { ok: false; error: string };
 
-/** How each door is crossed, in words. */
-const DOOR_VERB: Record<string, string> = {
-  "open-pr": "opens it",
-  "update-branch": "merges the base into the branch",
-  "mark-ready": "marks the PR ready",
-  label: "labels the issue",
-};
-
-/** The calling run's part, by capability. `checks` are the checks the policy runs on code. */
+/** The calling run's part, as its capability module says it. `checks` are the checks the policy runs on code. */
 export function yourPart(cap: Capability, checks: string[]): string {
-  switch (cap) {
-    case "builder":
-      return ["commit", ...checks.map((c) => `\`flaiwheel check ${c}\``), "`flaiwheel end ok`"].join(", then ");
-    case "writer":
-      return "write spec.md, then `flaiwheel end ok`";
-    case "judge":
-      return "raise or resolve findings, then `flaiwheel end ok`";
-    case "decider":
-      return "`flaiwheel outcome <outcome> --note <why>`, then `flaiwheel end ok`";
-  }
+  return CAPABILITY_MODULES[cap].yourPart(checks);
 }
 
 /** Who produces the goal; ` once these hold` only when blockers are listed above it. */
@@ -40,7 +24,7 @@ function producerSentence(g: FlatGoal, rt: Runtime, blocked: boolean): string {
   const when = blocked ? " once these hold" : "";
   switch (p.kind) {
     case "door":
-      return `${g.name} is a door: flaiwheel ${DOOR_VERB[p.name] ?? "crosses it"}${when}.`;
+      return `${g.name} is a door: flaiwheel ${DOORS[p.name]?.verb ?? "crosses it"}${when}.`;
     case "run":
       return `${g.name} is a check: flaiwheel runs \`${rt.config.checks[p.name] ?? p.name}\` on the committed tree${when}.`;
     case "approve":

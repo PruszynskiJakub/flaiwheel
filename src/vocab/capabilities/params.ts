@@ -3,7 +3,7 @@
  * the goal. Pure. The method itself is in the skills (src/skills), not here.
  */
 import { z } from "zod";
-import { capabilityOf, Name } from "../../schema/common.ts";
+import { Name } from "../../schema/common.ts";
 
 /** `with: { skills: [<name>…], do: "<text>" }` on a `by:` goal, both optional; strict, so an unknown key is refused. */
 export const CAPABILITY_PARAMS = z.strictObject({
@@ -20,15 +20,4 @@ export const BUILTIN_SKILLS = ["flaiwheel-build", "flaiwheel-decide", "flaiwheel
 
 /** Each capability's default skill; its module declares it as `defaultSkill`. */
 export const DEFAULT_SKILLS = { writer: "flaiwheel-spec", builder: "flaiwheel-build", judge: "flaiwheel-review", decider: "flaiwheel-decide" } as const;
-
-/**
- * The default skill of a capability ref: its capability's for a bare ref, `review-<area>` for `judge/<area>` (SPEC §3),
- * and `flaiwheel-<skill>` for any other `<capability>/<skill>` (`writer/slice` → `flaiwheel-slice`; fan-out experiment).
- */
-export function defaultSkillOf(ref: string): string {
-  const slash = ref.indexOf("/");
-  if (slash < 0) return DEFAULT_SKILLS[capabilityOf(ref)];
-  const part = ref.slice(slash + 1);
-  return capabilityOf(ref) === "judge" ? `review-${part}` : `flaiwheel-${part}`;
-}
 

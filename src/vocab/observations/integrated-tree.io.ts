@@ -1,7 +1,5 @@
 /** integrated-tree, IO half: the subject's local story branch, read like the branch sensor; keyed by the branch. */
-import { storyBranch } from "../../runtime/context.ts";
-import type { Sensor } from "../../runtime/effects.ts";
-import { branchSensorAt } from "../../runtime/sensors.ts";
+import { branchSensorAt, storyBranch, type Sensor } from "../context.io.ts";
 import { integratedTree } from "./integrated-tree.ts";
 
 export const integratedTreeSensor: Sensor = (ctx) => {

@@ -26,7 +26,7 @@ import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal,
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
 import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
-import { baseRef, forge, storyBranch, subjectIssue, tracker, type SubjectContext } from "./context.ts";
+import { baseRef, storyBranch, subjectIssue, type SubjectContext } from "./context.ts";
 import { latestHandoff, type LeftHandoff } from "./handoff.ts";
 import type { Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
@@ -168,7 +168,7 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
         return [{ line: line(`- check ${g.producer.name} failed at tree ${shortId(tree)}: ${summary}; log tail in rework.md`), section, label: `check ${g.producer.name}` }];
       }
       // a judge's failure is its open findings, listed as findings
-      if (g?.producer.kind === "by" && capabilityOf(g.producer.name) === "judge") return [];
+      if (g?.producer.kind === "by" && CAPABILITY_MODULES[capabilityOf(g.producer.name)]?.raisesFindings) return [];
       return [{ line: line(`- ${cause.data.goal} failed: ${summary}`), section: `## \`${cause.data.goal}\` failed\n\n${summary}`, label: cause.data.goal }];
     }
     case "door.finished": {
@@ -198,7 +198,7 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
       if (g?.producer.name === "pr-comments-resolved") {
         const v = cause.data.value;
         const open = v !== null && typeof v === "object" && Array.isArray((v as { open?: unknown }).open) ? (v as { open: unknown[] }).open : [];
-        const pr = /^\d+$/.test(cause.data.key) ? forge(ctx).read(Number(cause.data.key)) : undefined;
+        const pr = /^\d+$/.test(cause.data.key) ? ctx.forge.read(Number(cause.data.key)) : undefined;
         const out: Cause[] = [];
         for (const id of open) {
           const c = pr?.comments.find((x) => x.id === id);
@@ -246,7 +246,8 @@ function findingCause(f: EntryOf<"finding.raised">): Cause {
  */
 function causesOf(ctx: SubjectContext, h: History, r: RunInfo): Cause[] {
   const out = entryCauses(ctx, h, r.planned.cause !== undefined ? h.entries[r.planned.cause - 1] : undefined);
-  if (capabilityOf(r.capability) !== "judge") out.push(...openFindings(h, r.planned.seq).filter((f) => f.data.blocking).map(findingCause));
+  // open findings are a judge's to judge, not causes sent back to it
+  if (!CAPABILITY_MODULES[capabilityOf(r.capability)]?.raisesFindings) out.push(...openFindings(h, r.planned.seq).filter((f) => f.data.blocking).map(findingCause));
   return out;
 }
 
@@ -257,7 +258,8 @@ function causesOf(ctx: SubjectContext, h: History, r: RunInfo): Cause[] {
 function reReviewOf(ctx: SubjectContext, h: History, graph: FlatGraph, goal: FlatGoal | undefined, run: RunInfo): RunState["reReview"] {
   if (!goal) return undefined;
   const byName = new Map(graph.goals.map((g) => [g.name, g]));
-  const code = goal.on.map((n) => byName.get(n)).find((g) => g?.producer.kind === "by" && capabilityOf(g.producer.name) === "builder");
+  // the goal it reads whose product is code (the builder's)
+  const code = goal.on.map((n) => byName.get(n)).find((g) => g?.producer.kind === "by" && CAPABILITY_MODULES[capabilityOf(g.producer.name)]?.product === "code");
   if (!code) return undefined;
   const held = goalStates(h.entries, graph).get(code.name)?.held;
   const e = held ? h.entries[held.seq - 1] : undefined;
@@ -272,7 +274,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
   const graph = h.pinned;
   const cap = capabilityOf(run.capability);
   const mod = CAPABILITY_MODULES[cap]!;
-  const issue = tracker(ctx).read(subjectIssue(ctx));
+  const issue = ctx.tracker.read(subjectIssue(ctx));
   const goal = graph ? producedGoalOf(run, graph) : undefined;
   const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
   const spec = ctx.paths.spec(ctx.subject);
@@ -305,7 +307,8 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
     base: baseValue(h) ?? ctx.config.base,
     handoff: latestHandoff(h, run, ctx.paths.handoff),
     causes: causesOf(ctx, h, run),
-    reReview: cap === "judge" && graph ? reReviewOf(ctx, h, graph, goal, run) : undefined,
+    // a run that reads code (a judge) may be reviewing a rework's diff
+    reReview: mod.reads.code !== undefined && graph ? reReviewOf(ctx, h, graph, goal, run) : undefined,
     findings: openFindings(h),
     answers,
     earlier: h.runs.slice(0, at < 0 ? h.runs.length : at),

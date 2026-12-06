@@ -5,29 +5,16 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { z } from "zod";
+import type { z } from "zod";
 import { formatZodError } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
+import { TrackerIssueFile, type Tracker, type TrackerIssue, type TrackerRead } from "./tracker.ts";
 
-export const TrackerIssueFile = z.strictObject({
-  title: z.string().min(1),
-  body: z.string().default(""),
-  labels: z.array(z.string().min(1)).default([]),
-  assignee: z.string().min(1).nullable().default(null),
-  comments: z.array(z.string()).default([]),
-});
-export type TrackerIssueFile = z.infer<typeof TrackerIssueFile>;
-
-export interface TrackerIssue extends TrackerIssueFile {
-  number: number;
-}
-
-/** One issue file as read: the issue, or why it is malformed (a malformed issue is skipped, never fatal; SPEC §12). */
-export type TrackerRead = { ok: true; issue: TrackerIssue } | { ok: false; number: number; file: string; error: string };
+export { TrackerIssueFile, type TrackerIssue, type TrackerRead };
 
 const FILE_RE = /^([1-9][0-9]*)\.json$/;
 
-export class LocalTracker {
+export class LocalTracker implements Tracker {
   constructor(readonly dir: string) {}
 
   /** The tracker of a repo, from its repo.yaml `tracker.dir`. */

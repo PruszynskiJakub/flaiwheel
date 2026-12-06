@@ -8,9 +8,38 @@ export type Guarantee = "read-only";
  */
 export type SkillMode = "plugin" | "named";
 
-/** The skill mode of a harness (SPEC §10.3, §10.6). */
+/**
+ * What a harness is, apart from how it is built: one line per harness. crew.yaml accepts exactly these names
+ * (`HARNESSES` in src/schema/files.ts derives from them); src/adapters/registry.ts adds how each is built. This
+ * file does no IO: the schema imports it.
+ * - `detached`: the run goes on after `start` returns and the reconciler watches it; else it runs inside the tick,
+ *   which waits for it.
+ * - `skills`: the harness's skill mode (SPEC §10.3, §10.6).
+ */
+export const HARNESS_TRAITS = [
+  { name: "scripted", detached: false, skills: "named" },
+  { name: "claude", detached: true, skills: "plugin" },
+] as const satisfies readonly HarnessTraits[];
+
+export interface HarnessTraits {
+  readonly name: string;
+  readonly detached: boolean;
+  readonly skills: SkillMode;
+}
+
+/** The traits of the harness a crew line or a `run.started` entry names; undefined for a name no line has. */
+export function harnessTraits(name: string | undefined): HarnessTraits | undefined {
+  return HARNESS_TRAITS.find((t) => t.name === name);
+}
+
+/** Whether the named harness runs detached; a name no line has runs inside the tick. */
+export function isDetached(name: string | undefined): boolean {
+  return harnessTraits(name)?.detached ?? false;
+}
+
+/** The skill mode of a harness (SPEC §10.3, §10.6); a name no line has loads none. */
 export function skillModeOf(harness: string): SkillMode {
-  return harness === "claude" ? "plugin" : "named";
+  return harnessTraits(harness)?.skills ?? "named";
 }
 
 export interface RunSpec {

@@ -1,23 +1,32 @@
 import { z } from "zod";
+import { HARNESS_TRAITS } from "../adapters/harness.ts";
 import { CapabilityRef, Duration, Expr, Json, Name } from "./common.ts";
 
 // .flaiwheel/repo.yaml (SPEC §3)
+
+/** The tracker and forge kinds repo.yaml accepts: the keys of the adapter registry (src/adapters/registry.ts). */
+export const TRACKER_KINDS = ["local"] as const;
+export type TrackerKind = (typeof TRACKER_KINDS)[number];
+export const FORGE_KINDS = ["local"] as const;
+export type ForgeKind = (typeof FORGE_KINDS)[number];
 
 export const RepoFile = z.strictObject({
   owner: z.string().min(1),
   base: z.string().min(1).default("main"),
   remote: z.string().min(1).default("origin"),
   tracker: z
-    .strictObject({ kind: z.literal("local"), dir: z.string().min(1).default("issues") })
+    .strictObject({ kind: z.literal(TRACKER_KINDS), dir: z.string().min(1).default("issues") })
     .default({ kind: "local", dir: "issues" }),
-  forge: z.strictObject({ kind: z.literal("local") }).default({ kind: "local" }),
+  forge: z.strictObject({ kind: z.literal(FORGE_KINDS) }).default({ kind: "local" }),
   checks: z.record(Name, z.string().min(1)).default({}),
 });
 export type RepoFile = z.infer<typeof RepoFile>;
 
 // .flaiwheel/crew.yaml (SPEC §3, §10.3)
 
-export const HARNESSES = ["scripted", "claude"] as const;
+/** The harnesses crew.yaml accepts, in registry order: the names of `HARNESS_TRAITS` (src/adapters/harness.ts). */
+export const HARNESSES = HARNESS_TRAITS.map((t) => t.name) as HarnessNames<typeof HARNESS_TRAITS>;
+type HarnessNames<T extends readonly { name: string }[]> = { -readonly [K in keyof T]: T[K]["name"] };
 export const Harness = z.enum(HARNESSES);
 export type HarnessName = (typeof HARNESSES)[number];
 

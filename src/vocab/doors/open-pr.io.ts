@@ -4,8 +4,7 @@
  * Replay finds a PR for the subject and the remote branch at the head commit.
  */
 import type { Json } from "../../schema/index.ts";
-import { baseRef, forge, remote, subjectIssue, storyBranch, type SubjectContext } from "../../runtime/context.ts";
-import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
+import { baseRef, storyBranch, subjectIssue, type DoorEffect, type DoorOutcome, type DoorRequest, type SubjectContext } from "../context.io.ts";
 import { gitRaw, git, GitError, revParse, treeOf } from "../../util/git.ts";
 import { branchExists } from "../../util/worktree.ts";
 import { describeWall, diffSources, scanWall, withPaths, type WallSource } from "./wall.ts";
@@ -57,8 +56,8 @@ export function openPrAt(ctx: SubjectContext, req: DoorRequest, head: string): D
   if (hits.length > 0) {
     return { ok: false, result: { error: describeWall(hits), hits: hits.map((h) => ({ term: h.term, file: h.file })) }, versions: req.versions };
   }
-  const r = remote(ctx);
-  const f = forge(ctx);
+  const r = ctx.remote;
+  const f = ctx.forge;
   const pr = f.forSubject(ctx.subject);
   if (pr && pr.state === "open") {
     // the key goes on the PR before the push, so a replay after a crash can tell its own push
@@ -77,14 +76,14 @@ export const openPrEffect: DoorEffect = {
   lookup(ctx, req) {
     const branch = storyBranch(ctx.subject);
     if (!branchExists(ctx.repo, branch)) return undefined;
-    const pr = forge(ctx).forSubject(ctx.subject);
+    const pr = ctx.forge.forSubject(ctx.subject);
     if (!pr || pr.state !== "open") return undefined;
     const head = revParse(ctx.repo, `refs/heads/${branch}`);
     // commits, not trees: a new merge commit at an earlier tree is not on the remote yet (R1)
-    if (remote(ctx).head(branch) !== head) return undefined;
+    if (ctx.remote.head(branch) !== head) return undefined;
     const tree = treeOf(ctx.repo, head);
     // what is on the remote passes the wall, whoever pushed it; else the effect runs and fails on the wall
-    remote(ctx).fetchBase(ctx.config.base);
+    ctx.remote.fetchBase(ctx.config.base);
     if (wallHits(ctx, req, head).length > 0) return undefined;
     const draft = pr.draft ? "draft" : "ready";
     if (pr.keys[0] === req.key) return outcome(req, head, tree, pr.number, `PR #${pr.number} (${draft}) at ${tree}`, { opened: true });
@@ -95,7 +94,7 @@ export const openPrEffect: DoorEffect = {
   effect(ctx, req) {
     const branch = storyBranch(ctx.subject);
     if (!branchExists(ctx.repo, branch)) return { ok: false, result: { error: `no branch ${branch}` }, versions: req.versions };
-    remote(ctx).fetchBase(ctx.config.base);
+    ctx.remote.fetchBase(ctx.config.base);
     // resolve the head once: what is scanned is what is pushed and recorded
     return openPrAt(ctx, req, revParse(ctx.repo, `refs/heads/${branch}`));
   },

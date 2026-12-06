@@ -8,7 +8,9 @@
  * - `FLAIWHEEL_RUN` set: `agent:<run>`.
  * - neither: the owner.
  */
-export const CHECK_ENV = "FLAIWHEEL_CHECK";
+import { CHECK_ENV } from "../vocab/producers/check.ts";
+
+export { CHECK_ENV };
 
 export type Caller = { kind: "check"; check: string } | { kind: "agent"; run: string } | { kind: "owner" };
 

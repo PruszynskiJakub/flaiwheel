@@ -7,7 +7,7 @@
 import { readHistory } from "../kernel/index.ts";
 import { isSubjectId, type FlatGoal, type FlatGraph } from "../schema/index.ts";
 import { canonical } from "../util/hash.ts";
-import { defaultSkillOf } from "../vocab/capabilities/params.ts";
+import { defaultSkillOf } from "../vocab/capabilities/index.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { subjectContext, type Runtime } from "./repo.ts";
 

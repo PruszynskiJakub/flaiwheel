@@ -4,7 +4,7 @@
  */
 import { capabilityOf, type Entry, type EntryOf, type FlatGraph, type Versions } from "../schema/index.ts";
 import { consumerView, rulesOf } from "../kernel/products.ts";
-import { OBSERVATIONS } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
 
 export interface SummaryContext {
   /** The tree of a commit (immutable), for `worktree at <tree>` before the branch was ever observed. */
@@ -121,29 +121,8 @@ function evidenceText(entries: readonly Entry[], e: EntryOf<"evidence">): string
   const cap = d.run ? runCapability(entries, d.run) : undefined;
   const tail = d.run ? ` (${d.run})` : "";
   const failed = typeof d.detail.summary === "string" ? d.detail.summary : "failed";
-  let body: string;
-  switch (cap ? capabilityOf(cap) : undefined) {
-    case "writer":
-      body = d.ok ? `text ${d.product.text ?? "?"}` : failed;
-      break;
-    case "builder":
-      body = d.ok ? `${d.product.diff ?? "?"} ${d.product.tree ?? "?"}` : failed;
-      break;
-    case "judge": {
-      const open = Array.isArray(d.detail.open) ? (d.detail.open as string[]) : [];
-      const diff = typeof d.detail.diff === "string" ? `diff ${d.detail.diff}, ` : "";
-      body =
-        open.length === 0
-          ? `${diff}0 open findings`
-          : `${diff}${open.length} open blocking finding${open.length === 1 ? "" : "s"}: ${open.join(", ")}`;
-      break;
-    }
-    case "decider":
-      body = d.ok ? (d.product.outcome ?? "?") : failed;
-      break;
-    default:
-      body = d.ok ? "ok" : failed;
-  }
+  const mod = cap ? CAPABILITY_MODULES[capabilityOf(cap)] : undefined;
+  const body = mod ? mod.evidenceText(d) : d.ok ? "ok" : failed;
   return `${head} · ${body}${tail}`;
 }
 

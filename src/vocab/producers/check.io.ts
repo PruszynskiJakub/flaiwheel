@@ -8,8 +8,8 @@ import { basename, dirname, join } from "node:path";
 import type { AppendInput } from "../../journal/index.ts";
 import { formatDuration } from "../../kernel/index.ts";
 import type { Json, Versions } from "../../schema/index.ts";
-import { CHECK_ENV } from "../../runtime/authority.ts";
-import { storyBranch, type SubjectContext } from "../../runtime/context.ts";
+import { CHECK_ENV } from "./check.ts";
+import { storyBranch, type SubjectContext } from "../context.io.ts";
 import { ensureDir } from "../../util/fs.ts";
 import { commitWithTree, uncommittedFiles, withCheckout } from "../../util/worktree.ts";
 

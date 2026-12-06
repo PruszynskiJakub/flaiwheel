@@ -8,8 +8,7 @@
  * the remote lacks; when those are all this door's unpushed merges, the effect resets the local ref to the remote
  * and merges again, for this slice and for any sibling, instead of refusing on "local commits the remote lacks".
  */
-import { forge, remote, storyBranch, type SubjectContext } from "../../runtime/context.ts";
-import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
+import { storyBranch, type DoorEffect, type DoorOutcome, type DoorRequest, type SubjectContext } from "../context.io.ts";
 import { git, gitRaw, revParse, treeOf } from "../../util/git.ts";
 import { branchExists, ensureWorktree } from "../../util/worktree.ts";
 import { childRelation, parentEntries } from "../triggers/child-of.io.ts";
@@ -85,12 +84,12 @@ export const mergeIntoParentEffect: DoorEffect = {
   lookup(ctx, req) {
     const p = partsOf(ctx);
     if (typeof p === "string" || !branchExists(ctx.repo, p.branch) || !branchExists(ctx.repo, p.parentBranch)) return undefined;
-    const pr = forge(ctx).forSubject(ctx.subject);
+    const pr = ctx.forge.forSubject(ctx.subject);
     if (!pr || pr.state !== "merged") return undefined;
     const head = revParse(ctx.repo, `refs/heads/${p.branch}`);
     const local = revParse(ctx.repo, `refs/heads/${p.parentBranch}`);
     if (!contains(ctx.repo, local, head)) return undefined;
-    const r = remote(ctx);
+    const r = ctx.remote;
     const remoteHead = r.fetch(p.parentBranch);
     if (remoteHead === undefined || !contains(ctx.repo, remoteHead, head)) return undefined;
     const merge = mergeCommitOf(ctx.repo, remoteHead, head) ?? remoteHead;
@@ -101,10 +100,10 @@ export const mergeIntoParentEffect: DoorEffect = {
     const p = partsOf(ctx);
     if (typeof p === "string") return fail(req, p);
     if (!branchExists(ctx.repo, p.branch)) return fail(req, `no branch ${p.branch}`);
-    const f = forge(ctx);
+    const f = ctx.forge;
     const pr = f.forSubject(ctx.subject);
     if (!pr || pr.state === "closed") return fail(req, `no PR for ${ctx.subject}`);
-    const r = remote(ctx);
+    const r = ctx.remote;
     // what merges is what open-pr pushed through the wall: a local commit the remote lacks would reach the parent unscanned
     const head = revParse(ctx.repo, `refs/heads/${p.branch}`);
     if (r.head(p.branch) !== head) return fail(req, `${p.branch} has commits open-pr has not pushed`);

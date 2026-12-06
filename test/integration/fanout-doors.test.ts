@@ -30,7 +30,7 @@ function writeSlices(slices: SliceRow[]): void {
   writeFileSync(join(dir, "slices.json"), JSON.stringify({ slices }, null, 2));
 }
 
-const ctxOf = (subject: string): SubjectContext => subjectContext({ repo: w.repo, paths: w.ctx.paths, config: w.ctx.config, clock }, subject);
+const ctxOf = (subject: string): SubjectContext => subjectContext({ ...w.ctx, clock }, subject);
 
 const splitReq = (n = 1): DoorRequest => ({ door: "split", goal: "split", key: `issue-1/split/${n}`, params: { child: "slice" }, versions: {} });
 const landReq = (child: string): DoorRequest => ({ door: "merge-into-parent", goal: "landed", key: `${child}/landed/1`, params: {}, versions: {} });
@@ -46,7 +46,10 @@ function crossWithFault(subject: string, req: DoorRequest): number {
     import { subjectContext } from ${JSON.stringify(join(src, "runtime", "repo.ts"))};
     import { homePaths } from ${JSON.stringify(join(src, "util", "fs.ts"))};
     import { fixedClock } from ${JSON.stringify(join(src, "util", "clock.ts"))};
-    const ctx = subjectContext({ repo: ${JSON.stringify(w.repo)}, paths: homePaths(${JSON.stringify(w.home)}), config: ${JSON.stringify(w.ctx.config)}, clock: fixedClock("2026-12-04T10:00:00.000Z") }, ${JSON.stringify(subject)});
+    import { repoAdapters } from ${JSON.stringify(join(src, "adapters", "registry.ts"))};
+    const config = ${JSON.stringify(w.ctx.config)};
+    const adapters = repoAdapters({ repo: ${JSON.stringify(w.repo)}, home: ${JSON.stringify(w.home)} }, config);
+    const ctx = subjectContext({ repo: ${JSON.stringify(w.repo)}, paths: homePaths(${JSON.stringify(w.home)}), config, ...adapters, clock: fixedClock("2026-12-04T10:00:00.000Z") }, ${JSON.stringify(subject)});
     crossDoor(ctx, ${JSON.stringify(req)}, { afterEffect: faultHook(process.env) });
   `;
   const r = Bun.spawnSync(["bun", "-e", script], { env: { ...process.env, FLAIWHEEL_FAULT: `${req.door}.after_effect` }, stdout: "pipe", stderr: "pipe" });

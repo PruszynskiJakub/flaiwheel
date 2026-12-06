@@ -9,4 +9,5 @@ export const markReady: DoorModule = {
   touchesWorktree: false,
   product: "receipt",
   reads: { decision: "whole" },
+  verb: "marks the PR ready",
 };

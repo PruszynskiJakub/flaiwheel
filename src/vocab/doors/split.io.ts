@@ -10,8 +10,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { loadRepo } from "../../config/read.ts";
 import { createJournal, readJournal } from "../../journal/index.ts";
-import { baseRef, relationOf, remote, storyBranch, type SubjectContext } from "../../runtime/context.ts";
-import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
+import { baseRef, relationOf, storyBranch, type DoorEffect, type DoorOutcome, type DoorRequest, type SubjectContext } from "../context.io.ts";
 import type { Json } from "../../schema/index.ts";
 import { revParse } from "../../util/git.ts";
 import { branchExists, ensureWorktree } from "../../util/worktree.ts";
@@ -60,7 +59,7 @@ function fail(req: DoorRequest, error: string): DoorOutcome {
 /** `story/<subject>` locally at the base head (in the subject's worktree) and on the remote. */
 function ensureStoryBranch(ctx: SubjectContext): string {
   const branch = storyBranch(ctx.subject);
-  const r = remote(ctx);
+  const r = ctx.remote;
   if (!branchExists(ctx.repo, branch)) {
     r.fetchBase(ctx.config.base);
     ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), branch, baseRef(ctx));
@@ -79,7 +78,7 @@ export const splitEffect: DoorEffect = {
   lookup(ctx, req) {
     const table = readSlices(ctx);
     if (typeof table === "string") return undefined;
-    if (remote(ctx).head(storyBranch(ctx.subject)) === undefined) return undefined;
+    if (ctx.remote.head(storyBranch(ctx.subject)) === undefined) return undefined;
     if (!table.every((row) => existsSync(ctx.paths.journal(childId(ctx, row))))) return undefined;
     return finished(ctx, req, table);
   },

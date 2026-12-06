@@ -116,6 +116,19 @@ describe("purity of imports", () => {
     }
   });
 
+  test("no vocab file, pure or IO half, imports src/runtime (their contracts live in src/vocab/context.io.ts)", () => {
+    const runtime = join(SRC, "runtime");
+    const hits: string[] = [];
+    for (const f of walk(join(SRC, "vocab"))) {
+      for (const spec of importsOf(stripComments(readFileSync(f, "utf8")))) {
+        const target = spec.startsWith(".") ? resolve(dirname(f), spec) : spec;
+        if (target === runtime || target.startsWith(`${runtime}/`)) hits.push(`${relative(SRC, f)} imports ${spec}`);
+      }
+    }
+    expect(walk(join(SRC, "vocab")).some((f) => f.endsWith(".io.ts"))).toBe(true);
+    expect(hits).toEqual([]);
+  });
+
   test("schema is pure (the kernel and loader import it)", () => {
     expect(purityProblems(walk(join(SRC, "schema")))).toEqual([]);
   });

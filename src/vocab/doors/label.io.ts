@@ -2,8 +2,7 @@
  * label, IO half (SPEC §8): add `triage:<outcome>` to the issue and one comment with the outcome's note.
  * Replay finds the label there. The comment goes first, so a label on the issue means the comment is there too.
  */
-import { subjectIssue, tracker, type SubjectContext } from "../../runtime/context.ts";
-import type { DoorEffect, DoorOutcome, DoorRequest } from "../../runtime/effects.ts";
+import { subjectIssue, type DoorEffect, type DoorOutcome, type DoorRequest, type SubjectContext } from "../context.io.ts";
 
 /**
  * The outcome the kernel keyed this crossing on (its `versions`: the decision of the `on:` goal), and the note
@@ -31,7 +30,7 @@ export const labelEffect: DoorEffect = {
     const o = outcomeOf(ctx, req);
     if (!o) return undefined;
     const n = subjectIssue(ctx);
-    const r = tracker(ctx).read(n);
+    const r = ctx.tracker.read(n);
     if (!r?.ok) return undefined;
     const label = `triage:${o.outcome}`;
     if (!r.issue.labels.includes(label)) return undefined;
@@ -41,7 +40,7 @@ export const labelEffect: DoorEffect = {
     const o = outcomeOf(ctx, req);
     if (!o) return { ok: false, result: { error: "no outcome recorded" }, versions: req.versions };
     const n = subjectIssue(ctx);
-    const t = tracker(ctx);
+    const t = ctx.tracker;
     const label = `triage:${o.outcome}`;
     let comments = 0;
     if (o.note !== "") {
