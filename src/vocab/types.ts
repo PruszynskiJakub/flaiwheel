@@ -85,6 +85,50 @@ export interface CapabilityModule extends ProducerRules {
   failedText?(ev: EvidenceView | undefined, text: string): { at: string[]; what: string };
   /** The calling run's part, as `why` ends with it; `checks` are the checks the policy runs on code. Pure. */
   yourPart(checks: readonly string[]): string;
+  /**
+   * The default skill of a `<capability>/<part>` ref is this prefix and the part (SPEC §3: `judge/<area>` →
+   * `review-<area>`; `writer/slice` → `flaiwheel-slice`, fan-out experiment).
+   */
+  refSkillPrefix: string;
+  /**
+   * Its run raises and resolves findings (SPEC §11): its brief lists the open findings first, its failure is its open
+   * findings (rework.md lists them as findings, not as a failure), and they are its to judge, not causes sent back to it.
+   */
+  raisesFindings: boolean;
+  /** Whether `flaiwheel check <name>` is among its commands (SPEC §10.5): not for a run that reads no repo. */
+  checkCommand: boolean;
+  /** Its own commands, as the brief's command line spells them (SPEC §11), after the shared ones. */
+  ownCommands: readonly string[];
+  /** The brief's numbered reading order after the shared files (SPEC §10.2 section 1). Pure. */
+  readingOrder(v: { spec: string; hasSpec: boolean }): readonly ReadingItem[];
+  /** The brief's How to end lines that finish its work (SPEC §10.2 section 5). Pure. */
+  finishLines(v: FinishView): string[];
+  /** How a run of it ends, as the Stop hook's one-line reason says it before `, then flaiwheel end ok` (SPEC §10.8). Pure. */
+  stopHow(checks: readonly string[]): string;
+}
+
+/** One numbered line of a brief's reading order. */
+export interface ReadingItem {
+  /** The input file it names, or the spec's path. */
+  file: string;
+  line: string;
+  /** Other input files the line stands for: the brief's More line leaves them out. */
+  covers?: readonly string[];
+}
+
+/** What a capability's How to end lines are made from. */
+export interface FinishView {
+  /** The subject's spec.md path. */
+  spec: string;
+  /** Its text product's file names (spec.md alone, or an end check's files), and their paths next to the spec. */
+  textFiles: readonly string[];
+  textPaths: readonly string[];
+  /** The checks on the code. */
+  checks: readonly string[];
+  /** The subject's story branch. */
+  branch: string;
+  /** The handoff sections besides `proof`. */
+  otherSections: readonly string[];
 }
 
 /** The subject's branch as last observed: its diff (null before a commit) and tree. */

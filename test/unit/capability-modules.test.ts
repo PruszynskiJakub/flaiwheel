@@ -1,12 +1,14 @@
 /**
  * Capability behaviour is declared in its module (SPEC §5): the evidence rule (SPEC §7.4's table), the journal's
- * evidence text, status's held and failed text, and why's "your part". Tables reproduce what the kernel and the
- * runtime said before the behaviour moved; a source scan checks the callers no longer name capabilities.
+ * evidence text, status's held and failed text, why's "your part", the brief's commands, reading order and How to end,
+ * the Stop hook's reason, the default skill of a sub-ref, and the declared properties the inputs are chosen by.
+ * Tables reproduce what the kernel and the runtime said before the behaviour moved; a source scan checks the callers
+ * no longer name capabilities.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { CAPABILITY_MODULES, type BranchView, type EvidenceView, type RunEnded } from "../../src/vocab/index.ts";
+import { CAPABILITY_MODULES, defaultSkillOf, type BranchView, type EvidenceView, type FinishView, type RunEnded } from "../../src/vocab/index.ts";
 
 const { writer, builder, judge, decider } = CAPABILITY_MODULES;
 
@@ -132,9 +134,146 @@ describe("why: your part", () => {
   test("decider", () => expect(decider.yourPart([])).toBe("`flaiwheel outcome <outcome> --note <why>`, then `flaiwheel end ok`"));
 });
 
+const finishView = (over: Partial<FinishView> = {}): FinishView => ({
+  spec: "/h/subjects/s/spec.md",
+  textFiles: ["spec.md"],
+  textPaths: ["/h/subjects/s/spec.md"],
+  checks: ["tests", "lint"],
+  branch: "story/s",
+  otherSections: ["notes", "resume"],
+  ...over,
+});
+
+describe("brief: commands", () => {
+  test("check <name> for all but the decider, which reads no repo", () => {
+    expect([writer, builder, judge, decider].map((m) => m.checkCommand)).toEqual([true, true, true, false]);
+  });
+  test("own commands", () => {
+    expect(writer.ownCommands).toEqual([]);
+    expect(builder.ownCommands).toEqual([]);
+    expect(judge.ownCommands).toEqual(["finding '<title>' [--blocking]", "resolve <fid>"]);
+    expect(decider.ownCommands).toEqual(["outcome accept|needs-info|duplicate|wont-fix --note '<text>'"]);
+  });
+});
+
+describe("findings and the product read", () => {
+  test("only the judge raises findings", () => {
+    expect([writer, builder, judge, decider].map((m) => m.raisesFindings)).toEqual([false, false, true, false]);
+  });
+  test("only the builder makes code, only the judge reads it (inputs.ts finds the rework by these)", () => {
+    expect(Object.values(CAPABILITY_MODULES).filter((m) => m.product === "code").map((m) => m.name)).toEqual(["builder"]);
+    expect(Object.values(CAPABILITY_MODULES).filter((m) => m.reads.code !== undefined).map((m) => m.name)).toEqual(["judge"]);
+  });
+  test("only the writer makes text (brief.ts names its text files as what it may change)", () => {
+    expect(Object.values(CAPABILITY_MODULES).filter((m) => m.product === "text").map((m) => m.name)).toEqual(["writer"]);
+  });
+});
+
+describe("brief: reading order", () => {
+  const spec = "/h/subjects/s/spec.md";
+  test("writer", () => {
+    const want = [
+      { file: "issue.md", line: "issue.md: the issue to spec." },
+      { file: "repo.md", line: "repo.md: the checks, and the orientation docs to read first in the snapshot." },
+    ];
+    expect(writer.readingOrder({ spec, hasSpec: false })).toEqual(want);
+    expect(writer.readingOrder({ spec, hasSpec: true })).toEqual(want);
+  });
+  test("builder, with and without a spec", () => {
+    expect(builder.readingOrder({ spec, hasSpec: true })).toEqual([{ file: spec, line: `${spec}: the spec; what must be true when you are done.` }]);
+    expect(builder.readingOrder({ spec, hasSpec: false })).toEqual([{ file: "issue.md", line: "issue.md: the issue; there is no spec." }]);
+  });
+  test("judge, with and without a spec (without, the line stands for issue.md)", () => {
+    expect(judge.readingOrder({ spec, hasSpec: true })).toEqual([{ file: "diff.patch", line: `diff.patch: the diff against the base. The spec: ${spec}.` }]);
+    expect(judge.readingOrder({ spec, hasSpec: false })).toEqual([
+      { file: "diff.patch", line: "diff.patch: the diff against the base. There is no spec: judge it against issue.md.", covers: ["issue.md"] },
+    ]);
+  });
+  test("decider", () => {
+    expect(decider.readingOrder({ spec, hasSpec: true })).toEqual([{ file: "issue.md", line: "issue.md: the issue to decide on." }]);
+  });
+});
+
+describe("brief: how to end", () => {
+  test("writer, spec.md alone", () => {
+    expect(writer.finishLines(finishView())).toEqual([
+      "Write /h/subjects/s/spec.md, then `flaiwheel handoff notes '<the decisions you took>'`, then `flaiwheel end ok`. Its sha256 is your evidence.",
+    ]);
+  });
+  test("writer, an end check's files", () => {
+    const v = finishView({ textFiles: ["spec.md", "slices.json"], textPaths: ["/h/subjects/s/spec.md", "/h/subjects/s/slices.json"] });
+    expect(writer.finishLines(v)).toEqual([
+      "Write /h/subjects/s/spec.md and /h/subjects/s/slices.json, then `flaiwheel handoff notes '<the decisions you took>'`, then `flaiwheel end ok`. One sha256 over spec.md and slices.json is your evidence; `end ok` is refused, with every problem listed, until slices.json passes its check.",
+    ]);
+  });
+  test("builder, with and without checks", () => {
+    expect(builder.finishLines(finishView())).toEqual([
+      "Commit on story/s (`git add -A && git commit -m '<what and why>'`), then `flaiwheel check tests`, `flaiwheel check lint`. Uncommitted files are not checked and not reviewed.",
+      "Once the commit and the checks succeeded: `flaiwheel handoff proof '<what shows it works>'` (or notes, resume), then `flaiwheel end ok`.",
+    ]);
+    expect(builder.finishLines(finishView({ checks: [] }))[0]).toContain(", then the checks. ");
+  });
+  test("judge", () => {
+    expect(judge.finishLines(finishView())).toEqual([
+      "When your skills' work is done: `flaiwheel handoff proof '<what you checked>'` (or notes, resume), then `flaiwheel end ok`. You pass if no blocking finding is open.",
+    ]);
+  });
+  test("decider", () => {
+    expect(decider.finishLines(finishView())).toEqual(["`flaiwheel outcome <accept|needs-info|duplicate|wont-fix> --note '<why, for the author>'`, then `flaiwheel end ok`."]);
+  });
+});
+
+describe("Stop hook: how it ends", () => {
+  test("builder, with and without checks", () => {
+    expect(builder.stopHow(["tests", "lint"])).toBe("commit, flaiwheel check tests, flaiwheel check lint");
+    expect(builder.stopHow([])).toBe("commit");
+  });
+  test("writer, judge, decider", () => {
+    expect(writer.stopHow(["tests"])).toBe("write spec.md");
+    expect(judge.stopHow(["tests"])).toBe("raise or resolve findings");
+    expect(decider.stopHow([])).toBe("flaiwheel outcome <outcome> --note <why>");
+  });
+});
+
+describe("default skills", () => {
+  test("each module's default and its sub-ref prefix", () => {
+    expect([writer, builder, judge, decider].map((m) => [m.defaultSkill, m.refSkillPrefix])).toEqual([
+      ["flaiwheel-spec", "flaiwheel-"],
+      ["flaiwheel-build", "flaiwheel-"],
+      ["flaiwheel-review", "review-"],
+      ["flaiwheel-decide", "flaiwheel-"],
+    ]);
+  });
+  const table: [string, string | undefined][] = [
+    ["writer", "flaiwheel-spec"],
+    ["builder", "flaiwheel-build"],
+    ["judge", "flaiwheel-review"],
+    ["decider", "flaiwheel-decide"],
+    ["writer/slice", "flaiwheel-slice"],
+    ["builder/fast", "flaiwheel-fast"],
+    ["judge/security", "review-security"],
+    ["decider/triage", "flaiwheel-triage"],
+    // the loader writes defaults in before it refuses an unknown capability
+    ["unknown", undefined],
+    ["unknown/x", "flaiwheel-x"],
+  ];
+  for (const [ref, want] of table) test(ref, () => expect(defaultSkillOf(ref)).toBe(want as string));
+});
+
 describe("callers ask the module, never name a capability", () => {
   const SRC = resolve(import.meta.dir, "..", "..", "src");
-  const files = ["kernel/step.ts", "runtime/summary.ts", "runtime/status.ts", "runtime/why.ts"];
+  // no justified exception remains: each of these compares no capability name
+  const files = [
+    "kernel/step.ts",
+    "runtime/summary.ts",
+    "runtime/status.ts",
+    "runtime/why.ts",
+    "runtime/brief.ts",
+    "runtime/inputs.ts",
+    "adapters/run-hooks.ts",
+    "vocab/capabilities/params.ts",
+    "vocab/capabilities/index.ts",
+  ];
   for (const f of files) {
     test(f, () => {
       const code = readFileSync(resolve(SRC, f), "utf8");

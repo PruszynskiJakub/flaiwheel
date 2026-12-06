@@ -47,4 +47,19 @@ export const judge: CapabilityModule = {
     return { at, what: open.length > 0 ? `${open.join(", ")} open (blocking)` : text };
   },
   yourPart: () => "raise or resolve findings, then `flaiwheel end ok`",
+  refSkillPrefix: "review-", // SPEC §3: judge/<area> follows review-<area>
+  raisesFindings: true,
+  checkCommand: true,
+  ownCommands: ["finding '<title>' [--blocking]", "resolve <fid>"],
+  readingOrder: (v) => [
+    {
+      file: "diff.patch",
+      line: `diff.patch: the diff against the base.${v.hasSpec ? ` The spec: ${v.spec}.` : " There is no spec: judge it against issue.md."}`,
+      ...(v.hasSpec ? {} : { covers: ["issue.md"] }),
+    },
+  ],
+  finishLines: (v) => [
+    `When your skills' work is done: \`flaiwheel handoff proof '<what you checked>'\` (or ${v.otherSections.join(", ")}), then \`flaiwheel end ok\`. You pass if no blocking finding is open.`,
+  ],
+  stopHow: () => "raise or resolve findings",
 };

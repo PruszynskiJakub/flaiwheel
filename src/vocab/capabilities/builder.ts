@@ -34,4 +34,18 @@ export const builder: CapabilityModule = {
     return `${b?.diff ?? "?"} ${b?.tree ?? "?"}${moved}`;
   },
   yourPart: (checks) => ["commit", ...checks.map((c) => `\`flaiwheel check ${c}\``), "`flaiwheel end ok`"].join(", then "),
+  refSkillPrefix: "flaiwheel-",
+  raisesFindings: false,
+  checkCommand: true,
+  ownCommands: [],
+  readingOrder: (v) =>
+    v.hasSpec ? [{ file: v.spec, line: `${v.spec}: the spec; what must be true when you are done.` }] : [{ file: "issue.md", line: "issue.md: the issue; there is no spec." }],
+  finishLines(v) {
+    const checks = v.checks.length > 0 ? v.checks.map((c) => `\`flaiwheel check ${c}\``).join(", ") : "the checks";
+    return [
+      `Commit on ${v.branch} (\`git add -A && git commit -m '<what and why>'\`), then ${checks}. Uncommitted files are not checked and not reviewed.`,
+      `Once the commit and the checks succeeded: \`flaiwheel handoff proof '<what shows it works>'\` (or ${v.otherSections.join(", ")}), then \`flaiwheel end ok\`.`,
+    ];
+  },
+  stopHow: (checks) => ["commit", ...checks.map((c) => `flaiwheel check ${c}`)].join(", "),
 };

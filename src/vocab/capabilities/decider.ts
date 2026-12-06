@@ -32,4 +32,11 @@ export const decider: CapabilityModule = {
   evidenceText: (ev) => (ev.ok ? (ev.product.outcome ?? "?") : failedSummary(ev)),
   heldText: (ev) => ev?.product.outcome ?? "?",
   yourPart: () => "`flaiwheel outcome <outcome> --note <why>`, then `flaiwheel end ok`",
+  refSkillPrefix: "flaiwheel-",
+  raisesFindings: false,
+  checkCommand: false, // it reads no repo and runs no check
+  ownCommands: ["outcome accept|needs-info|duplicate|wont-fix --note '<text>'"],
+  readingOrder: () => [{ file: "issue.md", line: "issue.md: the issue to decide on." }],
+  finishLines: () => ["`flaiwheel outcome <accept|needs-info|duplicate|wont-fix> --note '<why, for the author>'`, then `flaiwheel end ok`."],
+  stopHow: () => "flaiwheel outcome <outcome> --note <why>",
 };

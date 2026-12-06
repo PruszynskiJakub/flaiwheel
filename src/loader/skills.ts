@@ -1,5 +1,6 @@
 /** Skills in the goal graph (SPEC §4.2, §10.6): the default written in, and the refusals. Pure. */
-import { BUILTIN_SKILLS, defaultSkillOf } from "../vocab/capabilities/params.ts";
+import { BUILTIN_SKILLS } from "../vocab/capabilities/params.ts";
+import { defaultSkillOf } from "../vocab/capabilities/index.ts";
 import type { Refusal, SkillInfo } from "./types.ts";
 import type { Work } from "./work.ts";
 
