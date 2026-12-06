@@ -14,7 +14,7 @@ import {
 } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import { capabilityOf, type Entry, type EntryOf, type FlatGraph } from "../schema/index.ts";
-import { DOORS, OBSERVATIONS } from "../vocab/index.ts";
+import { CAPABILITY_MODULES, DOORS, OBSERVATIONS } from "../vocab/index.ts";
 import { knownSubjects, subjectBase, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { versionsText } from "./summary.ts";
@@ -55,18 +55,7 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       const ev = e?.kind === "evidence" ? (e as EntryOf<"evidence">) : undefined;
       const run = ev?.data.run ?? "?";
       const cap = capabilityOf(g.producer.name);
-      if (cap === "writer") return `writer ${run} · text ${ev?.data.product.text ?? "?"}`;
-      if (cap === "builder") {
-        const b = branchValue(h);
-        const moved = b && ev?.data.product.tree && b.tree !== ev.data.product.tree ? " (branch updated)" : "";
-        return `builder ${run} · ${b?.diff ?? "?"} ${b?.tree ?? "?"}${moved}`;
-      }
-      if (cap === "judge") {
-        const open = Array.isArray(ev?.data.detail.open) ? (ev!.data.detail.open as string[]) : [];
-        const diff = typeof ev?.data.detail.diff === "string" ? ev.data.detail.diff : "?";
-        return `judge ${run} · ${diff} · ${open.length === 0 ? "0 open findings" : `${open.join(", ")} open`}`;
-      }
-      return `${cap} ${run} · ${ev?.data.product.outcome ?? "?"}`;
+      return `${cap} ${run} · ${CAPABILITY_MODULES[cap].heldText(ev?.data, { branch: () => branchValue(h) })}`;
     }
     case "run":
       return `${g.producer.name} at ${Object.values(s.versions)[0] ?? "?"}`;
@@ -113,10 +102,10 @@ function failedText(entries: readonly Entry[], graph: FlatGraph, s: GoalState): 
     case "by": {
       const cap = capabilityOf(g.producer.name);
       parts.push(`${cap} ${ev?.data.run ?? "?"}`);
-      if (cap === "judge") {
-        const open = Array.isArray(ev?.data.detail.open) ? (ev!.data.detail.open as string[]) : [];
-        if (typeof ev?.data.detail.diff === "string") parts.push(ev.data.detail.diff);
-        if (open.length > 0) what = `${open.join(", ")} open (blocking)`;
+      const view = CAPABILITY_MODULES[cap].failedText?.(ev?.data, what);
+      if (view) {
+        parts.push(...view.at);
+        what = view.what;
       }
       break;
     }

@@ -3,7 +3,7 @@
  * that do IO live in `*.io.ts` halves, added in later chunks.
  */
 import type { z } from "zod";
-import type { Capability } from "../schema/common.ts";
+import type { Capability, Json, Versions } from "../schema/common.ts";
 
 /** What a producer makes (SPEC §5, products and views). */
 export type ProductKind = "code" | "text" | "decision" | "receipt" | "fact";
@@ -72,6 +72,52 @@ export interface CapabilityModule extends ProducerRules {
   defaultSkill: string;
   /** What its run may use, mapped by the harness to its flags (SPEC §10.3). */
   toolPolicy: ToolPolicy;
+  /** Its row of SPEC §7.4's evidence table: the attested evidence for a run of it that ended ok. Pure. */
+  evidence(run: RunEnded): EvidenceRule;
+  /** What follows `<goal> ok|failed · ` on its evidence's journal line (`flaiwheel tick`, `journal`). Pure. */
+  evidenceText(ev: EvidenceView): string;
+  /** What follows `<capability> <run> · ` when `status` shows its goal held; `ev` absent when the held entry is none. Pure. */
+  heldText(ev: EvidenceView | undefined, now: { branch(): BranchView | undefined }): string;
+  /**
+   * When `status` shows its goal failed: the parts after `<capability> <run>` and what failed, given the failure's
+   * text. Absent: no parts, the text as is. Pure.
+   */
+  failedText?(ev: EvidenceView | undefined, text: string): { at: string[]; what: string };
+  /** The calling run's part, as `why` ends with it; `checks` are the checks the policy runs on code. Pure. */
+  yourPart(checks: readonly string[]): string;
+}
+
+/** The subject's branch as last observed: its diff (null before a commit) and tree. */
+export interface BranchView {
+  diff: string | null;
+  tree: string;
+}
+
+/** What a capability's evidence rule sees of a run that ended ok; the kernel answers the lookups from the journal. */
+export interface RunEnded {
+  /** The versions the evidence is at. */
+  versions: Versions;
+  /** The subject's branch as last observed; undefined if never. */
+  branch(): BranchView | undefined;
+  /** The blocking findings open when the run ended. */
+  openBlocking(): string[];
+  /** The outcome the run recorded, if any. */
+  outcome(): string | undefined;
+}
+
+/** A run's attested evidence as its rule decides it. `fill: "text"`: the runtime hashes the text into `product.text`. */
+export interface EvidenceRule {
+  ok: boolean;
+  product: Record<string, string>;
+  detail: Record<string, Json>;
+  fill?: "text";
+}
+
+/** What the text views see of an evidence entry. */
+export interface EvidenceView {
+  ok: boolean;
+  product: Readonly<Record<string, string>>;
+  detail: Readonly<Record<string, Json>>;
 }
 
 export interface DoorModule extends ProducerRules {

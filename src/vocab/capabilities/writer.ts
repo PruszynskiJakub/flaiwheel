@@ -1,4 +1,5 @@
 import type { CapabilityModule } from "../types.ts";
+import { failedSummary } from "./evidence.ts";
 import { CAPABILITY_PARAMS, DEFAULT_SKILLS } from "./params.ts";
 import { FLAIWHEEL_BASH } from "./policy.ts";
 
@@ -23,4 +24,9 @@ export const writer: CapabilityModule = {
     reads: ["snapshot", "inputs", "plugin"],
     checks: false, // it can write: a file it writes, a check would run (SPEC §10.3)
   },
+  // SPEC §7.4: ok; the runtime hashes spec.md into product.text, since the kernel reads no files
+  evidence: () => ({ ok: true, product: {}, detail: {}, fill: "text" }),
+  evidenceText: (ev) => (ev.ok ? `text ${ev.product.text ?? "?"}` : failedSummary(ev)),
+  heldText: (ev) => `text ${ev?.product.text ?? "?"}`,
+  yourPart: () => "write spec.md, then `flaiwheel end ok`",
 };
