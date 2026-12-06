@@ -199,6 +199,8 @@ General rules from [fanout-goals.md](docs/wiki/explorations/fanout-goals.md) §4
 
 - **The kernel's `record_evidence` asks the capability module.** SPEC §7.4's evidence table is now declared per module: `CapabilityModule.evidence` (src/vocab/capabilities/*.ts) gets what the kernel reads of the journal for the run (its versions, the branch as last observed, the blocking findings open at its end, its outcome) and returns `ok`, `product`, `detail` and `fill`; `recordActions` in `src/kernel/step.ts` no longer switches on capability names. The journal's evidence text, `status`'s held and failed text and `why`'s "your part" are module text functions too (`evidenceText`, `heldText`, `failedText`, `yourPart`). No behaviour change; `test/unit/capability-modules.test.ts` holds the tables and checks no caller has a capability name as a string literal.
 
+- **The exploration.** [plugin-architecture.md](docs/wiki/explorations/plugin-architecture.md) records what this branch found and closed (five seams, c1–c5), compares it with the pi coding agent's extension model, and proposes packages for the open edges (not built; needs an ADR and owner rulings, open questions listed there).
+
 ## Spec questions
 
 - **Waits on flaiwheel's own subjects in waiting.md** (fan-out experiment, scenarios round 1): SPEC §12 step 5 lists "the waits on the world", and the kernel records a `deps-merged`/`children-merged` wait as `waiting … for world`. The experiment reads those as not on the world and leaves them out of waiting.md (experiment heading). Open: should SPEC give such a wait its own `who` (or a waiting.md section), or keep listing them? Related: the dag-diamond scenario's 1-of-2 `deps-merged` step can't be observed when both deps land in one tick, given SPEC §6 (write on change) and §12 (settle in subject order); the test was corrected rather than src.
@@ -212,6 +214,8 @@ General rules from [fanout-goals.md](docs/wiki/explorations/fanout-goals.md) §4
 - **Fan-out is on main but SPEC §1 says not in v1** (merge d424928, 2026-12-05): the owner merged `experiment/fanout`. SPEC §1 is unchanged until rulings F1–F6 in the goal-policies ADR are made; until then `epic` and `slice` are built in but outside the v1 contract.
 
 - **Which question an answer answers** (state machine review, 2026-12-05): SPEC §6's `answered { text }` doesn't say which question it answers, and §7.4 allows more than one open. The code pairs each answer with the newest question open when it was written (bullet at the top). Open: add `run` (or the question's seq) to `answered` and an optional `<run>` to `flaiwheel answer`, or keep the derived pairing.
+
+- **Files SPEC §14's layout doesn't list** (refactor/plugin-seams, c1): §14 names `tracker-local`, `forge-local`, `harness-scripted` and `harness-claude` under `adapters/`. The branch adds `adapters/tracker.ts`, `forge.ts` and `remote.ts` (the interfaces), `adapters/registry.ts` (adapters by `kind`, harnesses by name) and `vocab/context.io.ts` (the IO halves' context and contracts, so no vocab file imports `runtime/`); `remote-local.ts` and `run-hooks.ts` were already outside the list. Open: list them in §14, or read §14's layout as indicative.
 
 Earlier questions were ruled on 2026-12-04 (next section).
 
