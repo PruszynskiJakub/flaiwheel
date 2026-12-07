@@ -1,36 +1,31 @@
 /**
  * One line per journal entry, as `flaiwheel tick` prints it and `flaiwheel journal` lists it (GOLDENS.md):
- * `<subject>:<seq> <author> <kind> <summary>`. Ids are raw here; the golden runner normalises them.
+ * `<issue>:<seq> <author> <kind> <summary>`. Ids are raw here; the golden runner normalises them.
  */
-import { capabilityOf, type Entry, type EntryOf, type FlatGraph, type Versions } from "../schema/index.ts";
-import { consumerView, rulesOf } from "../kernel/products.ts";
-import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
+import type { Entry, EntryOf, FlatGraph, Versions } from "../schema/index.ts";
+import { rulesOf } from "../kernel/index.ts";
+import { deliveredOf } from "../vocab/index.ts";
 
 export interface SummaryContext {
   /** The tree of a commit (immutable), for `worktree at <tree>` before the branch was ever observed. */
   treeOfCommit?: (sha: string) => string | undefined;
 }
 
-/** The graph in force at an entry: the latest `policy.migrated` or `subject.started` before it. */
+/** The graph in force at an entry: the latest `policy.migrated` or `issue.started` before it. */
 function graphAt(entries: readonly Entry[], seq: number): FlatGraph | undefined {
   for (let i = Math.min(seq, entries.length) - 1; i >= 0; i--) {
     const e = entries[i]!;
-    if (e.kind === "policy.migrated" || e.kind === "subject.started") return e.data.graph;
+    if (e.kind === "policy.migrated" || e.kind === "issue.started") return e.data.graph;
   }
   return undefined;
 }
 
-function latestObservedBefore(entries: readonly Entry[], sensor: string, seq: number): EntryOf<"observed"> | undefined {
+function latestObservedBefore(entries: readonly Entry[], name: string, seq: number): EntryOf<"observed"> | undefined {
   for (let i = Math.min(seq, entries.length + 1) - 2; i >= 0; i--) {
     const e = entries[i]!;
-    if (e.kind === "observed" && e.data.sensor === sensor) return e;
+    if (e.kind === "observed" && e.data.name === name) return e;
   }
   return undefined;
-}
-
-function runCapability(entries: readonly Entry[], run: string): string | undefined {
-  const p = entries.find((e) => e.kind === "run.planned" && e.data.run === run) as EntryOf<"run.planned"> | undefined;
-  return p?.data.capability;
 }
 
 function quote(s: string): string {
@@ -52,8 +47,8 @@ export function versionsText(entries: readonly Entry[], graph: FlatGraph | undef
   const parts: string[] = [];
   for (const [k, v] of Object.entries(versions)) {
     const target = graph?.goals.find((g) => g.name === k);
-    if (target && consumer && rulesOf(target).product === "code") {
-      const view = consumerView(consumer, "code");
+    if (target && consumer && rulesOf(target).makes === "code") {
+      const view = rulesOf(consumer).reads.code;
       parts.push(`${view === "tree" || view === "diff" ? view : k} ${v}`);
       continue;
     }
@@ -78,8 +73,8 @@ export function versionsText(entries: readonly Entry[], graph: FlatGraph | undef
 }
 
 function observedText(e: EntryOf<"observed">): string {
-  const { sensor, key, value } = e.data;
-  switch (sensor) {
+  const { name, key, value } = e.data;
+  switch (name) {
     case "issue": {
       const v = value as { labels?: string[]; assignee?: string | null };
       const labels = v.labels && v.labels.length > 0 ? `labels ${v.labels.join(", ")}` : "no labels";
@@ -98,30 +93,24 @@ function observedText(e: EntryOf<"observed">): string {
     }
     case "pr-merged":
       return `pr-merged #${key} · ${String(value)}`;
-    case "child-of": {
-      // fan-out experiment: a split's child, its relation (the table it was split from is in the journal)
-      const v = value as { slice?: { id?: string; title?: string; depends_on?: string[]; replaces?: string } };
-      if (!v.slice?.id) break;
-      const deps = v.slice.depends_on && v.slice.depends_on.length > 0 ? `, depends on ${v.slice.depends_on.join(", ")}` : "";
-      return `child-of ${key} · slice ${v.slice.id} ${quote(v.slice.title ?? "")}${deps}${v.slice.replaces ? `, replaces ${v.slice.replaces}` : ""}`;
-    }
   }
-  return `${sensor} ${key} · ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  return `${name} ${key} · ${typeof value === "string" ? value : JSON.stringify(value)}`;
 }
 
 function evidenceText(entries: readonly Entry[], e: EntryOf<"evidence">): string {
   const d = e.data;
   const head = `${d.goal} ${d.ok ? "ok" : "failed"}`;
   const graph = graphAt(entries, e.seq);
-  if (d.class === "computed") {
+  const goal = graph?.goals.find((g) => g.name === d.goal);
+  // an agent goal's evidence names the run that vouched; a check's, the run that asked for it (envelope `run`)
+  if (goal?.keyword !== "by") {
     const v = versionsText(entries, graph, d.goal, d.versions);
     const summary = typeof d.detail.summary === "string" && !d.ok ? `, ${d.detail.summary}` : "";
-    return `${head} · ${v}${summary}${d.run ? ` (asked by ${d.run})` : ""}`;
+    return `${head} · ${v}${summary}${e.run ? ` (asked by ${e.run})` : ""}`;
   }
-  const cap = d.run ? runCapability(entries, d.run) : undefined;
+  const mod = deliveredOf(goal)[0];
   const tail = d.run ? ` (${d.run})` : "";
   const failed = typeof d.detail.summary === "string" ? d.detail.summary : "failed";
-  const mod = cap ? CAPABILITY_MODULES[capabilityOf(cap)] : undefined;
   const body = mod ? mod.evidenceText(d) : d.ok ? "ok" : failed;
   return `${head} · ${body}${tail}`;
 }
@@ -137,21 +126,7 @@ function runStartedText(entries: readonly Entry[], e: EntryOf<"run.started">, ct
     const sha = typeof base?.data.value === "string" ? base.data.value : undefined;
     return (sha && ctx.treeOfCommit?.(sha)) ?? sha ?? "?";
   };
-  let where: string;
-  switch (d.runner) {
-    case "worktree":
-      where = `worktree at ${tree()}`;
-      break;
-    case "snapshot":
-      where = `snapshot at ${tree()}`;
-      break;
-    case "subject-folder":
-      where = "subject folder";
-      break;
-    default:
-      where = d.runner;
-  }
-  return `${d.run} ${d.capability} (${who}, ${where})`;
+  return `${d.run} ${d.goal} by ${d.executor} (${who}, ${d.workspace} at ${tree()})`;
 }
 
 /** The summary part of an entry's line. */
@@ -159,14 +134,14 @@ export function summaryOf(entries: readonly Entry[], e: Entry, ctx: SummaryConte
   switch (e.kind) {
     case "observed":
       return observedText(e);
-    case "subject.started":
-      return `${e.data.policy} ${quote(e.data.title)} (issue #${e.data.issue}, ${e.data.graph.goals.length} goals pinned)`;
-    case "subject.closed":
+    case "issue.started":
+      return `${e.data.policy} ${quote(e.data.title)} (issue #${e.data.number}, ${e.data.graph.goals.length} goals pinned)`;
+    case "issue.closed":
       return e.data.reason;
     case "policy.migrated":
       return `${e.data.graph.policy} (${e.data.graph.goals.length} goals pinned)`;
     case "run.planned":
-      return `${e.data.run} ${e.data.capability} for ${e.data.goal}: ${e.data.reason}`;
+      return `${e.data.run} ${e.data.goal}${e.data.from !== undefined ? ` from ${e.data.from}` : ""}: ${e.data.reason}`;
     case "run.started":
       return runStartedText(entries, e, ctx);
     case "run.crashed":
@@ -191,11 +166,9 @@ export function summaryOf(entries: readonly Entry[], e: Entry, ctx: SummaryConte
     case "escalated":
       return e.data.reason;
     case "finding.raised":
-      return `${e.data.fid} ${e.data.blocking ? "blocking" : "non-blocking"} ${quote(e.data.title)} at ${e.data.diff}`;
+      return `${e.data.fid} ${e.data.blocking ? "blocking" : "note"} ${quote(e.data.title)} at ${e.data.diff}`;
     case "finding.resolved":
       return `${e.data.fid} at ${e.data.diff}`;
-    case "outcome.recorded":
-      return e.data.outcome;
     case "question.asked":
       return quote(e.data.question);
     case "run.ended":
@@ -209,7 +182,7 @@ export function summaryOf(entries: readonly Entry[], e: Entry, ctx: SummaryConte
   }
 }
 
-/** `<subject>:<seq> <author> <kind> <summary>` */
+/** `<issue>:<seq> <author> <kind> <summary>` */
 export function entryLine(entries: readonly Entry[], e: Entry, ctx: SummaryContext = {}): string {
   return `${e.id} ${e.author} ${e.kind} ${summaryOf(entries, e, ctx)}`;
 }

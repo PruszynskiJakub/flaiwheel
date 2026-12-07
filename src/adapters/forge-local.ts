@@ -1,14 +1,12 @@
 /**
- * The local forge (SPEC §13 `forge/prs/<n>.json` in the home). A PR records its subject and branch,
- * title and body, its state (`open | merged | closed`), whether it is still a draft, labels, comments
- * with a resolved flag, and the door keys that acted on it (for replay, SPEC §8).
- * Doors open PRs and mark them ready; closing, commenting and resolving are the world's side. Merging is the world's
- * side for a PR into the repo's base, and the merge-into-parent door's for a child's PR into its parent's branch
- * (fan-out experiment), which passes its key.
+ * The local forge (SPEC §13 `forge/prs/<n>.json` in the state). A PR records its issue and branch, title and body,
+ * its state (`open | merged | closed`), whether it is still a draft, labels, comments (each with its author and a
+ * resolved flag), and the door keys that acted on it (for replay, SPEC §8). Doors open PRs, set their body and mark
+ * them ready; merging, closing, commenting and resolving are the world's side.
  */
 import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
-import { dirname } from "node:path";
-import { ensureDir, homePaths, writeFileAtomic, type HomePaths } from "../util/fs.ts";
+import { join } from "node:path";
+import { ensureDir, statePaths, writeFileAtomic, type StatePaths } from "../util/fs.ts";
 import { ForgeComment, ForgePr, type Forge, type NewPr } from "./forge.ts";
 
 export { ForgeComment, ForgePr, type NewPr };
@@ -16,13 +14,18 @@ export { ForgeComment, ForgePr, type NewPr };
 const FILE_RE = /^([1-9][0-9]*)\.json$/;
 
 export class LocalForge implements Forge {
-  readonly paths: HomePaths;
-  constructor(home: string) {
-    this.paths = homePaths(home);
+  readonly paths: StatePaths;
+  /** `state`: the state folder (SPEC §13). */
+  constructor(state: string) {
+    this.paths = statePaths(state);
   }
 
   private get dir(): string {
-    return dirname(this.paths.forgePr(1));
+    return this.paths.forgePrs;
+  }
+
+  private prFile(n: number): string {
+    return join(this.dir, `${n}.json`);
   }
 
   private numbers(): number[] {
@@ -39,7 +42,7 @@ export class LocalForge implements Forge {
   }
 
   read(n: number): ForgePr | undefined {
-    const p = this.paths.forgePr(n);
+    const p = this.prFile(n);
     return existsSync(p) ? ForgePr.parse(JSON.parse(readFileSync(p, "utf8"))) : undefined;
   }
 
@@ -49,9 +52,9 @@ export class LocalForge implements Forge {
     return pr;
   }
 
-  /** The subject's PR: the latest one not closed, else the latest. */
-  forSubject(subject: string): ForgePr | undefined {
-    const mine = this.list().filter((p) => p.subject === subject);
+  /** The issue's PR: the latest one not closed, else the latest. */
+  forIssue(issue: string): ForgePr | undefined {
+    const mine = this.list().filter((p) => p.issue === issue);
     return mine.filter((p) => p.state !== "closed").at(-1) ?? mine.at(-1);
   }
 
@@ -68,7 +71,7 @@ export class LocalForge implements Forge {
       const pr = ForgePr.parse({ number: n, ...rest, state: "open", draft: true, labels: [], comments: [], keys: [key] });
       let fd: number;
       try {
-        fd = openSync(this.paths.forgePr(n), "wx");
+        fd = openSync(this.prFile(n), "wx");
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "EEXIST") continue;
         throw err;
@@ -85,7 +88,7 @@ export class LocalForge implements Forge {
 
   private update(n: number, change: (pr: ForgePr) => ForgePr): ForgePr {
     const next = ForgePr.parse(change(this.get(n)));
-    writeFileAtomic(this.paths.forgePr(n), `${JSON.stringify(next, null, 2)}\n`);
+    writeFileAtomic(this.prFile(n), `${JSON.stringify(next, null, 2)}\n`);
     return next;
   }
 
@@ -108,11 +111,11 @@ export class LocalForge implements Forge {
 
   // The world's side (tests and `flaiwheel world …`)
 
-  /** Mark the PR merged; a door passes its key (merge-into-parent), recorded like the other doors' keys. */
-  merge(n: number, key?: string): ForgePr {
+  /** Mark the PR merged. */
+  merge(n: number): ForgePr {
     return this.update(n, (p) => {
       if (p.state !== "open") throw new Error(`PR #${n} is ${p.state}`);
-      return { ...p, state: "merged", keys: key && !p.keys.includes(key) ? [...p.keys, key] : p.keys };
+      return { ...p, state: "merged" };
     });
   }
 
@@ -120,11 +123,11 @@ export class LocalForge implements Forge {
     return this.update(n, (p) => ({ ...p, state: p.state === "merged" ? "merged" : "closed" }));
   }
 
-  /** Add a comment; returns its id (`c1`, `c2`, … per PR). */
-  comment(n: number, text: string): ForgeComment {
+  /** Add a comment by `author` (default `someone`); returns it with its id (`c1`, `c2`, … per PR). */
+  comment(n: number, text: string, author = "someone"): ForgeComment {
     let made: ForgeComment | undefined;
     this.update(n, (p) => {
-      made = { id: `c${p.comments.length + 1}`, text, resolved: false };
+      made = { id: `c${p.comments.length + 1}`, author, text, resolved: false };
       return { ...p, comments: [...p.comments, made] };
     });
     return made!;

@@ -1,34 +1,32 @@
 /**
- * A run's input files (SPEC §10.2, ruling D8): every sizable input lives in `runs/<run>/inputs/`, written once at
- * launch from the same journal state as the brief, which names each by path and carries at most a short excerpt.
- * The journal stays the source of truth: these files are views of it.
+ * A run's input files (SPEC §10.2): every sizable input lives in `runs/<run>/inputs/`, written once at launch from
+ * the same journal state as the brief, which names each by path and carries at most a short excerpt. The journal
+ * stays the source of truth: these files are views of it.
  *
- * | File          | Written for                                                                    |
- * |---------------|--------------------------------------------------------------------------------|
- * | `issue.md`    | every run                                                                      |
- * | `rework.md`   | a rework, retry or rejection; a judge whose diff a rework produced (its causes) |
- * | `findings.md` | a judge with open findings; any run with open findings to fix                  |
- * | `handoff.md`  | a run whose goal has an earlier handoff (a copy of its seed)                   |
- * | `history.md`  | a run with earlier runs                                                        |
- * | `answers.md`  | a subject with questions                                                       |
- * | `diff.patch`  | a judge; a writer on code (pr-delivery's description)                          |
- * | `repo.md`     | writer, builder, judge                                                         |
- * | `status.md`   | every run                                                                      |
- * | `do.md`       | a `do:` text over 600 bytes                                                    |
+ * | File          | Written for                                                                          |
+ * |---------------|--------------------------------------------------------------------------------------|
+ * | `issue.md`    | every run                                                                            |
+ * | `rework.md`   | a rework, retry or rejection; a run reviewing a diff a rework produced (its causes)  |
+ * | `findings.md` | a goal with `findings: true` and open findings; any run with open findings to fix    |
+ * | `history.md`  | a run with earlier runs                                                              |
+ * | `answers.md`  | an issue with questions                                                              |
+ * | `diff.patch`  | a copy run `on:` code                                                                |
+ * | `repo.md`     | every run                                                                            |
+ * | `status.md`   | every run                                                                            |
+ * | `do.md`       | a `do:` text over 600 bytes                                                          |
  *
  * `readRunState` gathers what the brief and the files are made from; `inputFiles` renders the files; `writeInputs`
  * puts them on disk, read-only.
  */
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { baseValue, branchValue, goalStates, openFindings, producedGoalOf, questions, readHistory, type History, type RunInfo } from "../kernel/index.ts";
-import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal, type FlatGraph } from "../schema/index.ts";
+import { baseValue, branchValue, goalStates, openFindings, questions, readHistory, rulesOf, type History, type RunInfo } from "../kernel/index.ts";
+import type { Entry, EntryOf, FlatGoal, FlatGraph } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
-import { producerRules } from "../loader/producers.ts";
-import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
-import { baseRef, storyBranch, subjectIssue, type SubjectContext } from "./context.ts";
-import { latestHandoff, type LeftHandoff } from "./handoff.ts";
+import { checksOnCode } from "../adapters/run-hooks.ts";
+import { OBSERVATIONS, workspaceOf } from "../vocab/index.ts";
+import { baseRef, issueNumberOf, storyBranch, type IssueContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
 
@@ -83,38 +81,32 @@ export interface Cause {
 
 export interface RunState {
   rt: Runtime;
-  ctx: SubjectContext;
+  ctx: IssueContext;
   run: RunInfo;
   cwd: string;
   h: History;
   graph: FlatGraph | undefined;
-  cap: Capability;
   goal: FlatGoal | undefined;
-  /** The goal the run produces (a rework planned for `tests` produces `code`). */
-  produced: string;
+  /** Where it works (SPEC §10.1). */
+  workspace: "worktree" | "copy";
   title: string;
   issueText: string;
   doText: string | undefined;
   checks: string[];
   base: string;
-  handoff: LeftHandoff | undefined;
   /** What caused this run's round (empty for a first run). */
   causes: Cause[];
-  /** A judge reviewing a reworked diff: the rework run and its causes. */
+  /** A run reviewing a reworked diff: the rework run and its causes. */
   reReview: { run: string; causes: Cause[] } | undefined;
   findings: EntryOf<"finding.raised">[];
   answers: { run: string; question: string; answer: string | undefined }[];
   earlier: RunInfo[];
-  /** The commit the run's folder is at (worktree, snapshot). */
+  /** The commit the run's workspace is at. */
   start: string | undefined;
-  /** A writer's read-only snapshot of the repo: at the base, or at the code's head when it reads code. */
-  snapshot: string | undefined;
-  /** Its goal is `on:` code: it gets diff.patch, and a writer's snapshot is at the code's head (NOTES, Rulings 2026-12-06). */
+  /** Its goal is `on:` code: a copy run gets diff.patch. */
   readsCode: boolean;
-  /** A decider: it reads no repo and runs no check. */
-  blind: boolean;
-  spec: string;
-  hasSpec: boolean;
+  /** The delivered files of the goals it is `on:`, where they are: `runs/<run>/out/<file>` of the vouching run. */
+  delivered: { goal: string; path: string }[];
   orientation: string[];
   inputsDir: string;
 }
@@ -124,17 +116,28 @@ function commitAt(dir: string): string | undefined {
   return r.code === 0 ? r.stdout.trim() : undefined;
 }
 
-/** Whether a goal is `on:` a goal whose product is code (a builder's, or code read from the branch). */
+/** Whether a goal is `on:` a goal that makes code. */
 export function readsCode(graph: FlatGraph | undefined, goal: FlatGoal | undefined): boolean {
   if (!graph || !goal) return false;
   return goal.on.some((t) => {
     const target = graph.goals.find((g) => g.name === t);
-    return target !== undefined && producerRules(target.producer)?.product === "code";
+    return target !== undefined && rulesOf(target).makes === "code";
   });
 }
 
-function checksOnCode(graph: FlatGraph): string[] {
-  return graph.goals.filter((g) => g.producer.kind === "run" && g.on.includes("code")).map((g) => g.producer.name);
+/** The delivered files of the goals `goal` is `on:`, of the run whose ok evidence is the latest for each. */
+function deliveredReads(ctx: IssueContext, h: History, graph: FlatGraph | undefined, goal: FlatGoal | undefined): { goal: string; path: string }[] {
+  if (!graph || !goal) return [];
+  const out: { goal: string; path: string }[] = [];
+  for (const t of goal.on) {
+    const target = graph.goals.find((g) => g.name === t);
+    const files = target?.keyword === "by" ? (target.delivers?.files ?? []) : [];
+    if (files.length === 0) continue;
+    const run = (h.evidence.get(t) ?? []).findLast((e) => e.data.ok && e.data.run !== undefined)?.data.run;
+    if (run === undefined) continue;
+    for (const f of files) out.push({ goal: t, path: join(ctx.paths.run(run).out, f) });
+  }
+  return out;
 }
 
 /** A failed check's log: its last 100 lines, at most 16 KB, from the file, else the tail the evidence kept. */
@@ -155,18 +158,18 @@ const line = (text: string) => capBytes(text, REWORK_LINE);
 export const shortId = (id: string) => (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(id) ? id.slice(0, 12) : id);
 
 /** The causes the entry a run was planned for names (SPEC §10.2 `rework.md`). */
-function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined): Cause[] {
+function entryCauses(ctx: IssueContext, h: History, cause: Entry | undefined): Cause[] {
   if (!cause) return [];
   switch (cause.kind) {
     case "evidence": {
       const d = cause.data.detail as Record<string, unknown>;
       const g = h.pinned?.goals.find((x) => x.name === cause.data.goal);
       const summary = typeof d.summary === "string" ? d.summary : "failed";
-      if (g?.producer.kind === "run") {
+      if (g?.keyword === "check") {
         const tree = cause.data.versions.code ?? Object.values(cause.data.versions)[0] ?? "?";
         const log = typeof d.log === "string" ? d.log : undefined;
         const section = [
-          `## Check \`${g.producer.name}\` failed at tree ${tree}`,
+          `## Check \`${g.target}\` failed at tree ${tree}`,
           "",
           summary,
           ...(log ? ["", `Its whole log: ${log}`] : []),
@@ -177,10 +180,10 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
           logTail(log, d.tail),
           "~~~",
         ].join("\n");
-        return [{ line: line(`- check ${g.producer.name} failed at tree ${shortId(tree)}: ${summary}; log tail in rework.md`), section, label: `check ${g.producer.name}` }];
+        return [{ line: line(`- check ${g.target} failed at tree ${shortId(tree)}: ${summary}; log tail in rework.md`), section, label: `check ${g.target}` }];
       }
-      // a judge's failure is its open findings, listed as findings
-      if (g?.producer.kind === "by" && CAPABILITY_MODULES[capabilityOf(g.producer.name)]?.raisesFindings) return [];
+      // a findings goal's failure is its open findings, listed as findings
+      if (g?.keyword === "by" && g.delivers?.findings) return [];
       return [{ line: line(`- ${cause.data.goal} failed: ${summary}`), section: `## \`${cause.data.goal}\` failed\n\n${summary}`, label: cause.data.goal }];
     }
     case "door.finished": {
@@ -205,9 +208,9 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
       ];
     }
     case "observed": {
-      const g = h.pinned?.goals.find((x) => x.producer.kind === "observe" && OBSERVATIONS[x.producer.name]?.sensor === cause.data.sensor);
-      const o = g ? OBSERVATIONS[g.producer.name] : undefined;
-      if (g?.producer.name === "pr-comments-resolved") {
+      const g = h.pinned?.goals.find((x) => x.keyword === "observe" && OBSERVATIONS[x.target]?.sensor === cause.data.name);
+      const o = g ? OBSERVATIONS[g.target] : undefined;
+      if (g?.target === "pr-comments-resolved") {
         const v = cause.data.value;
         const open = v !== null && typeof v === "object" && Array.isArray((v as { open?: unknown }).open) ? (v as { open: unknown[] }).open : [];
         const pr = /^\d+$/.test(cause.data.key) ? ctx.forge.read(Number(cause.data.key)) : undefined;
@@ -217,14 +220,14 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
           if (!c) continue;
           out.push({
             line: line(`- comment ${c.id} (data): ${JSON.stringify(excerpt(c.text, COMMENT_EXCERPT))}`),
-            section: `## PR #${cause.data.key}, comment ${c.id} (data)\n\n${quote(c.text)}`,
+            section: `## PR #${cause.data.key}, comment ${c.id} by ${c.author} (data)\n\n${quote(c.text)}`,
             label: `PR comment ${c.id}`,
           });
         }
         if (out.length > 0) return out;
       }
       const text = o ? o.describe(cause.data.key, cause.data.value) : JSON.stringify(cause.data.value);
-      const name = g?.name ?? cause.data.sensor;
+      const name = g?.name ?? cause.data.name;
       return [{ line: line(`- ${name}: ${text}`), section: `## \`${name}\` failed\n\n${text}`, label: name }];
     }
     case "run.crashed":
@@ -233,7 +236,7 @@ function entryCauses(ctx: SubjectContext, h: History, cause: Entry | undefined):
       return [
         {
           line: line(`- the previous run ${cause.data.run} ${how}; start again from what is committed`),
-          section: `## ${cause.data.run} ${how}\n\nStart again from what is committed. Its handoff, if it wrote one, is handoff.md.`,
+          section: `## ${cause.data.run} ${how}\n\nStart again from what is committed.`,
           label: `${cause.data.run} ${cause.kind === "run.crashed" ? "crashed" : "stopped"}`,
         },
       ];
@@ -247,7 +250,7 @@ function findingCause(f: EntryOf<"finding.raised">): Cause {
   const kind = f.data.blocking ? "blocking" : "note";
   return {
     line: line(`- finding ${f.data.fid} (${kind}, data): ${JSON.stringify(excerpt(f.data.title, COMMENT_EXCERPT))}`),
-    section: `## Finding ${f.data.fid} (${kind}), raised by ${f.run ?? "a judge"} at diff ${f.data.diff}\n\n${quote(f.data.title)}`,
+    section: `## Finding ${f.data.fid} (${kind}), raised by ${f.run ?? "a run"} at diff ${f.data.diff}\n\n${quote(f.data.title)}`,
     label: `finding ${f.data.fid}`,
   };
 }
@@ -256,40 +259,37 @@ function findingCause(f: EntryOf<"finding.raised">): Cause {
  * What caused `r`'s round: the entry it was planned for and, for a run that fixes, the blocking findings open then
  * (a note doesn't send work back; it is in findings.md).
  */
-function causesOf(ctx: SubjectContext, h: History, r: RunInfo): Cause[] {
+function causesOf(ctx: IssueContext, h: History, r: RunInfo): Cause[] {
   const out = entryCauses(ctx, h, r.planned.cause !== undefined ? h.entries[r.planned.cause - 1] : undefined);
-  // open findings are a judge's to judge, not causes sent back to it
-  if (!CAPABILITY_MODULES[capabilityOf(r.capability)]?.raisesFindings) out.push(...openFindings(h, r.planned.seq).filter((f) => f.data.blocking).map(findingCause));
+  // open findings are a findings goal's to judge, not causes sent back to it
+  const goal = h.pinned?.goals.find((g) => g.name === r.goal);
+  if (!goal?.delivers?.findings) out.push(...openFindings(h, r.planned.seq).filter((f) => f.data.blocking).map(findingCause));
   return out;
 }
 
 /**
- * The rework that produced the diff a judge reviews (NOTES, D8): the run named in the evidence of the builder goal
- * the judged goal reads, when that run was planned for a failure, a crash or a rejection, not when it was due.
+ * The rework that produced the diff a run reviews: the run named in the evidence of the `commits: true` goal it
+ * reads, when that run was planned for a failure, a crash or a rejection, not when it was due.
  */
-function reReviewOf(ctx: SubjectContext, h: History, graph: FlatGraph, goal: FlatGoal | undefined, run: RunInfo): RunState["reReview"] {
+function reReviewOf(ctx: IssueContext, h: History, graph: FlatGraph, goal: FlatGoal | undefined, run: RunInfo): RunState["reReview"] {
   if (!goal) return undefined;
   const byName = new Map(graph.goals.map((g) => [g.name, g]));
-  // the goal it reads whose product is code (the builder's)
-  const code = goal.on.map((n) => byName.get(n)).find((g) => g?.producer.kind === "by" && CAPABILITY_MODULES[capabilityOf(g.producer.name)]?.product === "code");
+  // the goal it reads that commits
+  const code = goal.on.map((n) => byName.get(n)).find((g) => g?.keyword === "by" && g.delivers?.commits === true);
   if (!code) return undefined;
   const held = goalStates(h.entries, graph).get(code.name)?.held;
   const e = held ? h.entries[held.seq - 1] : undefined;
-  const builder = e?.kind === "evidence" && e.data.run ? h.runById.get(e.data.run) : undefined;
-  if (!builder || builder.run === run.run || builder.reason.startsWith("due")) return undefined;
-  const causes = causesOf(ctx, h, builder);
-  return causes.length > 0 ? { run: builder.run, causes } : undefined;
+  const maker = e?.kind === "evidence" && e.data.run ? h.runById.get(e.data.run) : undefined;
+  if (!maker || maker.run === run.run || maker.reason.startsWith("due")) return undefined;
+  const causes = causesOf(ctx, h, maker);
+  return causes.length > 0 ? { run: maker.run, causes } : undefined;
 }
 
-export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd: string): RunState {
+export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: string): RunState {
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
-  const cap = capabilityOf(run.capability);
-  const mod = CAPABILITY_MODULES[cap]!;
-  const issue = ctx.tracker.read(subjectIssue(ctx));
-  const goal = graph ? producedGoalOf(run, graph) : undefined;
-  const snapshot = mod.readsRepoAt === "base" ? ctx.paths.snapshot(run.run) : undefined;
-  const spec = ctx.paths.spec(ctx.subject);
+  const issue = ctx.tracker.read(issueNumberOf(ctx));
+  const goal = graph?.goals.find((g) => g.name === run.goal);
   const asked = questions(h);
   const answers = h.entries
     .filter((e): e is EntryOf<"question.asked"> => e.kind === "question.asked")
@@ -300,6 +300,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
       return { run: e.run ?? "a run", question: e.data.question, answer };
     });
   const at = h.runs.findIndex((r) => r.run === run.run);
+  const comments = issue?.ok ? issue.issue.comments : [];
   return {
     rt,
     ctx,
@@ -307,31 +308,31 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
     cwd,
     h,
     graph,
-    cap,
     goal,
-    produced: goal?.name ?? run.goal,
+    workspace: goal ? workspaceOf(goal) : "copy",
     title: issue?.ok ? issue.issue.title : (h.started?.data.title ?? ""),
     issueText: issue?.ok
-      ? [`Labels: ${issue.issue.labels.length > 0 ? issue.issue.labels.join(", ") : "none"}`, "", issue.issue.body || "(no body)"].join("\n")
+      ? [
+          `Labels: ${issue.issue.labels.length > 0 ? issue.issue.labels.join(", ") : "none"}`,
+          "",
+          issue.issue.body || "(no body)",
+          ...comments.flatMap((c) => ["", `Comment by ${c.author}:`, "", c.text]),
+        ].join("\n")
       : "(the issue can't be read)",
-    doText: typeof goal?.with?.do === "string" ? goal.with.do : undefined,
+    doText: goal?.do,
     checks: graph ? checksOnCode(graph) : [],
     base: baseValue(h) ?? ctx.config.base,
-    handoff: latestHandoff(h, run, ctx.paths.handoff),
     causes: causesOf(ctx, h, run),
-    // a run that reads code (a judge) may be reviewing a rework's diff
-    reReview: mod.reads.code !== undefined && graph ? reReviewOf(ctx, h, graph, goal, run) : undefined,
+    // a run that reads code may be reviewing a rework's diff
+    reReview: graph && readsCode(graph, goal) ? reReviewOf(ctx, h, graph, goal, run) : undefined,
     findings: openFindings(h),
     answers,
     earlier: h.runs.slice(0, at < 0 ? h.runs.length : at),
-    start: mod.runner === "subject-folder" ? undefined : commitAt(cwd),
-    snapshot,
+    start: commitAt(cwd),
     readsCode: readsCode(graph, goal),
-    blind: mod.runner === "subject-folder" && snapshot === undefined,
-    spec,
-    hasSpec: existsSync(spec),
-    orientation: ORIENTATION.filter((f) => existsSync(join(snapshot ?? cwd, f))),
-    inputsDir: ctx.paths.inputs(run.run),
+    delivered: deliveredReads(ctx, h, graph, goal),
+    orientation: ORIENTATION.filter((f) => existsSync(join(cwd, f))),
+    inputsDir: ctx.paths.run(run.run).inputs,
   };
 }
 
@@ -349,7 +350,7 @@ function endedText(r: RunInfo): string {
   }
 }
 
-/** Whether a run gets `findings.md`: a judge with open findings, or anyone with open findings to fix. */
+/** Whether a run gets `findings.md`: any run while findings are open. */
 export const hasFindings = (s: RunState) => s.findings.length > 0;
 /** Whether a run gets `rework.md`. */
 export const hasRework = (s: RunState) => s.causes.length > 0 || s.reReview !== undefined;
@@ -365,17 +366,17 @@ function reworkFile(s: RunState): string {
 }
 
 function findingsFile(s: RunState): string {
-  const out = [`# Open findings of ${s.ctx.subject}`, "", DATA, ""];
+  const out = [`# Open findings of ${s.ctx.issue}`, "", DATA, ""];
   for (const f of s.findings) {
-    out.push(`- ${f.data.fid} (${f.data.blocking ? "blocking" : "note"}), raised by ${f.run ?? "a judge"} at diff ${f.data.diff}:`, `  ${f.data.title.replace(/\n/g, "\n  ")}`);
+    out.push(`- ${f.data.fid} (${f.data.blocking ? "blocking" : "note"}), raised by ${f.run ?? "a run"} at diff ${f.data.diff}:`, `  ${f.data.title.replace(/\n/g, "\n  ")}`);
   }
   return `${out.join("\n")}\n`;
 }
 
 function historyFile(s: RunState): string {
-  const out = [`# Earlier runs of ${s.ctx.subject}, oldest first`, "", "Each with its `end --note`, as its run wrote it.", ""];
+  const out = [`# Earlier runs of ${s.ctx.issue}, oldest first`, "", "Each with its `end --note`, as its run wrote it.", ""];
   for (const r of s.earlier) {
-    out.push(`- ${r.run} ${r.capability} for ${r.goal}: ${endedText(r)}`);
+    out.push(`- ${r.run} ${r.goal} by ${r.executor ?? "?"}: ${endedText(r)}`);
     const note = r.end?.kind === "ended" ? r.end.note : undefined;
     if (note) out.push(...note.replace(/\n+$/, "").split("\n").map((l) => `  ${l}`));
   }
@@ -383,7 +384,7 @@ function historyFile(s: RunState): string {
 }
 
 function answersFile(s: RunState): string {
-  const out = [`# Questions of ${s.ctx.subject} and the owner's answers`, "", DATA];
+  const out = [`# Questions of ${s.ctx.issue} and the owner's answers`, "", DATA];
   for (const a of s.answers) out.push("", `## ${a.run} asked`, "", quote(a.question), "", a.answer !== undefined ? `The owner answered:\n\n${quote(a.answer)}` : "Not answered yet.");
   return `${out.join("\n")}\n`;
 }
@@ -391,36 +392,32 @@ function answersFile(s: RunState): string {
 function repoFile(s: RunState): string {
   const { rt, ctx } = s;
   const b = branchValue(s.h);
-  const mod = CAPABILITY_MODULES[s.cap]!;
   const out = [`# The repo, for ${s.run.run}`, "", `- repo: ${rt.repo}`, `- base: ${ctx.config.base} at ${s.base}`];
-  if (mod.runner === "worktree") out.push(`- your worktree: ${s.cwd}, branch ${storyBranch(ctx.subject)}`);
-  if (mod.runner === "snapshot") out.push(`- your snapshot: ${s.cwd}, read-only, at the diff's head`);
-  if (s.snapshot) out.push(`- the repo to read: ${s.snapshot}, a read-only snapshot at ${s.readsCode ? "the diff's head" : "the base"}`);
+  if (s.workspace === "worktree") out.push(`- your worktree: ${s.cwd}, branch ${storyBranch(ctx.issue)}`);
+  else out.push(`- your copy: ${s.cwd}, a throwaway copy; commit nothing, only Outputs come back`);
   if (s.start) out.push(`- you start at commit ${s.start}`);
   if (b) out.push(`- the branch as last observed: diff ${b.diff ?? "none"}, tree ${b.tree}${b.head ? `, head ${b.head}` : ""}`);
   out.push("", "## Checks", "", "They run on the committed tree, in a fresh checkout: `flaiwheel check <name>`.", "");
   const checks = Object.entries(rt.config.checks);
   out.push(...(checks.length > 0 ? checks.map(([k, v]) => `- ${k}: \`${v}\``) : ["none"]));
-  const where = s.snapshot ?? s.cwd;
-  out.push("", "## Orientation docs", "", ...(s.orientation.length > 0 ? s.orientation.map((f) => `- ${join(where, f)}`) : ["none"]));
+  out.push("", "## Orientation docs", "", ...(s.orientation.length > 0 ? s.orientation.map((f) => `- ${join(s.cwd, f)}`) : ["none"]));
   return `${out.join("\n")}\n`;
 }
 
 function statusFile(s: RunState): string {
   let status: string;
   try {
-    status = renderStatus(s.rt, s.ctx.subject, { forAgent: true });
+    status = renderStatus(s.rt, s.ctx.issue, { forAgent: true });
   } catch {
     status = "(no status yet)";
   }
-  return `# The goal graph of ${s.ctx.subject}, as \`flaiwheel status\` prints it to a run\n\n${status}\n`;
+  return `# The goal graph of ${s.ctx.issue}, as \`flaiwheel status\` prints it to a run\n\n${status}\n`;
 }
 
-/** The diff a judge reviews: the snapshot's head against the base, read in the repo (the snapshot has no remote refs). */
+/** The diff a copy run reviews or describes: its copy's head against the base, read in the home's clone. */
 function diffFile(s: RunState): string {
   const base = baseValue(s.h) ?? baseRef(s.ctx);
-  // a writer's head is its snapshot's; a judge's, its own folder's
-  const head = s.snapshot ? commitAt(s.snapshot) : s.start;
+  const head = s.start;
   const r = gitRaw(["diff", "--no-color", "--no-ext-diff", `${base}...${head ?? "HEAD"}`], { cwd: head ? s.ctx.repo : s.cwd });
   return r.code === 0 ? r.stdout : `(git diff failed: ${r.stderr.trim()})\n`;
 }
@@ -428,17 +425,15 @@ function diffFile(s: RunState): string {
 /** The run's input files by name, each only when it applies (SPEC §10.2). */
 export function inputFiles(s: RunState): Map<string, string> {
   const files = new Map<string, string>();
-  const mod = CAPABILITY_MODULES[s.cap]!;
-  files.set("issue.md", `# Issue #${subjectIssue(s.ctx)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
+  files.set("issue.md", `# Issue #${issueNumberOf(s.ctx)}: ${s.title}\n\n${DATA}\n\n${quote(s.issueText)}\n`);
   if (hasRework(s)) files.set("rework.md", reworkFile(s));
   if (hasFindings(s)) files.set("findings.md", findingsFile(s));
-  if (s.handoff) files.set("handoff.md", s.handoff.text);
   if (s.earlier.length > 0) files.set("history.md", historyFile(s));
   if (s.answers.length > 0) files.set("answers.md", answersFile(s));
-  if (mod.runner === "snapshot" || (s.snapshot && s.readsCode)) files.set("diff.patch", diffFile(s));
-  if (!s.blind) files.set("repo.md", repoFile(s));
+  if (s.workspace === "copy" && s.readsCode) files.set("diff.patch", diffFile(s));
+  files.set("repo.md", repoFile(s));
   files.set("status.md", statusFile(s));
-  if (s.doText !== undefined && Buffer.byteLength(s.doText) > DO_INLINE) files.set("do.md", `# The goal's do: text, for ${s.produced}\n\n${s.doText.replace(/\n+$/, "")}\n`);
+  if (s.doText !== undefined && Buffer.byteLength(s.doText) > DO_INLINE) files.set("do.md", `# The goal's do: text, for ${s.run.goal}\n\n${s.doText.replace(/\n+$/, "")}\n`);
   return files;
 }
 

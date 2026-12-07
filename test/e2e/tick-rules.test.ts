@@ -8,10 +8,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJournal } from "../../src/journal/index.ts";
-import { openRuntime, subjectContext, type Runtime } from "../../src/runtime/repo.ts";
-import { takeSubjectLock } from "../../src/runtime/subject-lock.ts";
+import { openRuntime } from "../../src/runtime/repo.ts";
+import { takeIssueLock } from "../../src/runtime/issue-lock.ts";
 import { Tick } from "../../src/runtime/tick.ts";
-import { homePaths } from "../../src/util/fs.ts";
+import { statePaths } from "../../src/util/fs.ts";
 import { git } from "../../src/util/git.ts";
 import { CLI, CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 import { makeTmp } from "../helpers/tmp.ts";
@@ -110,7 +110,7 @@ describe("owner authority from inside a run (SPEC §10.5)", () => {
       },
     });
     // the check's env has no FLAIWHEEL_HOME; the script is given it, as an agent that knows the home could
-    const env = { H: w.home };
+    const env = { H: w.state };
     upToReadyApproved(w, env);
     // the base moves: the tick itself runs the tests again at the merged tree (GOLDENS 11), outside any run
     w.ok(["world", "push-base", "other.txt", "x"]);
@@ -118,13 +118,13 @@ describe("owner authority from inside a run (SPEC §10.5)", () => {
     const t = entryLines(w.tick(env));
     expect(t.some((l) => / runtime evidence tests ok · tree [0-9a-f]+$/.test(l))).toBe(true);
     expect(remoteBase(w)).toBe(base);
-    const logs = readdirSync(join(w.home, "logs")).filter((f) => f.includes("-tests-"));
+    const logs = readdirSync(join(w.state, "logs")).filter((f) => f.includes("-tests-"));
     // the agent's check (inside the run) and the tick's own (its group in checkouts/…/<log>.pid)
     expect(logs.some((f) => f.startsWith("issue-1-r2-"))).toBe(true);
     expect(logs.some((f) => f.startsWith("issue-1-tests-"))).toBe(true);
-    for (const f of logs) expect(readFileSync(join(w.home, "logs", f), "utf8")).toContain("refused: world is an owner command");
+    for (const f of logs) expect(readFileSync(join(w.state, "logs", f), "utf8")).toContain("refused: world is an owner command");
     // the pid files go with their checks
-    expect(existsSync(join(w.home, "checkouts")) ? readdirSync(join(w.home, "checkouts")) : []).toEqual([]);
+    expect(existsSync(join(w.state, "checkouts")) ? readdirSync(join(w.state, "checkouts")) : []).toEqual([]);
   }, 90_000);
 });
 
@@ -132,11 +132,11 @@ describe("the subject lock (SPEC §12: one tick per subject)", () => {
   test("taking over a dead holder's lock: of many ticks at once, exactly one gets it", async () => {
     const tmp = makeTmp();
     cleanups.push(tmp.cleanup);
-    const paths = homePaths(tmp.dir);
+    const paths = statePaths(tmp.dir);
     const dead = Bun.spawnSync(["true"]).pid;
     const lock = paths.lock("issue-1").replace(/\.lock$/, ".tick.lock");
     const go = join(tmp.dir, "go");
-    mkdirSync(paths.journalsDir, { recursive: true });
+    mkdirSync(paths.journals, { recursive: true });
     for (let round = 0; round < 3; round++) {
       writeFileSync(lock, `${dead}\n`);
       const worker = join(import.meta.dir, "..", "helpers", "lock-worker.ts");
@@ -156,12 +156,12 @@ describe("the subject lock (SPEC §12: one tick per subject)", () => {
   test("a live holder keeps it", () => {
     const tmp = makeTmp();
     cleanups.push(tmp.cleanup);
-    const paths = homePaths(tmp.dir);
-    const release = takeSubjectLock(paths, "issue-1");
+    const paths = statePaths(tmp.dir);
+    const release = takeIssueLock(paths, "issue-1");
     expect(release).toBeDefined();
-    expect(takeSubjectLock(paths, "issue-1")).toBeUndefined();
+    expect(takeIssueLock(paths, "issue-1")).toBeUndefined();
     release!();
-    const again = takeSubjectLock(paths, "issue-1");
+    const again = takeIssueLock(paths, "issue-1");
     expect(again).toBeDefined();
     again!();
   });
@@ -180,7 +180,7 @@ describe("the subject lock (SPEC §12: one tick per subject)", () => {
 describe("status", () => {
   test("a failed goal names its producer, run and diff (GOLDENS 4)", () => {
     w = new CliWorld({
-      team: "overlays:\n  - limits: { rework: 1 }\n",
+      policies: { "story.yaml": "policy: story\nextends: story\nlimits: { rework: 1 }\n" },
       agents: {
         ...HAPPY,
         builder: [
@@ -199,7 +199,7 @@ describe("status", () => {
     expect(status[0]).toBe('story issue-1  "Add ok file"  overlays: team.yaml#1  rework 1 of 1');
     const review = status.find((l) => l.startsWith("  review "));
     expect(review).toMatch(/^ {2}review {10}✗ judge issue-1-r5 · [0-9a-f]+ · F1 open \(blocking\) · rework 1 of 1$/);
-    const d2 = w.entries().flatMap((e) => (e.kind === "evidence" && e.data.goal === "code" ? [e.data.product.diff] : [])).at(-1);
+    const d2 = w.entries().flatMap((e) => (e.kind === "evidence" && e.data.goal === "code" ? [e.data.version.diff] : [])).at(-1);
     expect(review).toContain(`· ${d2} ·`);
     expect(status).toContain("  pr              ○ needs review");
     expect(status.at(-1)).toBe("  escalation      ⏸ waiting for you: rework limit 1 reached -> flaiwheel approve|reject issue-1 escalation");
@@ -253,7 +253,7 @@ describe("the run (SPEC §10.1, §10.3)", () => {
     });
     const t = w.tick({ CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli" });
     const out = t.filter((l) => l.startsWith("  |   ")).map((l) => l.slice(6));
-    const home = w.home;
+    const home = w.state;
     for (const v of [
       `FLAIWHEEL_HOME=${home}`,
       "FLAIWHEEL_RUN=issue-1-r1",
@@ -285,7 +285,7 @@ describe("the run (SPEC §10.1, §10.3)", () => {
     expect(t[j + 2]).toBe("  |   [exit 1]");
     const k = t.indexOf("  | $ git rev-parse --abbrev-ref HEAD; git rev-parse HEAD^{tree}");
     expect(t[k + 1]).toBe("  |   HEAD");
-    const code = w.entries().flatMap((e) => (e.kind === "evidence" && e.data.goal === "code" ? [e.data.product.tree] : [])).at(-1);
+    const code = w.entries().flatMap((e) => (e.kind === "evidence" && e.data.goal === "code" ? [e.data.version.tree] : [])).at(-1);
     expect(t[k + 2]).toBe(`  |   ${code}`);
     expect(entryLines(t).find((l) => l.includes("run.started issue-1-r3"))).toBe(`issue-1:17 runtime run.started issue-1-r3 judge (scripted, snapshot at ${code})`);
   }, 60_000);
@@ -323,7 +323,7 @@ describe("the tick (SPEC §12)", () => {
   }, 60_000);
 
   test("refused policies are said every tick, yet a tick with nothing new says nothing to do", () => {
-    w = new CliWorld({ team: "overlays: [ { goals: { nope: { by: nobody } } } ]\n" });
+    w = new CliWorld({ policies: { "story.yaml": "policy: story\nextends: story\ngoals:\n  nope: { by: nobody }\n" } });
     const t = w.tick();
     expect(t[0]).toMatch(/^policies refused, no subject started: /);
     expect(t.at(-1)).toBe("nothing to do");
@@ -334,51 +334,12 @@ describe("the tick (SPEC §12)", () => {
     const body = "é".repeat(6000); // 12 000 bytes, 6000 characters
     w = new CliWorld({ issues: { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body } } });
     w.tick();
-    const brief = readFileSync(join(w.home, "runs", "issue-1-r1", "brief.md"));
+    const brief = readFileSync(join(w.state, "runs", "issue-1-r1", "brief.md"));
     expect(brief.length).toBeLessThanOrEqual(4096);
     const text = brief.toString("utf8");
     expect(text).not.toContain("é");
     expect(text).toContain("## How to end");
-    expect(readFileSync(join(w.home, "runs", "issue-1-r1", "inputs", "issue.md"), "utf8")).toContain(body);
+    expect(readFileSync(join(w.state, "runs", "issue-1-r1", "inputs", "issue.md"), "utf8")).toContain(body);
   }, 60_000);
 });
 
-/** A hand-made started subject: `observed issue` and `subject.started` under story, issue #1's (a child shares it). */
-function handMade(rt: Runtime, subject: string, issue: number): void {
-  const graph = rt.load.policies.find((p) => p.name === "story")!.graph!;
-  const j = subjectContext(rt, subject).journal;
-  j.append("world", { kind: "observed", data: { sensor: "issue", key: String(issue), value: { labels: ["flaiwheel"], assignee: "you" } } });
-  j.append("runtime", { kind: "subject.started", data: { policy: "story", graph, issue, title: `subject ${subject}`, owner: "you" } });
-}
-
-describe("child subjects issue-<n>-<slice> (fan-out experiment)", () => {
-  test("open() orders issue-1, issue-1-s1, issue-1-s2, issue-1-s10, issue-2", () => {
-    w = new CliWorld();
-    const rt = openRuntime(w.env(), w.repo);
-    for (const [id, n] of [["issue-2", 2], ["issue-1-s10", 1], ["issue-1-s2", 1], ["issue-1", 1], ["issue-1-s1", 1]] as const) handMade(rt, id, n);
-    const t = new Tick(rt, () => {});
-    try {
-      for (const id of ["issue-2", "issue-1-s10", "issue-1-s2", "issue-1", "issue-1-s1"]) expect(t.subject(id)).toBeDefined();
-      expect(t.open().map((c) => c.subject)).toEqual(["issue-1", "issue-1-s1", "issue-1-s2", "issue-1-s10", "issue-2"]);
-    } finally {
-      t.release();
-    }
-  });
-
-  test("reject issue-1-s1 escalation is accepted by the owner command", () => {
-    w = new CliWorld();
-    const rt = openRuntime(w.env(), w.repo);
-    handMade(rt, "issue-1-s1", 1);
-    const j = subjectContext(rt, "issue-1-s1").journal;
-    j.append("runtime", { kind: "escalated", data: { reason: "run issue-1-s1-r1 stuck: no way" } });
-    j.append("runtime", { kind: "waiting", data: { goal: "escalation", who: "owner", versions: {} } });
-    expect(w.ok(["reject", "issue-1-s1", "escalation", "--note", "drop it"])).toEqual(["rejected escalation (issue-1-s1:5)"]);
-    const last = readJournal(homePaths(w.home), "issue-1-s1").at(-1)!;
-    expect(last).toMatchObject({ subject: "issue-1-s1", author: "owner", kind: "decided", data: { goal: "escalation", verdict: "reject" } });
-    // the tick sees the child journal and closes it abandoned
-    expect(entryLines(w.tick()).filter((l) => l.startsWith("issue-1-s1:"))).toEqual([
-      expect.stringMatching(/^issue-1-s1:6 world observed base main [0-9a-f]+$/),
-      "issue-1-s1:7 runtime subject.closed abandoned",
-    ]);
-  }, 60_000);
-});

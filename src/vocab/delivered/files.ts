@@ -1,0 +1,64 @@
+/**
+ * `files: [names]` (SPEC §5, §10.1): each named file in `$FLAIWHEEL_OUT`, any content (text, an image, a log).
+ * `end ok` checks that each exists and is not empty. The goal's text version is one sha256 over the files in order
+ * (one file: its bytes; several: `<name>\n<length>\n<bytes>` each), computed in ./index.io.ts: this half is pure.
+ * Beside `commits: true` or `findings: true` the files are delivered and checked, their hashes go in the evidence's
+ * detail, and the goal's version is the other module's.
+ */
+import type { FlatGoal } from "../../schema/index.ts";
+import type { DeliveredModule, DeliveredProblem, EvidenceRule } from "../types.ts";
+import { failedSummary } from "./commits.ts";
+
+/** The shape a refusal names for any delivered file (SPEC §5's table: any content; `end ok`: not empty). */
+export const FILE_SHAPE = "any content, not empty";
+
+/** What a file is, in the brief's Outputs line: the files the built-ins name in plain words, any other generically. */
+const PLAIN: Readonly<Record<string, string>> = {
+  "spec.md": "the spec, plain text",
+  "pr.md": "the PR body, plain text",
+  "comment.md": "plain text, posted as one comment on the issue",
+};
+
+/** The Outputs line of one delivered file (SPEC §10.2 section 2). */
+export function outputLine(file: string): string {
+  return `- ${file}: ${PLAIN[file] ?? FILE_SHAPE}`;
+}
+
+/** `a.md`, `a.md and b.md`, `a.md, b.md and c.md`. */
+export function andList(items: readonly string[]): string {
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/** The goal's `files:` as written; none for a goal without. */
+export function namedFiles(goal: FlatGoal): string[] {
+  return [...(goal.delivers?.files ?? [])];
+}
+
+/** SPEC §7.4: a files-only goal's evidence, at the text hash of its files. `files`: each file's sha256, as `run.ended.files`. */
+export function textEvidence(text: string, files?: Readonly<Record<string, string>>): EvidenceRule {
+  return { ok: true, version: { text }, detail: files ? { files: { ...files } } : {} };
+}
+
+export const files: DeliveredModule = {
+  key: "files",
+  makes: "text",
+  // SPEC §5: a files-only goal records its `on:` at the code's diff
+  reads: { code: "diff" },
+  files: namedFiles,
+  outputLines: (goal) => namedFiles(goal).map(outputLine),
+  howToEnd: (goal) => {
+    const names = namedFiles(goal);
+    return `When ${andList(names)} ${names.length === 1 ? "is" : "are"} written: \`flaiwheel end ok --note '<what you wrote>'\`.`;
+  },
+  check(goal, bytes) {
+    const problems: DeliveredProblem[] = [];
+    for (const file of namedFiles(goal)) {
+      const b = bytes[file];
+      if (b === undefined) problems.push({ file, problem: "is missing", expected: FILE_SHAPE });
+      else if (b.length === 0) problems.push({ file, problem: "is empty", expected: FILE_SHAPE });
+    }
+    return problems;
+  },
+  evidenceText: (ev) => (ev.ok ? `text ${ev.version.text ?? "?"}` : failedSummary(ev)),
+  yourPart: (goal) => `write ${andList(namedFiles(goal))} to $FLAIWHEEL_OUT, then \`flaiwheel end ok\``,
+};

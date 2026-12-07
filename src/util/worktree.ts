@@ -1,12 +1,12 @@
-/** Git worktrees in the home (SPEC §13): the subject's worktree, and fresh detached checkouts for checks. */
+/** Git worktrees in the state (SPEC §13): the issue's worktree, and fresh detached checkouts for checks. */
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { ensureDir, removePath } from "./fs.ts";
 import { git, GitError, gitRaw } from "./git.ts";
 
-/** The story branch of a subject (SPEC §8). */
-export function storyBranch(subject: string): string {
-  return `story/${subject}`;
+/** The story branch of an issue (SPEC §8, §10.1). */
+export function storyBranch(issue: string): string {
+  return `story/${issue}`;
 }
 
 export function branchExists(repo: string, branch: string): boolean {
@@ -14,7 +14,7 @@ export function branchExists(repo: string, branch: string): boolean {
 }
 
 /**
- * The subject's worktree at `path` on `branch`: kept when it is there, else added (the branch is created
+ * The issue's worktree at `path` on `branch`: kept when it is there, else added (the branch is created
  * at `start` when it doesn't exist yet). Returns the path.
  */
 export function ensureWorktree(repo: string, path: string, branch: string, start: string): string {

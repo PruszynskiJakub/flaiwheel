@@ -6,8 +6,8 @@
 import { goalStates, pinnedGraph } from "../kernel/index.ts";
 import type { Entry, EntryOf, Json, Versions } from "../schema/index.ts";
 import { DOOR_EFFECTS } from "../vocab/doors/index.io.ts";
-import type { SubjectContext } from "./context.ts";
-import type { DoorOutcome, DoorRequest } from "./effects.ts";
+import type { IssueContext } from "./context.ts";
+import type { DoorRequest, DoorResult } from "./effects.ts";
 
 export interface CrossOptions {
   /** Called right after a door's effect, before `door.finished` (fault injection: `FLAIWHEEL_FAULT=<door>.after_effect`). */
@@ -28,30 +28,30 @@ function message(err: unknown): string {
 }
 
 /** Look up, else do the effect; an effect that throws fails the door with its message. */
-function perform(ctx: SubjectContext, req: DoorRequest, opts: CrossOptions): DoorOutcome {
+async function perform(ctx: IssueContext, req: DoorRequest, opts: CrossOptions): Promise<DoorResult> {
   const eff = DOOR_EFFECTS[req.door];
   if (!eff) return { ok: false, result: { error: `unknown door ${req.door}` }, versions: req.versions };
-  let found: DoorOutcome | undefined;
+  let found: DoorResult | undefined;
   try {
-    found = eff.lookup(ctx, req);
+    found = await eff.lookup(ctx, req);
   } catch (err) {
     return { ok: false, result: { error: message(err) }, versions: req.versions };
   }
   if (found) return found;
-  let out: DoorOutcome;
+  let out: DoorResult;
   try {
-    out = eff.effect(ctx, req);
+    out = await eff.effect(ctx, req);
   } catch (err) {
     return { ok: false, result: { error: message(err) }, versions: req.versions };
   }
-  // only after an effect that was done: not after a failure (a wall refusal, a conflict), where nothing happened
+  // only after an effect that was done: not after a failure (a forbidden word, a conflict), where nothing happened
   if (out.ok) opts.afterEffect?.(req.door);
   return out;
 }
 
-function finish(ctx: SubjectContext, req: DoorRequest, out: DoorOutcome, replayed: boolean, cause: number): EntryOf<"door.finished"> {
+function finish(ctx: IssueContext, req: DoorRequest, out: DoorResult, replayed: boolean, cause: number): EntryOf<"door.finished"> {
   const result: Record<string, Json> = {};
-  for (const [k, v] of Object.entries(out.result)) if (v !== undefined) result[k] = v;
+  for (const [k, v] of Object.entries(out.result)) if (v !== undefined) result[k] = v as Json;
   return ctx.journal.append("runtime", {
     kind: "door.finished",
     data: { door: req.door, goal: req.goal, key: req.key, ok: out.ok, result, replayed, versions: out.versions },
@@ -60,12 +60,12 @@ function finish(ctx: SubjectContext, req: DoorRequest, out: DoorOutcome, replaye
 }
 
 /** Cross a door the kernel asked for (`cross_door`). Returns the two entries written. */
-export function crossDoor(ctx: SubjectContext, req: DoorRequest, opts: CrossOptions = {}): [Entry, EntryOf<"door.finished">] {
+export async function crossDoor(ctx: IssueContext, req: DoorRequest, opts: CrossOptions = {}): Promise<[Entry, EntryOf<"door.finished">]> {
   const requested = ctx.journal.append("runtime", {
     kind: "door.requested",
     data: { door: req.door, goal: req.goal, key: req.key, params: req.params },
   });
-  const out = perform(ctx, req, opts);
+  const out = await perform(ctx, req, opts);
   return [requested, finish(ctx, req, out, false, requested.seq)];
 }
 
@@ -78,16 +78,16 @@ export function unfinishedDoors(entries: readonly Entry[]): EntryOf<"door.reques
 /**
  * Replay unfinished doors (SPEC §12 reconcile). The versions are the goal's current ones, as the kernel derives
  * them from the journal now; a door's own lookup replaces the ones its effect moved. Every unfinished door is
- * finished whatever the subject's state (an open escalation, a goal a migration dropped: `versions: {}`): the
+ * finished whatever the issue's state (an open escalation, a goal a migration dropped: `versions: {}`): the
  * crossing began before, and the lookup runs first (NOTES.md, chunk 4).
  */
-export function replayDoors(ctx: SubjectContext, opts: CrossOptions = {}): EntryOf<"door.finished">[] {
+export async function replayDoors(ctx: IssueContext, opts: CrossOptions = {}): Promise<EntryOf<"door.finished">[]> {
   const out: EntryOf<"door.finished">[] = [];
   for (const r of unfinishedDoors(ctx.journal.entries)) {
     const graph = pinnedGraph(ctx.journal.entries);
     const versions: Versions = graph ? (goalStates(ctx.journal.entries, graph).get(r.data.goal)?.versions ?? {}) : {};
     const req: DoorRequest = { door: r.data.door, goal: r.data.goal, key: r.data.key, params: r.data.params, versions };
-    out.push(finish(ctx, req, perform(ctx, req, opts), true, r.seq));
+    out.push(finish(ctx, req, await perform(ctx, req, opts), true, r.seq));
   }
   return out;
 }

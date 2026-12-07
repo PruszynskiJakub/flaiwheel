@@ -1,84 +1,55 @@
 /**
- * Agent commands (SPEC §11), for a live run only: subject and run from the env. Capability-only commands
- * (`finding`, `resolve`, `outcome`) only for their capability. Every reply to a live run, a failed one too, ends
- * with the news line (SPEC §10.4): entries since the run's cursor not written by itself; the reply moves the cursor.
- * The `runtime` evidence of a check the run asked for counts as news (GOLDENS 1: `news: 1 new since seq 11
- * (evidence)` right under `tests passed`): the runtime wrote it. With `--json` the news is a field of the value.
+ * Agent commands (SPEC §11), for a live run only: issue and run from the env. `brief`, `status`, `why`, `check`,
+ * `ask`, `end`. `end ok` checks each delivered file of the run's goal first (SPEC §10.1): any problem refuses it
+ * (exit 3, one line per problem, nothing written); else it writes the finding entries a `findings.json` makes, then
+ * `run.ended` with each delivered file's sha256.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { branchValue, readHistory, runPhase, type RunInfo } from "../kernel/index.ts";
-import { capabilityOf, subjectOfRun, type Capability } from "../schema/index.ts";
-import { writeFileAtomic } from "../util/fs.ts";
+import { join } from "node:path";
+import { openFindings, readHistory, rulesOf, runPhase, type RunInfo } from "../kernel/index.ts";
+import { runIssue, type FlatGoal } from "../schema/index.ts";
 import { revParse, treeOf } from "../util/git.ts";
 import { branchExists } from "../util/worktree.ts";
-import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
-import { endCheckProblems } from "../vocab/capabilities/ends/index.io.ts";
-import { storyBranch, type SubjectContext } from "./context.ts";
+import { checkEvidence, runCheck } from "../vocab/check.io.ts";
+import { checkDelivered, deliveredFiles, FINDINGS_FILE, findingsEntries, nextFid, parseFindings, refusalLine } from "../vocab/index.ts";
+import { readDelivered, sha256Hex } from "../vocab/delivered/index.io.ts";
+import { storyBranch, type IssueContext } from "./context.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { recordHeadAtEnd, stopOwnRun } from "./ended.ts";
-import { subjectContext, type Runtime } from "./repo.ts";
+import { issueContext, type Runtime } from "./repo.ts";
 import { renderStatus, statusJson } from "./status.ts";
 import { explainWhy } from "./why.ts";
-import { HANDOFF_CAP, HANDOFF_SECTIONS, isHandoffSection, seedHandoff, setHandoffSection } from "./handoff.ts";
 
-export const AGENT_COMMANDS = ["brief", "status", "news", "why", "check", "finding", "resolve", "outcome", "ask", "handoff", "end"] as const;
-const ONLY: Partial<Record<string, Capability>> = { finding: "judge", resolve: "judge", outcome: "decider" };
-const OUTCOMES = ["accept", "needs-info", "duplicate", "wont-fix"] as const;
+export const AGENT_COMMANDS = ["brief", "status", "why", "check", "ask", "end"] as const;
 
 export interface AgentArgs {
   positional: string[];
   note?: string;
-  blocking: boolean;
   json?: boolean;
 }
 
-
-/** The news line, and the cursor moved to the head. */
-export function newsLine(ctx: SubjectContext, run: string): string {
-  ctx.journal.reload();
-  const entries = ctx.journal.entries;
-  const path = ctx.paths.cursor(run);
-  const started = readHistory(entries).runById.get(run)?.started?.seq ?? 0;
-  const cursor = existsSync(path) ? Number(readFileSync(path, "utf8").trim()) || started : started;
-  const fresh = entries.filter((e) => e.seq > cursor && e.author !== `agent:${run}`);
-  writeFileAtomic(path, `${entries.length}\n`);
-  if (fresh.length === 0) return "news: none";
-  const kinds = [...new Set(fresh.map((e) => e.kind))];
-  return `news: ${fresh.length} new since seq ${cursor} (${kinds.join(", ")})`;
-}
-
-/** Every reply to a live run ends with the news, a failed one too (a refusal, which says nothing happened, aside). */
-function withNews(ctx: SubjectContext, run: string, r: CommandResult): CommandResult {
-  if (r.code === 3) return r;
-  if (r.json) {
-    const value = JSON.parse(r.out.join("\n")) as Record<string, unknown>;
-    return { ...r, out: [JSON.stringify({ ...value, news: newsLine(ctx, run) })] };
-  }
-  // a failed reply's text is on stderr: the news goes after it there, so it is still the reply's last line
-  if (r.code !== 0 && r.err) return { ...r, err: [...r.err, newsLine(ctx, run)] };
-  return { ...r, out: [...r.out, newsLine(ctx, run)] };
-}
-
 export function agentCommand(rt: Runtime, run: string, command: string, args: AgentArgs): CommandResult {
-  const subject = subjectOfRun(run);
-  if (rt.env.FLAIWHEEL_SUBJECT && rt.env.FLAIWHEEL_SUBJECT !== subject) return refused(`refused: ${run} is not a run of ${rt.env.FLAIWHEEL_SUBJECT}`);
-  const ctx = subjectContext(rt, subject);
+  let issue: string;
+  try {
+    issue = runIssue(run);
+  } catch {
+    return refused(`refused: ${run} is not a run id`);
+  }
+  if (rt.env.FLAIWHEEL_ISSUE && rt.env.FLAIWHEEL_ISSUE !== issue) return refused(`refused: ${run} is not a run of ${rt.env.FLAIWHEEL_ISSUE}`);
+  const ctx = issueContext(rt, issue);
   const info = readHistory(ctx.journal.entries).runById.get(run);
   if (!info || runPhase(info) !== "live") return refused(`refused: ${run} is not a live run`);
-  const cap = capabilityOf(info.capability);
-  const only = ONLY[command];
-  if (only && only !== cap) return refused(`refused: ${command} is a ${only} command`);
   try {
-    return withNews(ctx, run, withRetry(ctx, () => dispatch(rt, ctx, info, cap, command, args)));
+    return withRetry(ctx, () => dispatch(rt, ctx, info, command, args));
   } finally {
-    // the run's work stops at its end (NOTES, Live run 2, N1; Live run 3): once `run.ended` is in the journal a
-    // claude run's process tree is killed, this process with it, whatever failed after the append
+    // the run's work stops at its end: once `run.ended` is in the journal a claude run's process tree is killed,
+    // this process with it, whatever failed after the append
     if (command === "end" && endedInJournal(ctx, run)) stopOwnRun(ctx, info);
   }
 }
 
 /** Whether the run's `run.ended` is in the journal (read again; if even that fails, the end counts as written). */
-function endedInJournal(ctx: SubjectContext, run: string): boolean {
+function endedInJournal(ctx: IssueContext, run: string): boolean {
   try {
     ctx.journal.reload();
     const info = readHistory(ctx.journal.entries).runById.get(run);
@@ -88,20 +59,23 @@ function endedInJournal(ctx: SubjectContext, run: string): boolean {
   }
 }
 
-function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capability, command: string, a: AgentArgs): CommandResult {
+/** The run's goal in the pinned graph. */
+function goalOf(ctx: IssueContext, info: RunInfo): FlatGoal | undefined {
+  return readHistory(ctx.journal.entries).pinned?.goals.find((g) => g.name === info.goal);
+}
+
+function dispatch(rt: Runtime, ctx: IssueContext, info: RunInfo, command: string, a: AgentArgs): CommandResult {
   const run = info.run;
   const author = `agent:${run}` as const;
   const [first, ...rest] = a.positional;
   switch (command) {
     case "brief": {
-      const p = ctx.paths.brief(run);
+      const p = ctx.paths.run(run).brief;
       return ok(existsSync(p) ? readFileSync(p, "utf8").replace(/\n+$/, "") : "(no brief)");
     }
-    case "news":
-      return ok();
     case "status":
-      if (a.json) return { code: 0, out: [JSON.stringify(statusJson(rt, ctx.subject))], json: true };
-      return ok(renderStatus(rt, ctx.subject, { forAgent: true }));
+      if (a.json) return { code: 0, out: [JSON.stringify(statusJson(rt, ctx.issue))], json: true };
+      return ok(renderStatus(rt, ctx.issue, { forAgent: true }));
     case "why": {
       if (!first || rest.length > 0) return failed("usage: flaiwheel why <goal>", 2);
       const r = explainWhy(rt, ctx, run, first);
@@ -111,42 +85,7 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       const status = first;
       if (status !== "ok" && status !== "waiting" && status !== "stuck") return failed("usage: flaiwheel end ok|waiting|stuck [--note <text>]", 2);
       if (status === "stuck" && a.note === undefined) return failed("end stuck needs --note", 2);
-      // SPEC §10.7: refused while the handoff is over 8 KB; its path is in run.ended when the run wrote to it
-      const path = ctx.paths.handoff(run);
-      const text = existsSync(path) ? readFileSync(path, "utf8") : undefined;
-      if (text !== undefined && Buffer.byteLength(text) > HANDOFF_CAP) {
-        return failed(`refused: the handoff is ${Buffer.byteLength(text)} bytes, over 8 KB (${HANDOFF_CAP}); shorten a section with \`flaiwheel handoff <section> <text>\`, then end`);
-      }
-      // the ref's end check (fan-out experiment: writer/slice): every problem listed, the run stays live to fix them
-      const problems = status === "ok" ? endCheckProblems(ctx, info.capability) : undefined;
-      if (problems && problems.length > 0) {
-        const n = problems.length;
-        return {
-          code: 3,
-          out: [],
-          err: [`refused: ${n} problem${n === 1 ? "" : "s"} to fix before \`flaiwheel end ok\`:`, ...problems.map((p) => `  problem: ${p}`)],
-        };
-      }
-      const wrote = text !== undefined && text !== seedHandoff(readHistory(ctx.journal.entries), info, ctx.paths.handoff);
-      recordHeadAtEnd(ctx, info);
-      const e = ctx.journal.append(author, {
-        kind: "run.ended",
-        data: { status, ...(wrote ? { handoff: path } : {}) },
-        run,
-        ...(a.note !== undefined ? { note: a.note } : {}),
-      });
-      return ok(`ended ${status} (${e.id})`);
-    }
-    case "handoff": {
-      const usage = `usage: flaiwheel handoff ${HANDOFF_SECTIONS.map(([s]) => s).join("|")} <text>`;
-      const text = rest.join(" ");
-      if (!first || !isHandoffSection(first) || !text.trim()) return failed(usage, 2);
-      const path = ctx.paths.handoff(run);
-      const before = existsSync(path) ? readFileSync(path, "utf8") : seedHandoff(readHistory(ctx.journal.entries), info, ctx.paths.handoff);
-      const after = setHandoffSection(before, first, text);
-      writeFileAtomic(path, after);
-      const n = Buffer.byteLength(after);
-      return ok(`handoff ${first} written (${n} of ${HANDOFF_CAP} bytes${n > HANDOFF_CAP ? "; over 8 KB: end is refused until it is shorter" : ""})`);
+      return status === "ok" ? endOk(ctx, info, a.note) : endOther(ctx, info, status, a.note);
     }
     case "ask": {
       const question = a.positional.join(" ");
@@ -154,50 +93,84 @@ function dispatch(rt: Runtime, ctx: SubjectContext, info: RunInfo, cap: Capabili
       const e = ctx.journal.append(author, { kind: "question.asked", data: { question }, run });
       return ok(`asked (${e.id}); now end with \`flaiwheel end waiting\``);
     }
-    case "finding": {
-      const title = a.positional.join(" ");
-      if (!title) return failed("usage: flaiwheel finding <title> [--blocking]", 2);
-      const h = readHistory(ctx.journal.entries);
-      const n = Math.max(0, ...h.raised.map((f) => Number(f.data.fid.slice(1)))) + 1;
-      const diff = info.started?.data.versions.code ?? branchValue(h)?.diff ?? "none";
-      const fid = `F${n}`;
-      ctx.journal.append(author, { kind: "finding.raised", data: { fid, blocking: a.blocking, title, diff }, run }, );
-      return ok(`raised ${fid} (${a.blocking ? "blocking" : "non-blocking"}) at ${diff}`);
-    }
-    case "resolve": {
-      const fid = first;
-      if (!fid || rest.length > 0) return failed("usage: flaiwheel resolve <fid>", 2);
-      const h = readHistory(ctx.journal.entries);
-      if (!h.raised.some((f) => f.data.fid === fid)) return failed(`no finding ${fid}`);
-      const diff = info.started?.data.versions.code ?? branchValue(h)?.diff ?? "none";
-      ctx.journal.append(author, { kind: "finding.resolved", data: { fid, diff }, run });
-      return ok(`resolved ${fid} at ${diff}`);
-    }
-    case "outcome": {
-      const outcome = OUTCOMES.find((o) => o === first);
-      if (!outcome || rest.length > 0) return failed(`usage: flaiwheel outcome ${OUTCOMES.join("|")} --note <text>`, 2);
-      if (a.note === undefined) return failed("outcome needs --note", 2);
-      const e = ctx.journal.append(author, { kind: "outcome.recorded", data: { outcome }, run, note: a.note });
-      return ok(`recorded outcome ${outcome} (${e.id})`);
-    }
     case "check":
-      return check(rt, ctx, info, cap, first, rest);
+      return check(rt, ctx, info, first, rest);
   }
   return failed(`unknown command: ${command}`, 2);
 }
 
+function endOther(ctx: IssueContext, info: RunInfo, status: "waiting" | "stuck", note: string | undefined): CommandResult {
+  recordHeadAtEnd(ctx, info);
+  const e = ctx.journal.append(`agent:${info.run}`, {
+    kind: "run.ended",
+    data: { status },
+    run: info.run,
+    ...(note !== undefined ? { note } : {}),
+  });
+  return ok(`ended ${status} (${e.id})`);
+}
+
+/** The code's diff the run started at: its `run.started` version of the `on:` goal that makes code (SPEC §6). */
+function startDiff(ctx: IssueContext, info: RunInfo, goal: FlatGoal): string {
+  const graph = readHistory(ctx.journal.entries).pinned;
+  for (const t of goal.on) {
+    const target = graph?.goals.find((g) => g.name === t);
+    if (target && rulesOf(target).makes === "code") return info.started?.data.versions[t] ?? "";
+  }
+  return "";
+}
+
+/** `end ok` (SPEC §10.1, §11): check the delivered files, write the finding entries, then `run.ended`. */
+function endOk(ctx: IssueContext, info: RunInfo, note: string | undefined): CommandResult {
+  const run = info.run;
+  const author = `agent:${run}` as const;
+  const goal = goalOf(ctx, info);
+  const outDir = ctx.paths.run(run).out;
+  const names = goal ? deliveredFiles(goal) : [];
+  const bytes = readDelivered(outDir, names);
+  const h = readHistory(ctx.journal.entries);
+  const open = new Set(openFindings(h).map((f) => f.data.fid));
+  const problems = goal ? checkDelivered(goal, bytes, { openFids: open }) : [];
+  if (problems.length > 0) return { code: 3, out: [], err: problems.map((p) => refusalLine(join(outDir, p.file), p)) };
+
+  const lines: string[] = [];
+  if (goal?.delivers?.findings) {
+    const parsed = parseFindings(bytes[FINDINGS_FILE], open);
+    if (parsed.ok) {
+      const entries = findingsEntries(parsed.value, { nextFid: nextFid(h.raised.map((f) => f.data.fid)), diff: startDiff(ctx, info, goal), open });
+      for (const e of entries) {
+        ctx.journal.append(author, { ...e, run } as Parameters<typeof ctx.journal.append>[1]);
+        lines.push(e.kind === "finding.raised" ? `raised ${e.data.fid} (${e.data.blocking ? "blocking" : "note"}) at ${e.data.diff}` : `resolved ${e.data.fid} at ${e.data.diff}`);
+      }
+    }
+  }
+  const files: Record<string, string> = {};
+  for (const n of names) {
+    const b = bytes[n];
+    if (b !== undefined) files[n] = sha256Hex(b);
+  }
+  recordHeadAtEnd(ctx, info);
+  const e = ctx.journal.append(author, {
+    kind: "run.ended",
+    data: { status: "ok", ...(Object.keys(files).length > 0 ? { files } : {}) },
+    run,
+    ...(note !== undefined ? { note } : {}),
+  });
+  return ok(...lines, `ended ok (${e.id})`);
+}
+
 /** `flaiwheel check <name>` (SPEC §9): the check on the committed head; uncommitted files are named, not checked. */
-function check(rt: Runtime, ctx: SubjectContext, info: RunInfo, _cap: Capability, name: string | undefined, rest: string[]): CommandResult {
+function check(rt: Runtime, ctx: IssueContext, info: RunInfo, name: string | undefined, rest: string[]): CommandResult {
   if (!name || rest.length > 0) return failed("usage: flaiwheel check <name>", 2);
   if (rt.config.checks[name] === undefined) return failed(`no check named ${name} in repo.yaml`);
-  const branch = storyBranch(ctx.subject);
+  const branch = storyBranch(ctx.issue);
   if (!branchExists(ctx.repo, branch)) return failed(`nothing committed on ${branch} yet`);
   const ref = `refs/heads/${branch}`;
   const commit = revParse(ctx.repo, ref);
   const tree = treeOf(ctx.repo, ref);
   const graph = readHistory(ctx.journal.entries).pinned;
-  const goal = graph?.goals.find((g) => g.producer.kind === "run" && g.producer.name === name);
-  const worktree = info.started?.data.runner === "worktree" ? info.started.data.cwd : undefined;
+  const goal = graph?.goals.find((g) => g.keyword === "check" && g.target === name);
+  const worktree = info.started?.data.workspace === "worktree" ? info.started.data.cwd : undefined;
   const out = runCheck(ctx, {
     check: name,
     goal: goal?.name ?? name,

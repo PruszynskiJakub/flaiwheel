@@ -1,16 +1,16 @@
 /**
  * The local tracker (SPEC §3 `tracker: { kind: local, dir: issues }`): one JSON file per issue,
- * `<repo>/<dir>/<n>.json`, holding `{ title, body, labels, assignee, comments }`. The number is the file name.
- * Written only by the `label` door and by tests (the world).
+ * `<repo>/<dir>/<n>.json`, holding `{ title, body, labels, assignee, comments }`, each comment `{ author, text }`.
+ * The number is the file name. Written only by the `comment` door and by tests (the world).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
 import { formatZodError } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
-import { TrackerIssueFile, type Tracker, type TrackerIssue, type TrackerRead } from "./tracker.ts";
+import { TrackerIssueFile, type IssueComment, type Tracker, type TrackerIssue, type TrackerRead } from "./tracker.ts";
 
-export { TrackerIssueFile, type TrackerIssue, type TrackerRead };
+export { TrackerIssueFile, type IssueComment, type TrackerIssue, type TrackerRead };
 
 const FILE_RE = /^([1-9][0-9]*)\.json$/;
 
@@ -66,14 +66,17 @@ export class LocalTracker implements Tracker {
     return { number: n, ...parsed };
   }
 
-  /** Add a label unless it is there. */
+  /** Add a label unless it is there (the world's side: tests). */
   addLabel(n: number, label: string): TrackerIssue {
     const { number: _, ...i } = this.get(n);
     return i.labels.includes(label) ? { number: n, ...i } : this.write(n, { ...i, labels: [...i.labels, label] });
   }
 
-  addComment(n: number, text: string): TrackerIssue {
+  /** Post one comment as `author`. */
+  comment(n: number, text: string, author: string): IssueComment {
     const { number: _, ...i } = this.get(n);
-    return this.write(n, { ...i, comments: [...i.comments, text] });
+    const made: IssueComment = { author, text };
+    this.write(n, { ...i, comments: [...i.comments, made] });
+    return made;
   }
 }

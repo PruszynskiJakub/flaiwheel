@@ -17,6 +17,6 @@ export const prMerged: ObservationModule = {
     const v = Value.parse(value);
     return v === "merged" ? `PR #${key} merged` : v === "closed" ? `PR #${key} closed without merging` : `PR #${key} not merged`;
   },
-  product: "fact",
+  makes: "value",
   reads: {},
 };

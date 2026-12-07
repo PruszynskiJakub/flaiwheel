@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { baseSensor, branchSensor, recordObservation } from "../../src/runtime/sensors.ts";
 import { OBSERVATION_SENSORS } from "../../src/vocab/observations/index.io.ts";
 import { OBSERVATIONS } from "../../src/vocab/index.ts";
-import { issueSensor, listIssues } from "../../src/vocab/triggers/issue.io.ts";
+import { issueSensor, listIssues } from "../../src/vocab/starts/issue.io.ts";
 import { DOOR_EFFECTS } from "../../src/vocab/doors/index.io.ts";
 import { DOORS } from "../../src/vocab/index.ts";
 import { git, revParse } from "../../src/util/git.ts";
@@ -14,18 +14,18 @@ let w: World;
 beforeEach(() => (w = makeWorld()));
 afterEach(() => w.cleanup());
 
-const openPr = () => w.forge.open({ subject: "issue-1", branch: "story/issue-1", base: "main", title: "Add ok file", body: "", key: "issue-1/pr/1" });
+const openPr = () => w.forge.open({ issue: "issue-1", branch: "story/issue-1", base: "main", title: "Add ok file", body: "", key: "issue-1/pr/1" });
 
 test("every door has an effect and every observation a sensor", () => {
   expect(Object.keys(DOOR_EFFECTS).sort()).toEqual(Object.keys(DOORS).sort());
-  expect(Object.keys(DOOR_EFFECTS)).toEqual(["open-pr", "update-branch", "mark-ready", "label", "split", "merge-into-parent"]);
+  expect(Object.keys(DOOR_EFFECTS)).toEqual(["open-pr", "update-branch", "mark-ready", "comment"]);
   expect(Object.keys(OBSERVATION_SENSORS).sort()).toEqual(Object.keys(OBSERVATIONS).sort());
-  expect(Object.keys(OBSERVATION_SENSORS)).toEqual(["pr-merged", "pr-comments-resolved", "deps-merged", "children-merged", "integrated-tree"]);
+  expect(Object.keys(OBSERVATION_SENSORS)).toEqual(["pr-merged", "pr-comments-resolved"]);
 });
 
 describe("issue", () => {
   test("labels and assignee, keyed by the issue number; a missing or malformed issue reports nothing", () => {
-    expect(issueSensor(w.ctx)).toEqual({ sensor: "issue", key: "1", value: { labels: ["flaiwheel"], assignee: "you" } });
+    expect(issueSensor(w.ctx)).toEqual({ name: "issue", key: "1", value: { labels: ["flaiwheel"], assignee: "you" } });
     w.tracker.addLabel(1, "hotfix");
     expect(issueSensor(w.ctx)!.value).toEqual({ labels: ["flaiwheel", "hotfix"], assignee: "you" });
     writeFileSync(w.tracker.path(1), "{");
@@ -45,7 +45,7 @@ describe("issue", () => {
 describe("base", () => {
   test("the base sha on the remote, fetched; it changes when the base moves", () => {
     const c0 = revParse(w.repo, "main");
-    expect(baseSensor(w.ctx)).toEqual({ sensor: "base", key: "main", value: c0 });
+    expect(baseSensor(w.ctx)).toEqual({ name: "base", key: "main", value: c0 });
     const c2 = w.remote.commitOnBase("main", { "other.txt": "x" }, "base moves");
     expect(baseSensor(w.ctx)!.value).toBe(c2);
     expect(revParse(w.repo, "refs/remotes/origin/main")).toBe(c2);
@@ -102,8 +102,8 @@ describe("pr-merged and pr-comments", () => {
     expect(OBSERVATION_SENSORS["pr-merged"]!(w.ctx)).toBeUndefined();
     expect(OBSERVATION_SENSORS["pr-comments-resolved"]!(w.ctx)).toBeUndefined();
     openPr();
-    expect(OBSERVATION_SENSORS["pr-merged"]!(w.ctx)).toEqual({ sensor: "pr-merged", key: "1", value: "open" });
-    expect(OBSERVATION_SENSORS["pr-comments-resolved"]!(w.ctx)).toEqual({ sensor: "pr-comments", key: "1", value: { open: [] } });
+    expect(OBSERVATION_SENSORS["pr-merged"]!(w.ctx)).toEqual({ name: "pr-merged", key: "1", value: "open" });
+    expect(OBSERVATION_SENSORS["pr-comments-resolved"]!(w.ctx)).toEqual({ name: "pr-comments", key: "1", value: { open: [] } });
     w.forge.comment(1, "please also check for a trailing newline");
     w.forge.comment(1, "nit");
     w.forge.resolve(1, "c2");
@@ -118,7 +118,7 @@ describe("observed only on change (SPEC §6)", () => {
     const head = w.ctx.journal.entries.length;
     openPr();
     const sense = OBSERVATION_SENSORS["pr-comments-resolved"]!;
-    expect(recordObservation(w.ctx, sense(w.ctx))?.data).toEqual({ sensor: "pr-comments", key: "1", value: { open: [] } });
+    expect(recordObservation(w.ctx, sense(w.ctx))?.data).toEqual({ name: "pr-comments", key: "1", value: { open: [] } });
     expect(recordObservation(w.ctx, sense(w.ctx))).toBeUndefined();
     w.forge.comment(1, "c");
     expect(recordObservation(w.ctx, sense(w.ctx))?.data.value).toEqual({ open: ["c1"] });

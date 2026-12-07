@@ -1,17 +1,30 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { RunId, SubjectId } from "../schema/common.ts";
+import { basename, dirname, join, resolve } from "node:path";
+import { isIssueId, isRunId } from "../schema/common.ts";
+import { sha256 } from "./hash.ts";
 
-/** Refuse an id that is not `issue-<n>` or `issue-<n>-<slice>` before it becomes part of a path (no `../` escapes the home). */
-function subjectPart(subject: string): string {
-  if (!SubjectId.safeParse(subject).success) throw new Error(`not a subject id: ${JSON.stringify(subject)}`);
-  return subject;
+/** Refuse an id that is not `issue-<n>` before it becomes part of a path (no `../` escapes the state). */
+function issuePart(issue: string): string {
+  if (!isIssueId(issue)) throw new Error(`not an issue id: ${JSON.stringify(issue)}`);
+  return issue;
 }
 
+/** Refuse an id that is not `<issue>-r<k>` before it becomes part of a path. */
 function runPart(run: string): string {
-  if (!RunId.safeParse(run).success) throw new Error(`not a run id: ${JSON.stringify(run)}`);
+  if (!isRunId(run)) throw new Error(`not a run id: ${JSON.stringify(run)}`);
   return run;
+}
+
+/** A log's owner is a run or an issue (SPEC §13 `logs/<run or issue>-<check>-<n>.log`). */
+function runOrIssuePart(who: string): string {
+  if (!isRunId(who) && !isIssueId(who)) throw new Error(`not a run or issue id: ${JSON.stringify(who)}`);
+  return who;
+}
+
+function namePart(name: string): string {
+  if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error(`not a kebab name: ${JSON.stringify(name)}`);
+  return name;
 }
 
 export function ensureDir(path: string): void {
@@ -38,55 +51,107 @@ export function writeFileAtomic(path: string, content: string): void {
 
 type Env = Record<string, string | undefined>;
 
-/** `FLAIWHEEL_HOME`, default `~/.local/state/flaiwheel` (SPEC §13). */
-export function resolveHome(env: Env = process.env): string {
-  return env.FLAIWHEEL_HOME || join(env.HOME || homedir(), ".local", "state", "flaiwheel");
+/**
+ * The home's id (SPEC §13): its folder's name, sanitized to `[A-Za-z0-9._-]`, a `-`, and the first 8 hex digits of
+ * the sha256 of its real path, so two homes with the same name never share a state folder.
+ */
+export function homeId(repo: string): string {
+  const abs = resolve(repo);
+  const real = existsSync(abs) ? realpathSync(abs) : abs;
+  const name = basename(real).replace(/[^A-Za-z0-9._-]/g, "_") || "home";
+  return `${name}-${sha256(real).slice(0, 8)}`;
 }
 
-/** `~/.config/flaiwheel/crew.yaml`: the per-machine crew override (SPEC §3). */
-export function userCrewPath(env: Env = process.env): string {
-  return join(env.HOME || homedir(), ".config", "flaiwheel", "crew.yaml");
+/** The state folder of the home `repo` (SPEC §13): `FLAIWHEEL_STATE`, else `~/.local/state/flaiwheel/<home-id>`. */
+export function resolveState(env: Env, repo: string): string {
+  return env.FLAIWHEEL_STATE || join(env.HOME || homedir(), ".local", "state", "flaiwheel", homeId(repo));
 }
 
-/** Paths inside the home (SPEC §13). */
-export function homePaths(home: string) {
+/** One run's folder in the state (SPEC §13). */
+export interface RunPaths {
+  dir: string;
+  brief: string;
+  pid: string;
+  /** `settings.json`: the harness's hook settings, hooks only. */
+  settings: string;
+  stopBlocks: string;
+  /** `bin/`, put first on the run's PATH. */
+  bin: string;
+  /** `bin/flaiwheel`, the shim agent commands go through. */
+  shim: string;
+  /** The run's input files (SPEC §10.2), written once at launch. */
+  inputs: string;
+  /** `$FLAIWHEEL_OUT`: the run's delivered files (SPEC §10.1). */
+  out: string;
+}
+
+/** Paths inside the state folder (SPEC §13). Every id is checked before it becomes part of a path. */
+export interface StatePaths {
+  root: string;
+  journals: string;
+  journal(issue: string): string;
+  lock(issue: string): string;
+  /** The per-issue tick lock: one tick at a time works on an issue. */
+  tickLock(issue: string): string;
+  worktree(issue: string): string;
+  copy(run: string): string;
+  /** `checkouts/<issue>-<tree7>/`; a longer tree id is cut to 7 characters. */
+  checkout(issue: string, tree7: string): string;
+  run(run: string): RunPaths;
+  log(who: string, check: string, n: number): string;
+  /** `forge/prs/`, the local forge's folder. */
+  forgePrs: string;
+  forgePr(n: number): string;
+  waiting: string;
+}
+
+export function statePaths(root: string): StatePaths {
   return {
-    home,
-    journalsDir: join(home, "journals"),
-    journal: (subject: string) => join(home, "journals", `${subjectPart(subject)}.jsonl`),
-    lock: (subject: string) => join(home, "journals", `${subjectPart(subject)}.lock`),
-    subjectDir: (subject: string) => join(home, "subjects", subjectPart(subject)),
-    spec: (subject: string) => join(home, "subjects", subjectPart(subject), "spec.md"),
-    worktree: (subject: string) => join(home, "worktrees", subjectPart(subject)),
-    snapshot: (run: string) => join(home, "snapshots", runPart(run)),
-    checkout: (subject: string, tree: string) => join(home, "checkouts", `${subjectPart(subject)}-${tree.slice(0, 7)}`),
-    runDir: (run: string) => join(home, "runs", runPart(run)),
-    brief: (run: string) => join(home, "runs", runPart(run), "brief.md"),
-    cursor: (run: string) => join(home, "runs", runPart(run), "cursor"),
-    pid: (run: string) => join(home, "runs", runPart(run), "pid"),
-    handoff: (run: string) => join(home, "runs", runPart(run), "handoff.md"),
-    /** The run's input files, written once at launch (SPEC §10.2, §13). */
-    inputs: (run: string) => join(home, "runs", runPart(run), "inputs"),
-    /** The run's skills as the Claude Code plugin `flaiwheel`, written once at launch (SPEC §10.6, §13). */
-    plugin: (run: string) => join(home, "runs", runPart(run), "plugin"),
-    /** The diff a judge reviews, an input file written by the launcher (the judge runs no git). */
-    diff: (run: string) => join(home, "runs", runPart(run), "inputs", "diff.patch"),
-    log: (owner: string, check: string, n: number) => join(home, "logs", `${owner}-${check}-${n}.log`),
-    forgePr: (n: number) => join(home, "forge", "prs", `${n}.json`),
-    waiting: join(home, "waiting.md"),
+    root,
+    journals: join(root, "journals"),
+    journal: (issue) => join(root, "journals", `${issuePart(issue)}.jsonl`),
+    lock: (issue) => join(root, "journals", `${issuePart(issue)}.lock`),
+    tickLock: (issue) => join(root, "journals", `${issuePart(issue)}.tick.lock`),
+    worktree: (issue) => join(root, "worktrees", issuePart(issue)),
+    copy: (run) => join(root, "copies", runPart(run)),
+    checkout: (issue, tree7) => {
+      if (!/^[0-9a-f]{7,}$/.test(tree7)) throw new Error(`not a tree id: ${JSON.stringify(tree7)}`);
+      return join(root, "checkouts", `${issuePart(issue)}-${tree7.slice(0, 7)}`);
+    },
+    run: (run) => {
+      const dir = join(root, "runs", runPart(run));
+      return {
+        dir,
+        brief: join(dir, "brief.md"),
+        pid: join(dir, "pid"),
+        settings: join(dir, "settings.json"),
+        stopBlocks: join(dir, "stop-blocks"),
+        bin: join(dir, "bin"),
+        shim: join(dir, "bin", "flaiwheel"),
+        inputs: join(dir, "inputs"),
+        out: join(dir, "out"),
+      };
+    },
+    log: (who, check, n) => {
+      if (!Number.isInteger(n) || n < 1) throw new Error(`not a log number: ${n}`);
+      return join(root, "logs", `${runOrIssuePart(who)}-${namePart(check)}-${n}.log`);
+    },
+    forgePrs: join(root, "forge", "prs"),
+    forgePr: (n) => {
+      if (!Number.isInteger(n) || n < 1) throw new Error(`not a PR number: ${n}`);
+      return join(root, "forge", "prs", `${n}.json`);
+    },
+    waiting: join(root, "waiting.md"),
   };
 }
-export type HomePaths = ReturnType<typeof homePaths>;
 
-/** Paths of a repo's own files (SPEC §3). */
+/** Paths of the home's own files (SPEC §3). */
 export function repoPaths(repo: string) {
   const dir = join(repo, ".flaiwheel");
   return {
     repo,
     dir,
     repoFile: join(dir, "repo.yaml"),
-    crewFile: join(dir, "crew.yaml"),
-    teamFile: join(dir, "team.yaml"),
     policiesDir: join(dir, "policies"),
   };
 }

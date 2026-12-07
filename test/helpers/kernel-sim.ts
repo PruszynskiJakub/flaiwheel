@@ -1,20 +1,120 @@
 /**
- * A kernel-level simulator: a journal, a pretend world (branch, base, PR) and scripted agents.
- * It executes `step`'s actions by appending the entries the runtime would write (SPEC §12), so
- * multi-step scenarios can mirror the goldens without git or a CLI.
+ * A kernel-level simulator: a journal, a pretend world (branch, base, PR, tracker) and scripted agents.
+ * It executes `step`'s actions by appending the entries the runtime would write (SPEC §12), so multi-step
+ * scenarios can mirror the goldens without git, a loader or a CLI. The built-in graphs are written out by hand
+ * here (SPEC §4.3), so these tests don't depend on the loader.
  */
-import { validateEntry, type Author, type Entry, type EntryKind, type FlatGraph, type Json, type Versions } from "../../src/schema/index.ts";
-import { capabilityOf, type Capability } from "../../src/schema/common.ts";
-import { goalStates, producedGoalOf, readHistory, step, type Action } from "../../src/kernel/index.ts";
+import { validateEntry, type Author, type Entry, type EntryKind, type FlatGoal, type FlatGraph, type Json, type Versions } from "../../src/schema/index.ts";
+import { deriveStates, readHistory, rulesOf, step, type Action } from "../../src/kernel/index.ts";
 import { OBSERVATIONS } from "../../src/vocab/index.ts";
 
 export const T0 = Date.parse("2026-12-04T10:00:00.000Z");
 export const DAY = 86_400_000;
+export const MIN = 60_000;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The built-in graphs, flattened by hand (SPEC §4.3)
+
+export type GoalSpec = Omit<FlatGoal, "source" | "needs" | "on"> & { on?: string[]; needs?: string[]; source?: string };
+
+function goal(g: GoalSpec, source: string): FlatGoal {
+  return { on: [], needs: [], source, ...g } as FlatGoal;
+}
+
+const PR_DELIVERY = (src: string, code: GoalSpec = { name: "code", keyword: "by", target: "coder", delivers: { commits: true }, skills: ["flaiwheel-build"] }): FlatGoal[] =>
+  [
+    code,
+    { name: "tests", keyword: "check", target: "tests", on: ["code"], rework: "code" },
+    { name: "review", keyword: "by", target: "reviewer", delivers: { findings: true }, skills: ["flaiwheel-review"], on: ["code"], needs: ["tests"], rework: "code" },
+    { name: "description", keyword: "by", target: "writer", delivers: { files: ["pr.md"] }, skills: ["flaiwheel-pr"], on: ["code"], needs: ["review"] },
+    { name: "pr", keyword: "door", target: "open-pr", on: ["description"], needs: ["review"], rework: "code" },
+    { name: "up-to-date", keyword: "door", target: "update-branch", on: ["base"], needs: ["pr"], rework: "code" },
+    { name: "comments", keyword: "observe", target: "pr-comments-resolved", needs: ["pr"], rework: "code" },
+    { name: "ready-approved", keyword: "approve", target: "owner", on: ["code"], needs: ["pr"], peopleLast: ["tests", "review", "description"] },
+    { name: "ready", keyword: "door", target: "mark-ready", needs: ["ready-approved", "up-to-date", "comments"] },
+    { name: "merged", keyword: "observe", target: "pr-merged", needs: ["ready"] },
+  ].map((g) => goal(g as GoalSpec, g === code && code.source ? code.source : src));
+
+/** `story` as loaded from the built-ins: spec, spec-approved, then pr-delivery with story's `code`. */
+export function storyGraph(limits: FlatGraph["limits"] = { rework: 2, time: 60 * MIN, wait: 3 * DAY }): FlatGraph {
+  const s = "built-in story";
+  return {
+    policy: "story",
+    starts: { issue: { labels: ["flaiwheel"], assignee: "owner" } },
+    extends: ["pr-delivery"],
+    sources: ["built-in pr-delivery", s],
+    goals: [
+      goal({ name: "spec", keyword: "by", target: "writer", delivers: { files: ["spec.md"] }, skills: ["flaiwheel-spec"] }, s),
+      goal({ name: "spec-approved", keyword: "approve", target: "owner", on: ["spec"] }, s),
+      ...PR_DELIVERY("built-in pr-delivery", {
+        name: "code",
+        keyword: "by",
+        target: "coder",
+        delivers: { commits: true },
+        on: ["spec-approved"],
+        skills: ["flaiwheel-build"],
+        source: s,
+      }),
+    ],
+    done: ["merged"],
+    limits,
+  };
+}
+
+/** `hotfix` (SPEC §4.3): pr-delivery as is, `rework: 1`, `time: 30m`. */
+export function hotfixGraph(): FlatGraph {
+  return {
+    policy: "hotfix",
+    starts: { issue: { labels: ["flaiwheel", "hotfix"], assignee: "owner" } },
+    extends: ["pr-delivery"],
+    sources: ["built-in pr-delivery", "built-in hotfix"],
+    goals: PR_DELIVERY("built-in pr-delivery"),
+    done: ["merged"],
+    limits: { rework: 1, time: 30 * MIN, wait: 3 * DAY },
+  };
+}
+
+/** `triage` (SPEC §4.3). */
+export function triageGraph(): FlatGraph {
+  const s = "built-in triage";
+  return {
+    policy: "triage",
+    starts: { issue: { unlabelled: true } },
+    extends: [],
+    sources: [s],
+    goals: [
+      goal({ name: "answer", keyword: "by", target: "writer", delivers: { files: ["comment.md"] } }, s),
+      goal({ name: "comment", keyword: "door", target: "comment", on: ["answer"] }, s),
+    ],
+    done: ["comment"],
+    limits: { rework: 0, time: 30 * MIN },
+  };
+}
+
+/** A policy of the given goals, in order (a test's own policy). */
+export function policyGraph(policy: string, goals: GoalSpec[], done: string[], limits: FlatGraph["limits"] = { rework: 2, wait: 3 * DAY }): FlatGraph {
+  const src = `.flaiwheel/policies/${policy}.yaml`;
+  return { policy, starts: { issue: { labels: [policy] } }, extends: [], sources: [src], goals: goals.map((g) => goal(g, src)), done, limits };
+}
+
+/** A graph with goals replaced or added (a home policy's goal replaces the built-in's whole, in its position). */
+export function withGoals(graph: FlatGraph, goals: GoalSpec[], limits?: FlatGraph["limits"]): FlatGraph {
+  // goals are copied, so a test may edit the result
+  const out = graph.goals.map((g) => {
+    const r = goals.find((x) => x.name === g.name);
+    return r ? goal(r, ".flaiwheel/policies/story.yaml") : { ...g };
+  });
+  for (const g of goals) if (!graph.goals.some((x) => x.name === g.name)) out.push(goal(g, ".flaiwheel/policies/story.yaml"));
+  return { ...graph, goals: out, limits: limits ?? graph.limits };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The simulator
 
 export interface AgentCtx {
   sim: Sim;
   run: string;
-  capability: Capability;
+  goal: FlatGoal;
 }
 /** A scripted agent: acts through the sim; returns `crash` (exits without ending) or `stop` (killed at the time limit). */
 export type Agent = (ctx: AgentCtx) => void | "crash" | "stop";
@@ -32,21 +132,23 @@ export class Sim {
   log: string[] = [];
   now = T0;
   graph: FlatGraph;
-  subject = "issue-1";
-  issue = { labels: ["flaiwheel"], assignee: "you" };
+  issue = "issue-1";
+  labels = ["flaiwheel"];
   /** The story branch; `head` is its commit, given a fresh id on the next observation when unset (every assignment is a new commit). */
   branch: { diff: string | null; tree: string; paths?: string[]; head?: string } | null = null;
   base = "C0";
   branchBase = "C0";
   pr: Pr | null = null;
-  spec: string | null = null;
+  comments: string[] = [];
   /** The next update-branch conflicts (files). */
   conflict: string[] | null = null;
   /** The next crossing of a goal's door fails with this result error. */
   failDoor: Record<string, string> = {};
   checkOk: (tree: string) => boolean = () => true;
-  /** Scripts by capability ref (`writer`, `writer/pr`, `judge/security`): a ref's k-th run plays its k-th script. */
+  /** Scripts by goal: a goal's k-th run plays its k-th script; past them, the default for what the goal makes. */
   agents: Partial<Record<string, Agent[]>> = {};
+  /** Text hashes (sha256 hex) by their printed name `H<n>`. */
+  private hashName = new Map<string, string>();
   private played: Partial<Record<string, number>> = {};
   private n = { tree: 0, diff: 0, text: 0, commit: 1, head: 0 };
 
@@ -61,8 +163,16 @@ export class Sim {
   diff(): string {
     return `D${++this.n.diff}`;
   }
+  /** A new text hash: a sha256-shaped hex, printed `H<n>`. */
   text(): string {
-    return `H${++this.n.text}`;
+    const k = ++this.n.text;
+    const hex = k.toString(16).padStart(64, "0");
+    this.hashName.set(hex, `H${k}`);
+    return hex;
+  }
+  /** `H<n>` for a hash the sim made; the value otherwise. */
+  name(v: string): string {
+    return this.hashName.get(v) ?? v;
   }
 
   iso(): string {
@@ -76,14 +186,14 @@ export class Sim {
   /** Append one entry, validated as the journal would. */
   add(kind: EntryKind, author: Author, data: unknown, opts: { note?: string; cause?: number; run?: string } = {}): Entry {
     const seq = this.entries.length + 1;
-    const raw: Record<string, unknown> = { v: 1, seq, id: `${this.subject}:${seq}`, at: this.iso(), subject: this.subject, author, kind, data };
+    const raw: Record<string, unknown> = { v: 1, seq, id: `${this.issue}:${seq}`, at: this.iso(), issue: this.issue, author, kind, data };
     if (opts.note !== undefined) raw.note = opts.note;
     if (opts.cause !== undefined) raw.cause = opts.cause;
     if (opts.run !== undefined) raw.run = opts.run;
     const r = validateEntry(raw);
     if (!r.ok) throw new Error(`invalid ${kind}: ${r.error}`);
     this.entries.push(r.entry);
-    this.log.push(`${seq} ${summary(r.entry)}`);
+    this.log.push(`${seq} ${this.summary(r.entry)}`);
     return r.entry;
   }
 
@@ -92,31 +202,37 @@ export class Sim {
   }
 
   states() {
-    return goalStates(this.entries, this.graph);
+    return deriveStates(this.entries, this.graph, this.now);
   }
 
   state(goal: string): string | undefined {
     return this.states().get(goal)?.state;
   }
 
-  /** The tracker sees the issue: `observed issue`, `subject.started` with the pinned graph. */
-  start(): void {
-    this.add("observed", "world", { sensor: "issue", key: "1", value: { labels: this.issue.labels, assignee: this.issue.assignee } });
-    this.add("subject.started", "runtime", { policy: this.graph.policy, graph: this.graph, issue: 1, title: "Add ok file", owner: "you" });
+  goal(name: string): FlatGoal {
+    const g = this.graph.goals.find((x) => x.name === name);
+    if (!g) throw new Error(`no goal ${name}`);
+    return g;
   }
 
-  private latest(sensor: string): Json | undefined {
+  /** The tracker sees the issue: `observed issue`, `issue.started` with the pinned graph. */
+  start(): void {
+    this.add("observed", "world", { name: "issue", key: "1", value: { labels: this.labels, assignee: "you" } });
+    this.add("issue.started", "runtime", { policy: this.graph.policy, graph: this.graph, number: 1, title: "Add ok file", owner: "you" });
+  }
+
+  private latest(name: string): Json | undefined {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const e = this.entries[i]!;
-      if (e.kind === "observed" && e.data.sensor === sensor) return e.data.value;
+      if (e.kind === "observed" && e.data.name === name) return e.data.value;
     }
     return undefined;
   }
 
-  private observeIfChanged(sensor: string, key: string, value: Json): void {
-    const prev = this.latest(sensor);
+  private observeIfChanged(name: string, key: string, value: Json): void {
+    const prev = this.latest(name);
     if (prev !== undefined && JSON.stringify(prev) === JSON.stringify(value)) return;
-    this.add("observed", "world", { sensor, key, value });
+    this.add("observed", "world", { name, key, value });
   }
 
   /** Refresh observations: the base (for `on: base`), the branch head, and every observe goal neither off nor blocked. */
@@ -126,15 +242,15 @@ export class Sim {
       this.branch.head ??= `K${++this.n.head}`;
       const v: Record<string, Json> = { diff: this.branch.diff, tree: this.branch.tree, head: this.branch.head };
       if (this.branch.paths) v.paths = this.branch.paths;
-      this.observeIfChanged("branch", `story/${this.subject}`, v);
+      this.observeIfChanged("branch", `story/${this.issue}`, v);
     }
     if (!this.pr) return;
     const states = this.states();
     for (const g of this.graph.goals) {
-      if (g.producer.kind !== "observe") continue;
+      if (g.keyword !== "observe") continue;
       const st = states.get(g.name)?.state;
       if (st === "off" || st === "blocked") continue;
-      const o = OBSERVATIONS[g.producer.name]!;
+      const o = OBSERVATIONS[g.target]!;
       const value: Json = o.sensor === "pr-comments" ? { open: [...this.pr.comments] } : this.pr.state;
       this.observeIfChanged(o.sensor, String(this.pr.number), value);
     }
@@ -173,53 +289,51 @@ export class Sim {
   private launch(run: string): void {
     const h = readHistory(this.entries);
     const r = h.runById.get(run)!;
-    const goal = producedGoalOf(r, this.graph);
-    const versions = (goal && this.states().get(goal.name)?.versions) ?? {};
-    const cap = capabilityOf(r.capability);
-    const runner = cap === "builder" ? "worktree" : cap === "judge" ? "snapshot" : "subject-folder";
-    this.add("run.started", "runtime", { run, capability: r.capability, harness: "scripted", model: null, runner, cwd: "/tmp/x", versions });
-    const k = this.played[r.capability] ?? 0;
-    this.played[r.capability] = k + 1;
-    const agent = this.agents[r.capability]?.[k] ?? DEFAULT_AGENTS[cap];
-    const res = agent({ sim: this, run, capability: cap });
+    const g = this.goal(r.goal);
+    const versions = this.states().get(g.name)?.versions ?? {};
+    const workspace = g.delivers?.commits ? "worktree" : "copy";
+    this.add("run.started", "runtime", { run, goal: g.name, executor: g.target, harness: "scripted", model: null, workspace, cwd: "/tmp/x", versions });
+    const k = this.played[g.name] ?? 0;
+    this.played[g.name] = k + 1;
+    const agent = this.agents[g.name]?.[k] ?? defaultAgent(g);
+    const res = agent({ sim: this, run, goal: g });
     if (res === "crash") this.add("run.crashed", "runtime", { run });
     else if (res === "stop") this.add("run.stopped", "runtime", { run, reason: "time" });
   }
 
   // agent commands
-  agentEnd(run: string, status: "ok" | "waiting" | "stuck" = "ok", note?: string): void {
-    this.add("run.ended", `agent:${run}`, { status }, note !== undefined ? { note } : {});
+  /** `flaiwheel end`; `ok` with `files`: each delivered file's hash (default: a new hash per file the goal names). */
+  agentEnd(run: string, status: "ok" | "waiting" | "stuck" = "ok", note?: string, files?: Record<string, string>): void {
+    const data: Record<string, unknown> = { status };
+    if (status === "ok") {
+      const g = this.goal(readHistory(this.entries).runById.get(run)!.goal);
+      const names = g.delivers?.files ?? [];
+      const f = files ?? Object.fromEntries(names.map((n) => [n, this.text()]));
+      if (Object.keys(f).length > 0) data.files = f;
+    }
+    this.add("run.ended", `agent:${run}`, data, note !== undefined ? { note } : {});
   }
   agentCommit(paths?: string[]): void {
     this.branch = { diff: this.diff(), tree: this.tree(), ...(paths ? { paths } : {}) };
   }
-  agentWriteSpec(): void {
-    this.spec = this.text();
-  }
   agentFinding(run: string, fid: string, blocking = true, title = "a finding"): void {
-    this.add("finding.raised", `agent:${run}`, { fid, blocking, title, diff: this.branch?.diff ?? "none" });
+    this.add("finding.raised", `agent:${run}`, { fid, blocking, title, diff: this.branch?.diff ?? "" });
   }
   agentResolve(run: string, fid: string): void {
-    this.add("finding.resolved", `agent:${run}`, { fid, diff: this.branch?.diff ?? "none" });
-  }
-  agentOutcome(run: string, outcome: "accept" | "needs-info" | "duplicate" | "wont-fix"): void {
-    this.add("outcome.recorded", `agent:${run}`, { outcome }, { note: "a note" });
+    this.add("finding.resolved", `agent:${run}`, { fid, diff: this.branch?.diff ?? "" });
   }
   agentAsk(run: string, question: string): void {
     this.add("question.asked", `agent:${run}`, { question });
   }
-  /** `flaiwheel check <name>` from a run: evidence at the committed head's tree. */
+  /** `flaiwheel check <name>` from a run: evidence at the committed head's tree, envelope `run` (asked by). */
   agentCheck(run: string, goal = "tests"): void {
     const tree = this.branch!.tree;
-    this.add("evidence", "runtime", {
-      goal,
-      ok: this.checkOk(tree),
-      class: "computed",
-      versions: { code: tree },
-      product: {},
-      detail: { log: `${run}-${goal}.log` },
-      run,
-    });
+    this.add(
+      "evidence",
+      "runtime",
+      { goal, ok: this.checkOk(tree), versions: { code: tree }, version: {}, detail: { log: `${run}-${goal}.log` } },
+      { run },
+    );
   }
 
   // owner commands
@@ -261,9 +375,9 @@ export class Sim {
 
   /** Execute one action as the runtime would. */
   exec(a: Action): void {
-    switch (a.type) {
+    switch (a.kind) {
       case "close":
-        this.add("subject.closed", "runtime", { reason: a.reason });
+        this.add("issue.closed", "runtime", { reason: a.reason });
         return;
       case "escalate": {
         const data: Record<string, unknown> = { reason: a.reason };
@@ -280,31 +394,23 @@ export class Sim {
         return;
       case "run_check": {
         const tree = this.branch!.tree;
-        this.add("evidence", "runtime", {
-          goal: a.goal,
-          ok: this.checkOk(tree),
-          class: "computed",
-          versions: a.versions,
-          product: {},
-          detail: { log: `${a.goal}.log` },
-        });
+        this.add("evidence", "runtime", { goal: a.goal, ok: this.checkOk(tree), versions: a.versions, version: {}, detail: { log: `${a.goal}.log` } });
         return;
       }
-      case "plan_run":
-        this.add(
-          "run.planned",
-          "runtime",
-          { run: a.run, goal: a.goal, capability: a.capability, reason: a.reason, rework: a.rework },
-          a.cause !== undefined ? { cause: a.cause } : {},
-        );
+      case "plan_run": {
+        const data: Record<string, unknown> = { run: a.run, goal: a.goal, reason: a.reason, rework: a.rework };
+        if (a.from !== undefined) data.from = a.from;
+        this.add("run.planned", "runtime", data, a.cause !== undefined ? { cause: a.cause } : {});
         return;
+      }
       case "record_evidence": {
-        const product = { ...a.product };
-        if (a.fill === "text") product.text = this.spec ?? "none";
+        const version = { ...a.version };
+        // the runtime's part for several files: the combined hash over out/ (here: a new hash)
+        if (a.needsTextHash) version.text = this.text();
         this.add(
           "evidence",
           "runtime",
-          { goal: a.goal, ok: a.ok, class: a.class, versions: a.versions, product, detail: a.detail, run: a.run },
+          { goal: a.goal, ok: a.ok, versions: a.versions, version, detail: a.detail, run: a.run },
           { cause: a.cause },
         );
         return;
@@ -315,7 +421,7 @@ export class Sim {
     }
   }
 
-  private crossDoor(a: Extract<Action, { type: "cross_door" }>): void {
+  private crossDoor(a: Extract<Action, { kind: "cross_door" }>): void {
     this.add("door.requested", "runtime", { door: a.door, goal: a.goal, key: a.key, params: a.params });
     const finish = (ok: boolean, result: Json, versions: Versions = a.versions) =>
       this.add("door.finished", "runtime", { door: a.door, goal: a.goal, key: a.key, ok, result, replayed: false, versions });
@@ -326,10 +432,10 @@ export class Sim {
     }
     switch (a.door) {
       case "open-pr": {
-        const { tree, head } = this.branch!;
+        const { tree } = this.branch!;
         if (!this.pr) this.pr = { number: 1, state: "open", ready: false, comments: [], tree };
         this.pr.tree = tree;
-        return void finish(true, { pr: 1, tree }, { ...a.versions, ...(head !== undefined ? { head } : {}) });
+        return void finish(true, { pr: 1, tree });
       }
       case "update-branch": {
         if (this.branchBase === this.base) return void finish(true, { summary: `already contains ${this.base}` });
@@ -341,92 +447,92 @@ export class Sim {
         const { head: _merged, ...rest } = this.branch!; // the merge is a new commit
         this.branch = { ...rest, tree };
         this.branchBase = this.base;
-        return void finish(true, { summary: `merged ${this.base}` }, { code: tree, base: this.base, tree });
+        return void finish(true, { summary: `merged ${this.base}` }, { base: this.base, tree });
       }
       case "mark-ready":
         this.pr!.ready = true;
         return void finish(true, { pr: 1 });
-      case "label":
-        return void finish(true, { label: "triage:accept" });
+      case "comment":
+        this.comments.push(a.versions.answer ?? "?");
+        return void finish(true, { summary: "ok · 1 comment" });
     }
     throw new Error(`unknown door ${a.door}`);
   }
 
-  /** A builder resolving the conflict: merges the base with a new diff (and a new tree, unless `tree` names the one it comes back to). */
+  /** A coder resolving the conflict: merges the base with a new diff (and a new tree, unless `tree` names the one it comes back to). */
   agentMergeBase(tree?: string): void {
     this.branch = { diff: this.diff(), tree: tree ?? this.tree() };
     this.branchBase = this.base;
     this.conflict = null;
   }
+
+  /** One short line per entry: `<kind> <summary>`, text hashes as `H<n>`. */
+  summary(e: Entry): string {
+    const vs = (v: Versions) => JSON.stringify(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.name(x)])));
+    switch (e.kind) {
+      case "observed": {
+        // a branch's head is a commit id the goldens don't print
+        const v =
+          e.data.name === "branch" && e.data.value !== null && typeof e.data.value === "object" && !Array.isArray(e.data.value)
+            ? Object.fromEntries(Object.entries(e.data.value).filter(([k]) => k !== "head"))
+            : e.data.value;
+        return `observed ${e.data.name} ${typeof v === "string" ? v : JSON.stringify(v)}`;
+      }
+      case "issue.started":
+        return `issue.started ${e.data.policy}`;
+      case "issue.closed":
+        return `issue.closed ${e.data.reason}`;
+      case "policy.migrated":
+        return "policy.migrated";
+      case "run.planned":
+        return `run.planned ${e.data.run} ${e.data.goal}${e.data.from !== undefined ? ` from ${e.data.from}` : ""}: ${e.data.reason}`;
+      case "run.started":
+        return `run.started ${e.data.run}`;
+      case "run.crashed":
+        return `run.crashed ${e.data.run}`;
+      case "run.stopped":
+        return `run.stopped ${e.data.run}`;
+      case "run.ended":
+        return `run.ended ${e.data.status}`;
+      case "evidence": {
+        const version = Object.keys(e.data.version).length > 0 ? ` ${vs(e.data.version)}` : "";
+        return `evidence ${e.data.goal} ${e.data.ok ? "ok" : "failed"} ${vs(e.data.versions)}${version}`;
+      }
+      case "door.requested":
+        return `door.requested ${e.data.key}`;
+      case "door.finished":
+        return `door.finished ${e.data.key} ${e.data.ok ? "ok" : "failed"}`;
+      case "waiting":
+        return `waiting ${e.data.goal} for ${e.data.who}`;
+      case "escalated":
+        return `escalated ${e.data.reason}`;
+      case "decided":
+        return `decided ${e.data.goal} ${e.data.verdict}`;
+      case "finding.raised":
+        return `finding.raised ${e.data.fid}`;
+      case "finding.resolved":
+        return `finding.resolved ${e.data.fid}`;
+      case "question.asked":
+        return "question.asked";
+      case "answered":
+        return "answered";
+      case "run.cost":
+        return "run.cost";
+    }
+  }
 }
 
-const DEFAULT_AGENTS: Record<Capability, Agent> = {
-  writer: ({ sim, run }) => {
-    sim.agentWriteSpec();
-    sim.agentEnd(run);
-  },
-  builder: ({ sim, run }) => {
-    sim.agentCommit();
-    sim.agentCheck(run);
-    sim.agentEnd(run);
-  },
-  judge: ({ sim, run }) => sim.agentEnd(run),
-  decider: ({ sim, run }) => {
-    sim.agentOutcome(run, "accept");
-    sim.agentEnd(run);
-  },
-};
-
-/** One short line per entry: `<kind> <summary>`. */
-export function summary(e: Entry): string {
-  switch (e.kind) {
-    case "observed": {
-      // a branch's head is a commit id the goldens don't print
-      const v = e.data.sensor === "branch" && e.data.value !== null && typeof e.data.value === "object" && !Array.isArray(e.data.value)
-        ? Object.fromEntries(Object.entries(e.data.value).filter(([k]) => k !== "head"))
-        : e.data.value;
-      return `observed ${e.data.sensor} ${typeof v === "string" ? v : JSON.stringify(v)}`;
-    }
-    case "subject.started":
-      return `subject.started ${e.data.policy}`;
-    case "subject.closed":
-      return `subject.closed ${e.data.reason}`;
-    case "policy.migrated":
-      return "policy.migrated";
-    case "run.planned":
-      return `run.planned ${e.data.run} ${e.data.capability} for ${e.data.goal}: ${e.data.reason}`;
-    case "run.started":
-      return `run.started ${e.data.run}`;
-    case "run.crashed":
-      return `run.crashed ${e.data.run}`;
-    case "run.stopped":
-      return `run.stopped ${e.data.run}`;
-    case "run.ended":
-      return `run.ended ${e.data.status}`;
-    case "evidence":
-      return `evidence ${e.data.goal} ${e.data.ok ? "ok" : "failed"} ${JSON.stringify(e.data.versions)}`;
-    case "door.requested":
-      return `door.requested ${e.data.key}`;
-    case "door.finished":
-      return `door.finished ${e.data.key} ${e.data.ok ? "ok" : "failed"}`;
-    case "waiting":
-      return `waiting ${e.data.goal} for ${e.data.who}`;
-    case "escalated":
-      return `escalated ${e.data.reason}`;
-    case "decided":
-      return `decided ${e.data.goal} ${e.data.verdict}`;
-    case "finding.raised":
-      return `finding.raised ${e.data.fid}`;
-    case "finding.resolved":
-      return `finding.resolved ${e.data.fid}`;
-    case "outcome.recorded":
-      return `outcome.recorded ${e.data.outcome}`;
-    case "question.asked":
-      return "question.asked";
-    case "answered":
-      return "answered";
-    case "run.cost":
-      return "run.cost";
+/** What a goal's run does when no script is left: by what the goal makes (SPEC §5). */
+function defaultAgent(g: FlatGoal): Agent {
+  switch (rulesOf(g).makes) {
+    case "code":
+      return ({ sim, run }) => {
+        sim.agentCommit();
+        sim.agentCheck(run);
+        sim.agentEnd(run);
+      };
+    default:
+      return ({ sim, run }) => sim.agentEnd(run);
   }
 }
 

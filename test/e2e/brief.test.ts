@@ -12,9 +12,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
 import { readHistory } from "../../src/kernel/index.ts";
-import { allowedCommands, buildBrief, reworkLinesForTest } from "../../src/runtime/brief.ts";
-import { openRuntime, subjectContext } from "../../src/runtime/repo.ts";
-import { SKILL_MARKER, skillRef } from "../../src/runtime/skills.ts";
+import { buildBrief, reworkLinesForTest } from "../../src/runtime/brief.ts";
+import { issueContext, openRuntime } from "../../src/runtime/repo.ts";
 import { git } from "../../src/util/git.ts";
 import { CliWorld, HAPPY } from "../helpers/cli-world.ts";
 
@@ -28,13 +27,13 @@ afterEach(() => {
 const HOME = 70;
 const TARGET = 4096;
 const SNAPSHOTS = join(import.meta.dir, "briefs");
-const brief = (cw: CliWorld, run: string) => readFileSync(join(cw.home, "runs", run, "brief.md"), "utf8");
-const input = (cw: CliWorld, run: string, file: string) => readFileSync(join(cw.home, "runs", run, "inputs", file), "utf8");
-const inputNames = (cw: CliWorld, run: string) => readdirSync(join(cw.home, "runs", run, "inputs")).sort();
+const brief = (cw: CliWorld, run: string) => readFileSync(join(cw.state, "runs", run, "brief.md"), "utf8");
+const input = (cw: CliWorld, run: string, file: string) => readFileSync(join(cw.state, "runs", run, "inputs", file), "utf8");
+const inputNames = (cw: CliWorld, run: string) => readdirSync(join(cw.state, "runs", run, "inputs")).sort();
 
 function normalise(cw: CliWorld, text: string): string {
   return text
-    .split(cw.home)
+    .split(cw.state)
     .join("<home>")
     .split(cw.repo)
     .join("<repo>")
@@ -120,12 +119,12 @@ const NOTING_JUDGE: ScriptStep[] = [
   { cli: ["handoff", "resume", "check F1 again once the README changes"] },
   { cli: ["end", "ok", "--note", "one note, F1"] },
 ];
-const SECURITY = "overlays:\n  - goals:\n      review: { with: { skills: [review-security] } }\n";
-const roundTwo = () => new CliWorld({ homeLength: HOME, team: SECURITY, agents: { ...HAPPY, builder: [HAPPY.builder![0]!, REWORK_BUILDER], judge: [NOTING_JUDGE, [{ cli: ["end", "ok"] }]] } });
+const SECURITY = { "story.yaml": "policy: story\nextends: story\ngoals:\n  review: { by: reviewer, findings: true, on: code, needs: [tests], rework: code, skills: [flaiwheel-review, review-security] }\n" };
+const roundTwo = () => new CliWorld({ stateLength: HOME, policies: SECURITY, agents: { ...HAPPY, builder: [HAPPY.builder![0]!, REWORK_BUILDER], judge: [NOTING_JUDGE, [{ cli: ["end", "ok"] }]] } });
 
 describe("brief and input-folder snapshots, one per capability (70-character home)", () => {
   test("writer, builder, judge and the PR body's writer of GOLDENS 1", () => {
-    w = new CliWorld({ homeLength: HOME, agents: { ...HAPPY, builder: [[...HAPPY.builder![0]!.slice(0, -1), { cli: ["end", "ok", "--note", "added ok.txt; test.sh passes"] }]] } });
+    w = new CliWorld({ stateLength: HOME, agents: { ...HAPPY, builder: [[...HAPPY.builder![0]!.slice(0, -1), { cli: ["end", "ok", "--note", "added ok.txt; test.sh passes"] }]] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
@@ -135,7 +134,7 @@ describe("brief and input-folder snapshots, one per capability (70-character hom
   }, 60_000);
   test("a decider of triage", () => {
     w = new CliWorld({
-      homeLength: HOME,
+      stateLength: HOME,
       issues: { 1: { title: "Crash on start", labels: [], assignee: null, body: "The app crashes when I start it." } },
       agents: { decider: [[{ cli: ["outcome", "needs-info", "--note", "Which version, and what does the log say?"] }, { cli: ["end", "ok"] }]] },
     });
@@ -145,7 +144,7 @@ describe("brief and input-folder snapshots, one per capability (70-character hom
   test("round 2 of a PR comment: the rework builder, and the judge with flaiwheel-review and review-security", () => {
     w = roundTwo();
     commentRound(w);
-    expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.data as { capability: string }).capability)).toEqual(["writer", "builder", "judge", "writer/pr", "builder", "judge", "writer/pr"]);
+    expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.data as { goal: string }).goal)).toEqual(["writer", "builder", "judge", "writer/pr", "builder", "judge", "writer/pr"]);
     matchSnapshots(w, { "builder-rework": "issue-1-r5", "judge-round-2": "issue-1-r6" });
   }, 90_000);
 });
@@ -153,12 +152,12 @@ describe("brief and input-folder snapshots, one per capability (70-character hom
 describe("the brief is a map of input files (D8)", () => {
   test("a round-2 judge with flaiwheel-review and review-security in a 70-character home: under 4 KB, Rules and How to end whole, the PR comment that caused the rework referenced", () => {
     w = roundTwo();
-    expect(w.home.length).toBe(HOME);
+    expect(w.state.length).toBe(HOME);
     commentRound(w);
     const b = brief(w, "issue-1-r6");
     expectWellFormed(b);
     // both skills by name only, one line each, and nothing else about them
-    expect(b).toContain(`You work in ${join(w.home, "snapshots", "issue-1-r6")}, a read-only checkout`);
+    expect(b).toContain(`You work in ${join(w.state, "snapshots", "issue-1-r6")}, a read-only checkout`);
     expect(b).toContain("\n\nUse the flaiwheel:flaiwheel-review skill.\nUse the flaiwheel:review-security skill.\n\nThen read, in this order");
     expect(b).not.toContain("every open finding is resolved"); // flaiwheel-review's Done when
     // the doors are denied and the brief says why; the judge's Bash runs read-only commands and the checks
@@ -220,14 +219,9 @@ describe("the brief is a map of input files (D8)", () => {
     expect(repo).toContain("## Orientation docs\n\nnone\n");
   }, 60_000);
 
-  test("the decider's command line names no check: it reads no repo and runs none", () => {
-    expect(allowedCommands("decider")).not.toContain("check <name>");
-    expect(allowedCommands("builder")).toContain("check <name>");
-  });
-
   test("the skills a goal names and its do: text; run.started records mode named (scripted)", () => {
-    const team = 'overlays:\n  - goals:\n      review: { with: { skills: [review-security], do: "Look hard at input handling." } }\n';
-    w = new CliWorld({ agents: HAPPY, team });
+    const review = 'policy: story\nextends: story\ngoals:\n  review: { by: reviewer, findings: true, on: code, needs: [tests], rework: code, skills: [flaiwheel-review, review-security], do: "Look hard at input handling." }\n';
+    w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": review } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
@@ -235,7 +229,7 @@ describe("the brief is a map of input files (D8)", () => {
     const b = brief(w, "issue-1-r3");
     expect(b).toContain("\n\nLook hard at input handling.\n\nUse the flaiwheel:flaiwheel-review skill.\nUse the flaiwheel:review-security skill.\n\n");
     const started = w.entries().find((e) => e.kind === "run.started" && e.data.run === "issue-1-r3")!;
-    const skills = (started.data as { skills: { name: string; from: string; hash: string; mode: string }[] }).skills;
+    const skills = (started.data as unknown as { skills: { name: string; from: string; hash: string; mode: string }[] }).skills;
     expect(skills.map((s) => [s.name, s.from, s.mode])).toEqual([
       ["flaiwheel-review", "built-in", "named"],
       ["review-security", "built-in", "named"],
@@ -244,8 +238,8 @@ describe("the brief is a map of input files (D8)", () => {
   }, 60_000);
 
   test("a do: text over 600 bytes: its first 300 in the brief, the whole in do.md", () => {
-    const team = `overlays:\n  - goals:\n      spec: { with: { do: "${"Mind the edge cases. ".repeat(450)}END-OF-DO" } }\n`;
-    w = new CliWorld({ agents: HAPPY, team, homeLength: HOME });
+    const spec = `policy: story\nextends: story\ngoals:\n  spec: { by: writer, files: [spec.md], skills: [flaiwheel-spec], do: "${"Mind the edge cases. ".repeat(450)}END-OF-DO" }\n`;
+    w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": spec }, stateLength: HOME });
     w.tick();
     const b = brief(w, "issue-1-r1");
     expectWellFormed(b);
@@ -269,40 +263,26 @@ describe("the brief is a map of input files (D8)", () => {
     expect(note).toMatch(/^cannot launch issue-1-r1: the brief is \d+ bytes, over 8 KB \(8192\)$/);
     expect(w.kinds()).toContain("run.planned");
     expect(w.kinds()).not.toContain("run.started");
-    expect(existsSync(join(w.home, "runs", "issue-1-r1", "brief.md"))).toBe(false);
-    expect(existsSync(join(w.home, "snapshots", "issue-1-r1"))).toBe(false);
+    expect(existsSync(join(w.state, "runs", "issue-1-r1", "brief.md"))).toBe(false);
+    expect(existsSync(join(w.state, "snapshots", "issue-1-r1"))).toBe(false);
   }, 60_000);
 
   test("the builder's skill is in its run's plugin folder, outside the worktree, and never reaches a commit", () => {
     w = new CliWorld({ agents: HAPPY });
     w.tick();
-    const wt = join(w.home, "worktrees", "issue-1");
+    const wt = join(w.state, "worktrees", "issue-1");
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
-    const plugin = join(w.home, "runs", "issue-1-r2", "plugin");
+    const plugin = join(w.state, "runs", "issue-1-r2", "plugin");
     expect(JSON.parse(readFileSync(join(plugin, ".claude-plugin", "plugin.json"), "utf8")).name).toBe("flaiwheel");
     expect(readdirSync(join(plugin, "skills"))).toEqual(["flaiwheel-build"]);
     expect(readFileSync(join(plugin, "skills", "flaiwheel-build", "SKILL.md"), "utf8")).toContain("name: flaiwheel-build");
-    expect(brief(w, "issue-1-r2")).toContain(`\n${`Use the ${skillRef("flaiwheel-build")} skill.`}\n`);
+    expect(brief(w, "issue-1-r2")).toContain(`\n${"Use the flaiwheel:flaiwheel-build skill."}\n`);
     expect(existsSync(join(wt, ".claude"))).toBe(false);
     expect(git(["diff", "--name-only", "main", "story/issue-1"], { cwd: w.repo })).toBe("ok.txt");
     // the writer's plugin holds flaiwheel-spec; nothing was installed into the subject folder
-    expect(existsSync(join(w.home, "runs", "issue-1-r1", "plugin", "skills", "flaiwheel-spec", "SKILL.md"))).toBe(true);
-    expect(existsSync(join(w.home, "subjects", "issue-1", ".claude"))).toBe(false);
-  }, 60_000);
-
-  test("an earlier version's marked skill folder in the subject folder is removed at the next writer's or decider's launch", () => {
-    w = new CliWorld({
-      issues: { 1: { title: "Crash on start", labels: [], assignee: null, body: "The app crashes." } },
-      agents: { decider: [[{ cli: ["outcome", "accept", "--note", "ok"] }, { cli: ["end", "ok"] }]] },
-    });
-    const subject = join(w.home, "subjects", "issue-1");
-    mkdirSync(join(subject, ".claude", "skills", "flaiwheel-decide"), { recursive: true });
-    writeFileSync(join(subject, ".claude", "skills", "flaiwheel-decide", ".gitignore"), `${SKILL_MARKER}\n*\n`);
-    mkdirSync(join(subject, ".claude", "skills", "theirs"), { recursive: true });
-    w.tick();
-    expect(existsSync(join(subject, ".claude", "skills", "flaiwheel-decide"))).toBe(false);
-    expect(existsSync(join(subject, ".claude", "skills", "theirs"))).toBe(true);
+    expect(existsSync(join(w.state, "runs", "issue-1-r1", "plugin", "skills", "flaiwheel-spec", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(w.state, "subjects", "issue-1", ".claude"))).toBe(false);
   }, 60_000);
 
   test("a repo's .flaiwheel/skills overrides a built-in: its files go into the plugin, the brief names it the same way, never its text", () => {
@@ -314,11 +294,11 @@ describe("the brief is a map of input files (D8)", () => {
     const b = brief(w, "issue-1-r1");
     expect(b).toContain("\nUse the flaiwheel:flaiwheel-spec skill.\n");
     for (const t of ["OUR-SPEC-METHOD", "Our way to spec", "ours is done"]) expect(b).not.toContain(t);
-    const inPlugin = join(w.home, "runs", "issue-1-r1", "plugin", "skills", "flaiwheel-spec");
+    const inPlugin = join(w.state, "runs", "issue-1-r1", "plugin", "skills", "flaiwheel-spec");
     expect(readFileSync(join(inPlugin, "SKILL.md"), "utf8")).toContain("OUR-SPEC-METHOD");
     expect(readFileSync(join(inPlugin, "TEMPLATE.md"), "utf8")).toBe("ours\n");
     const started = w.entries().find((e) => e.kind === "run.started")!;
-    expect((started.data as { skills: { from: string }[] }).skills[0]!.from).toBe("repo");
+    expect((started.data as unknown as { skills: { from: string }[] }).skills[0]!.from).toBe("repo");
   }, 60_000);
 
   test("answers.md: a question with its answer, first in the reading order; history.md: each earlier run with its whole note", () => {
@@ -339,7 +319,7 @@ describe("the brief is a map of input files (D8)", () => {
 
   test("a failed check: one Rework line with the tree, the log path and its tail in rework.md", () => {
     const failing: ScriptStep[] = [{ write: { path: "ok.txt", content: "nope\n" } }, { commit: "add ok.txt" }, { cli: ["end", "ok"] }];
-    w = new CliWorld({ agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] }, homeLength: HOME });
+    w = new CliWorld({ agents: { ...HAPPY, builder: [failing, HAPPY.builder![0]!] }, stateLength: HOME });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
@@ -352,7 +332,7 @@ describe("the brief is a map of input files (D8)", () => {
     const rework = input(w, "issue-1-r3", "rework.md");
     expect(rework).toMatch(/## Check `tests` failed at tree [0-9a-f]{40}\n\ntests failed \(exit 1\)\n\nIts whole log: .*issue-1-tests-1\.log\n/);
     expect(rework).toContain("Its last 100 lines (data):\n\n~~~\n");
-    expect(statSync(join(w.home, "runs", "issue-1-r3", "inputs", "rework.md")).mode & 0o222).toBe(0);
+    expect(statSync(join(w.state, "runs", "issue-1-r3", "inputs", "rework.md")).mode & 0o222).toBe(0);
   }, 60_000);
 
   test("deterministic: the same journal gives the same text", () => {
@@ -361,11 +341,11 @@ describe("the brief is a map of input files (D8)", () => {
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
     const rt = openRuntime(w.env(), w.repo);
-    const ctx = subjectContext(rt, "issue-1");
+    const ctx = issueContext(rt, "issue-1");
     const r2 = readHistory(ctx.journal.entries).runById.get("issue-1-r2")!;
-    const cwd = join(w.home, "worktrees", "issue-1");
+    const cwd = join(w.state, "worktrees", "issue-1");
     const text = buildBrief(rt, ctx, r2, cwd);
-    expect(text).toBe(buildBrief(rt, subjectContext(rt, "issue-1"), r2, cwd));
+    expect(text).toBe(buildBrief(rt, issueContext(rt, "issue-1"), r2, cwd));
     expect(text).toContain("\nUse the flaiwheel:flaiwheel-build skill.\n");
     expect(text).toContain("\nBash runs anything in your worktree but the door commands named in Rules, which are denied.\n");
   }, 60_000);

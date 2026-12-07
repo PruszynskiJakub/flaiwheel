@@ -1,13 +1,11 @@
 /** `policy explain` (SPEC §11): the flattened graph in graph order, as in GOLDENS scenario 15. Pure. */
 import type { FlatGoal } from "../schema/index.ts";
 import { OBSERVATIONS } from "../vocab/observations/index.ts";
-import { TRIGGERS } from "../vocab/triggers/index.ts";
+import { STARTS } from "../vocab/starts/index.ts";
 import type { PredicateInputs } from "../vocab/types.ts";
 import { condText, evalCond, parsePinnedIf } from "./expr.ts";
+import { impliedOf, makesOf, recordedAt } from "./keywords.ts";
 import { getPolicy } from "./load.ts";
-import { producerRules, producerText } from "./producers.ts";
-import { skillsOf } from "./skills.ts";
-import { defaultSkillOf } from "../vocab/capabilities/index.ts";
 import type { LoadResult } from "./types.ts";
 
 export interface ExplainOptions {
@@ -15,15 +13,16 @@ export interface ExplainOptions {
   paths?: string[];
   /** Issue labels to decide `labels`; absent: unknown. */
   labels?: string[];
-  /** The repo's base branch, for wakes. Default `main`. */
+  /** The home's base branch, for wakes. Default `main`. */
   base?: string;
 }
 
 export type ExplainResult = { ok: true; text: string } | { ok: false; error: string };
 
-/** Column starts: #, goal, producer, on / needs, makes, source, notes. */
-const COLS = [0, 4, 24, 54, 87, 98, 113] as const;
-const ON_WIDTH = COLS[4] - COLS[3];
+/** Column starts: #, goal, made by, on / needs, makes, source, notes (GOLDENS 15). */
+const COLS = [0, 4, 24, 54, 94, 104, 135] as const;
+/** on / needs wraps so that one space is left before the makes column. */
+const ON_WIDTH = COLS[4] - COLS[3] - 1;
 
 function mark(v: boolean | undefined): string {
   return v === true ? "✓" : v === false ? "✗" : "?";
@@ -57,21 +56,31 @@ function wrap(text: string, width: number): string[] {
   return lines;
 }
 
-function onNeedsText(g: FlatGoal, byName: ReadonlyMap<string, FlatGoal>, off: ReadonlySet<string>): string {
-  const rules = producerRules(g.producer);
+/** `by coder: commits`, `by reviewer: findings`, `by writer: spec.md`, `door open-pr`. */
+function madeBy(g: FlatGoal): string {
+  if (g.keyword !== "by") return `${g.keyword} ${g.target}`;
+  const what = [g.delivers?.commits ? "commits" : "", g.delivers?.findings ? "findings" : "", ...(g.delivers?.files ?? [])].filter((x) => x !== "");
+  return `by ${g.target}: ${what.join(", ")}`;
+}
+
+function onNeedsText(g: FlatGoal, goals: readonly FlatGoal[], off: ReadonlySet<string>): string {
+  const byName = new Map(goals.map((x) => [x.name, x]));
   const on = g.on.map((t) => {
     if (t === "base") return "base";
     const target = byName.get(t);
-    const tr = target ? producerRules(target.producer) : null;
-    const view = tr && rules ? rules.reads[tr.product] : undefined;
-    return view === "diff" || view === "tree" || view === "hash" ? `${t} (${view})` : t;
+    const at = target ? recordedAt(g, target) : null;
+    return at === "diff" || at === "tree" || at === "hash" ? `${t} (${at})` : t;
   });
   const needs = g.needs.filter((n) => !off.has(n));
   const parts: string[] = [];
   if (on.length > 0) parts.push(`on ${on.join(", ")}`);
   if (needs.length > 0) parts.push(`needs ${needs.join(", ")}`);
   let text = parts.join(", ");
-  if (rules?.implied && rules.implied.length > 0) text += `${text ? "; " : ""}implied: ${rules.implied.join(", ")}`;
+  const implied = impliedOf(g);
+  if (implied.length > 0) {
+    const code = goals.find((x) => makesOf(x) === "code")?.name ?? "code";
+    text += `${text ? "; " : ""}implied: ${implied.map((v) => `${code} (${v})`).join(", ")}`;
+  }
   return text;
 }
 
@@ -83,11 +92,10 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
     return { ok: false, error: [`${name} is refused:`, ...why].join("\n") };
   }
   const g = p.graph;
-  const inputs: PredicateInputs = { policy: g.policy, extends: g.extends ?? [] };
+  const inputs: PredicateInputs = { policy: g.policy, extends: g.extends };
   if (opts.paths) inputs.paths = opts.paths;
   if (opts.labels) inputs.labels = opts.labels;
 
-  const byName = new Map(g.goals.map((x) => [x.name, x]));
   const ifState = new Map<string, { conds: ReturnType<typeof parsePinnedIf>; values: (boolean | undefined)[] }>();
   const off = new Set<string>();
   for (const goal of g.goals) {
@@ -98,46 +106,26 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
     if (values.includes(false)) off.add(goal.name);
   }
 
-  const applied = p.overlays.filter((o) => o.state === "applied");
   const out: string[] = [];
-  out.push(`${g.policy} (${g.goals.length} goals) from ${[...g.sources, ...applied.map((o) => o.header)].join(", ")}`);
+  const sources = [...g.sources].reverse();
+  out.push(`${g.policy} (${g.goals.length} goals) from ${sources.join(", extends ")}`);
   out.push("");
-  out.push(layout([" #", "goal", "producer", "on / needs", "makes", "source", ""]));
+  out.push(layout([" #", "goal", "made by", "on / needs", "makes", "source", "notes"]));
 
   g.goals.forEach((goal, i) => {
-    const rules = producerRules(goal.producer);
     const notes: string[] = [];
     const st = ifState.get(goal.name);
     if (st) {
       const shown = st.conds.map((c, k) => `${condText(c)} ${mark(st.values[k])}`).join(", ");
-      if (off.has(goal.name)) notes.push(`off (${shown})`);
-      else if (st.values.includes(undefined)) notes.push(`if ${shown}`);
+      notes.push(off.has(goal.name) ? `off (${shown})` : `if ${shown}`);
     }
-    const more: string[] = [];
-    if (goal.rework) more.push(`rework ${goal.rework}`);
-    if (goal.peopleLast) more.push(`people last: after ${goal.peopleLast.join(", ")}`);
-    // an observation that waits on flaiwheel's own subjects has no wait limit (fanout-goals §4.6)
-    const ownSubjects = goal.producer.kind === "observe" && OBSERVATIONS[goal.producer.name]?.waitsOnSubjects === true;
-    if (!goal.rework && goal.producer.kind === "observe" && !ownSubjects && p.limitsText.wait) more.push(`wait ${p.limitsText.wait}`);
-    if (more.length > 0) notes.push(more.join(", "));
-    // a by: goal's skills, only where they differ from its capability's default (SPEC §11)
-    if (goal.producer.kind === "by") {
-      const skills = skillsOf(goal);
-      if (skills.length !== 1 || skills[0] !== defaultSkillOf(goal.producer.name)) notes.push(`skills: ${skills.join(", ")}`);
-    }
+    if (goal.rework) notes.push(`rework ${goal.rework}`);
+    if (goal.peopleLast) notes.push(`people last: after ${goal.peopleLast.join(", ")}`);
+    if (!goal.rework && goal.keyword === "observe" && p.limitsText.wait) notes.push(`wait ${p.limitsText.wait}`);
+    if (goal.skills && goal.skills.length > 0) notes.push(`skills: ${goal.skills.join(", ")}`);
 
-    const lines = wrap(onNeedsText(goal, byName, off), ON_WIDTH);
-    out.push(
-      layout([
-        String(i + 1).padStart(2),
-        goal.name,
-        producerText(goal.producer),
-        lines[0]!,
-        rules?.product ?? "?",
-        goal.source.join(" + "),
-        notes.join("; "),
-      ]),
-    );
+    const lines = wrap(onNeedsText(goal, g.goals, off), ON_WIDTH);
+    out.push(layout([String(i + 1).padStart(2), goal.name, madeBy(goal), lines[0]!, makesOf(goal) ?? "?", goal.source, notes.join("; ")]));
     for (const more of lines.slice(1)) out.push(layout(["", "", "", more]));
   });
 
@@ -151,25 +139,13 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
   out.push(`done: ${g.done.join(", ")} · limits: ${limits.join(", ") || "none"}`);
 
   const wakes: string[] = [];
-  if (g.starts) for (const t of Object.keys(g.starts)) wakes.push(TRIGGERS[t]?.wake ?? t);
+  if (g.starts) for (const s of Object.keys(g.starts)) wakes.push(STARTS[s]?.wake ?? s);
   if (g.goals.some((x) => x.on.includes("base"))) wakes.push(`base ${opts.base ?? "main"}`);
-  if (g.goals.some((x) => producerRules(x.producer)?.product === "code")) wakes.push("branch story/<subject>");
+  if (g.goals.some((x) => makesOf(x) === "code")) wakes.push("branch story/<issue>");
   for (const x of g.goals) {
-    const w = x.producer.kind === "observe" ? OBSERVATIONS[x.producer.name]?.wake : undefined;
+    const w = x.keyword === "observe" ? OBSERVATIONS[x.target]?.wake : undefined;
     if (w && !wakes.includes(w)) wakes.push(w);
   }
   out.push(`wakes: ${wakes.join(", ") || "none"}`);
-
-  const ov = p.overlays.map((o) => {
-    if (o.state === "skipped") return `${o.label} skipped (missing hook ${o.missing.join(", ")})`;
-    if (o.state === "off") {
-      const why = o.decided.filter((d) => !d.value).map((d) => `${d.text} ✗`);
-      return `${o.label} off (${why.join(", ") || "its if doesn't parse"})`;
-    }
-    if (o.dynamicIf.length === 0) return `${o.label} applied`;
-    const conds = parsePinnedIf(o.dynamicIf);
-    return `${o.label} applied (${conds.map((c) => `${condText(c)} ${mark(evalCond(c, inputs))}`).join(", ")})`;
-  });
-  out.push(`overlays: ${ov.join("; ") || "none"}`);
   return { ok: true, text: out.join("\n") };
 }

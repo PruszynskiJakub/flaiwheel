@@ -1,6 +1,6 @@
 import type { PredicateModule } from "../types.ts";
 
-/** `policy(name)`: the subject's policy is this one. */
+/** `policy(name)`: the issue's policy is this one. */
 export const policy: PredicateModule = {
   name: "policy",
   type: "bool",

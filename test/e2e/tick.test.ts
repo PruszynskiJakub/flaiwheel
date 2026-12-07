@@ -107,7 +107,7 @@ describe("golden 1: story-happy", () => {
     expect(w.forge().list().map((p) => [p.number, p.state, p.draft])).toEqual([[1, "merged", false]]);
     expect(w.forge().get(1).body).toBe("## Summary\n\nAdds ok.txt, so test.sh passes.\n\n---\n\nCloses #1.\n\nOpened by flaiwheel for issue-1.\n");
     expect(w.waitingMd()).toBe("");
-    expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.kind === "run.started" ? e.data.capability : ""))).toEqual([
+    expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.kind === "run.started" ? e.data.goal : ""))).toEqual([
       "writer",
       "builder",
       "judge",
@@ -115,8 +115,8 @@ describe("golden 1: story-happy", () => {
     ]);
     expect(w.ok(["status"])).toEqual(["issue-1  story  closed merged"]);
     // the judge's snapshot is gone after its run; the builder's worktree stays
-    expect(existsSync(`${w.home}/snapshots/issue-1-r3`)).toBe(false);
-    expect(existsSync(`${w.home}/worktrees/issue-1`)).toBe(true);
+    expect(existsSync(`${w.state}/snapshots/issue-1-r3`)).toBe(false);
+    expect(existsSync(`${w.state}/worktrees/issue-1`)).toBe(true);
   }, 60_000);
 });
 
@@ -171,7 +171,7 @@ describe("crash and replay (GOLDENS 5)", () => {
 describe("time stop (GOLDENS 8)", () => {
   test("a run past the time limit is killed and stopped; the escalation approved, the goal is planned again", () => {
     w = new CliWorld({
-      team: "overlays:\n  - limits: { time: 2s }\n",
+      policies: { "story.yaml": "policy: story\nextends: story\nlimits: { time: 2s }\n" },
       agents: { ...HAPPY, builder: [[{ sleep: 5000 }], HAPPY.builder![0]!] },
     });
     w.tick();
@@ -237,7 +237,7 @@ describe("authority (GOLDENS 7)", () => {
 describe("reconcile (SPEC §12 step 2)", () => {
   async function killTickMidRun(world: CliWorld, run: string): Promise<number> {
     const proc = Bun.spawn([process.execPath, CLI, "tick"], { cwd: world.repo, env: world.env(), stdout: "ignore", stderr: "ignore" });
-    const pidFile = `${world.home}/runs/${run}/pid`;
+    const pidFile = `${world.state}/runs/${run}/pid`;
     for (let i = 0; i < 200 && !existsSync(pidFile); i++) await Bun.sleep(50);
     await Bun.sleep(300); // the script's `sh` step is running
     expect(world.kinds().at(-1)).toBe("run.started");
@@ -264,7 +264,7 @@ describe("reconcile (SPEC §12 step 2)", () => {
   }, 60_000);
 
   test("a live run past the time limit is killed and stopped by the next tick", async () => {
-    w = new CliWorld({ team: "overlays:\n  - limits: { time: 2s }\n", agents: { ...HAPPY, builder: [[{ sh: "sleep 60" }]] } });
+    w = new CliWorld({ policies: { "story.yaml": "policy: story\nextends: story\nlimits: { time: 2s }\n" }, agents: { ...HAPPY, builder: [[{ sh: "sleep 60" }]] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const pid = await killTickMidRun(w, "issue-1-r2");
@@ -299,7 +299,7 @@ describe("reconcile (SPEC §12 step 2)", () => {
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const t = w.tick();
-    const atEnd = readFileSync(`${w.home}/runs/issue-1-r2/head-at-end`, "utf8").trim();
+    const atEnd = readFileSync(`${w.state}/runs/issue-1-r2/head-at-end`, "utf8").trim();
     const head = git(["rev-parse", "story/issue-1"], { cwd: w.repo }).trim();
     expect(atEnd).not.toBe(head);
     expect(git(["log", "-1", "--format=%s", atEnd], { cwd: w.repo }).trim()).toBe("add ok.txt");

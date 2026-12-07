@@ -1,5 +1,5 @@
 /** `policy check` (SPEC §11): the load checks of §4.2 as a report. Pure. */
-import { TRIGGERS } from "../vocab/triggers/index.ts";
+import { STARTS } from "../vocab/starts/index.ts";
 import type { LoadResult } from "./types.ts";
 
 export function renderCheck(result: LoadResult): string {
@@ -17,11 +17,9 @@ export function renderCheck(result: LoadResult): string {
     if (p.base) parts.push("base");
     else if (p.graph?.starts) {
       const [t, params] = Object.entries(p.graph.starts)[0]! as [string, Record<string, unknown>];
-      parts.push(`starts ${t} (${TRIGGERS[t]?.describe(params) ?? "?"})`);
+      parts.push(`starts ${t} (${STARTS[t]?.describe(params) ?? "?"})`);
     }
-    const applied = p.overlays.filter((o) => o.state === "applied").map((o) => o.label);
-    parts.push(`overlays: ${applied.join(", ") || "none"}`);
-    out.push(`  ${p.name.padEnd(w)}${parts.join(" · ")}  (${p.file})`);
+    out.push(`  ${p.name.padEnd(w)}${parts.join(" · ")}  (${p.source})`);
   }
   if (result.refusals.length > 0) {
     out.push("", "refused:");

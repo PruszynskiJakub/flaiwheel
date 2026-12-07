@@ -1,15 +1,14 @@
 /**
  * Registry of adapters. Repo adapters: one line per repo.yaml `kind`, for the tracker and the forge. repo.yaml
  * accepts exactly these kinds (`TRACKER_KINDS`, `FORGE_KINDS` in src/schema/files.ts; a test keeps them equal).
- * The remote has no kind in repo.yaml (`remote: <name>`), so it is built directly. Harnesses: one line per crew.yaml
- * `harness`, adding how it is built to its traits (`HARNESS_TRAITS` in src/adapters/harness.ts, which the schema's
- * `HARNESSES` derives from).
+ * The remote has no kind in repo.yaml (`remote: <name>`), so it is built directly. Harnesses: one line per executor
+ * `harness` (SPEC §3), adding how it is built to its traits (`HARNESS_TRAITS` in src/adapters/harness.ts).
  */
 import { join } from "node:path";
-import type { ForgeKind, HarnessName, RepoFile, TrackerKind } from "../schema/index.ts";
+import type { ForgeKind, RepoFile, TrackerKind } from "../schema/index.ts";
 import type { Forge } from "./forge.ts";
 import { LocalForge } from "./forge-local.ts";
-import { HARNESS_TRAITS, type Harness, type HarnessTraits } from "./harness.ts";
+import { HARNESS_TRAITS, type Harness, type HarnessName, type HarnessTraits } from "./harness.ts";
 import { ClaudeHarness } from "./harness-claude.ts";
 import { ScriptedHarness } from "./harness-scripted.ts";
 import type { Remote } from "./remote.ts";
@@ -17,10 +16,10 @@ import { LocalRemote } from "./remote-local.ts";
 import type { Tracker } from "./tracker.ts";
 import { LocalTracker } from "./tracker-local.ts";
 
-/** Where a repo's adapters live: its main checkout and flaiwheel's home. */
+/** Where a home's adapters live: its main checkout and its state folder. */
 export interface AdapterSite {
   repo: string;
-  home: string;
+  state: string;
 }
 
 export const TRACKERS: Readonly<Record<TrackerKind, (site: AdapterSite, tracker: RepoFile["tracker"]) => Tracker>> = {
@@ -28,7 +27,7 @@ export const TRACKERS: Readonly<Record<TrackerKind, (site: AdapterSite, tracker:
 };
 
 export const FORGES: Readonly<Record<ForgeKind, (site: AdapterSite, forge: RepoFile["forge"]) => Forge>> = {
-  local: (site) => new LocalForge(site.home),
+  local: (site) => new LocalForge(site.state),
 };
 
 /** The adapters a repo context carries. */
@@ -70,9 +69,9 @@ export interface HarnessEntry extends HarnessTraits {
 }
 
 /** The harness registry, in `HARNESS_TRAITS` order. */
-export const HARNESS_REGISTRY: readonly HarnessEntry[] = HARNESS_TRAITS.map((t) => ({ ...t, build: HARNESS_BUILDERS[t.name] }));
+export const HARNESS_REGISTRY: readonly HarnessEntry[] = HARNESS_TRAITS.map((t) => ({ ...t, build: HARNESS_BUILDERS[t.name as HarnessName] }));
 
-/** The registry entry of the harness a crew line names; undefined for a name no line has. */
+/** The registry entry of the harness an executor definition names; undefined for a name no line has. */
 export function harnessEntry(name: string): HarnessEntry | undefined {
   return HARNESS_REGISTRY.find((e) => e.name === name);
 }

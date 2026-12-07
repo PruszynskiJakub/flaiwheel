@@ -16,6 +16,6 @@ export const prCommentsResolved: ObservationModule = {
     const open = Value.parse(value).open;
     return open.length > 0 ? `${open.length} open: ${open.join(", ")}` : "0 open";
   },
-  product: "fact",
+  makes: "value",
   reads: {},
 };

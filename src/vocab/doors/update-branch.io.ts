@@ -1,10 +1,10 @@
 /**
- * update-branch, IO half (SPEC §8): fetch the base, merge it into the branch in the subject's worktree, push.
- * Already contains the base: ok, no change (nothing pushed). A conflict aborts the merge and fails with the conflicted paths.
- * The branch tree after the merge goes into `door.finished.versions` (NOTES.md, chunk 3).
+ * update-branch, IO half (SPEC §8): fetch the base, merge it (`--no-ff`) into the branch in the issue's worktree, push
+ * the merge commit by sha. Already contains the base: ok, no change (nothing pushed). A conflict aborts the merge and
+ * fails with the conflicting paths. The branch tree after the merge goes into `door.finished.versions` (NOTES.md).
  */
 import type { Versions } from "../../schema/index.ts";
-import { baseRef, storyBranch, type DoorEffect, type DoorOutcome, type DoorRequest, type SubjectContext } from "../context.io.ts";
+import { baseRef, storyBranch, type DoorEffect, type DoorResult, type DoorRequest, type IssueContext } from "../context.io.ts";
 import { git, gitRaw, revParse, treeOf } from "../../util/git.ts";
 import { branchExists, ensureWorktree } from "../../util/worktree.ts";
 
@@ -18,22 +18,22 @@ export function withTree(versions: Versions, newTree: string): Versions {
 }
 
 /** The base sha to merge: the one the kernel saw (`versions.base`), fetched so it is present locally. */
-function baseSha(ctx: SubjectContext, req: DoorRequest): string {
+function baseSha(ctx: IssueContext, req: DoorRequest): string {
   const fetched = ctx.remote.fetchBase(ctx.config.base);
   return req.versions.base ?? fetched;
 }
 
-function fail(req: DoorRequest, error: string, extra: Record<string, string[]> = {}): DoorOutcome {
+function fail(req: DoorRequest, error: string, extra: Record<string, string[]> = {}): DoorResult {
   return { ok: false, result: { error, ...extra }, versions: req.versions };
 }
 
-function done(req: DoorRequest, tree: string, base: string, summary: string, merged: boolean): DoorOutcome {
+function done(req: DoorRequest, tree: string, base: string, summary: string, merged: boolean): DoorResult {
   return { ok: true, result: { summary, base, tree, merged }, versions: { ...withTree(req.versions, tree), base } };
 }
 
 export const updateBranchEffect: DoorEffect = {
-  lookup(ctx, req) {
-    const branch = storyBranch(ctx.subject);
+  async lookup(ctx, req) {
+    const branch = storyBranch(ctx.issue);
     if (!branchExists(ctx.repo, branch)) return undefined;
     const base = baseSha(ctx, req);
     const r = ctx.remote;
@@ -42,8 +42,8 @@ export const updateBranchEffect: DoorEffect = {
     return done(req, treeOf(ctx.repo, `refs/heads/${branch}`), base, `already contains ${base}`, false);
   },
 
-  effect(ctx, req) {
-    const branch = storyBranch(ctx.subject);
+  async effect(ctx, req) {
+    const branch = storyBranch(ctx.issue);
     if (!branchExists(ctx.repo, branch)) return fail(req, `no branch ${branch}`);
     const base = baseSha(ctx, req);
     const r = ctx.remote;
@@ -53,9 +53,9 @@ export const updateBranchEffect: DoorEffect = {
       return done(req, treeOf(ctx.repo, head), base, `already contains ${base}`, false);
     }
     // the merge is pushed, so everything under it must be on the remote already (pushed by open-pr through the
-    // wall); a local commit the remote lacks would reach it unscanned
+    // forbid scan); a local commit the remote lacks would reach it unscanned
     if (r.head(branch) !== head) return fail(req, `${branch} has commits open-pr has not pushed`);
-    const wt = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.subject), branch, baseRef(ctx));
+    const wt = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.issue), branch, baseRef(ctx));
     const m = gitRaw(["merge", "--no-edit", "--no-ff", "-m", `Merge ${ctx.config.base} into ${branch}`, base], { cwd: wt });
     if (m.code !== 0) {
       const conflicts = git(["diff", "--name-only", "--diff-filter=U"], { cwd: wt })

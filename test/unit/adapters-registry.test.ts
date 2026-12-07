@@ -6,11 +6,11 @@ import { describe, expect, test } from "bun:test";
 import { FORGES, repoAdapters, TRACKERS } from "../../src/adapters/registry.ts";
 import { FORGE_KINDS, RepoFile, TRACKER_KINDS } from "../../src/schema/index.ts";
 
-const TRACKER_METHODS = ["list", "read", "get", "addLabel", "addComment"];
-const FORGE_METHODS = ["read", "forSubject", "open", "addKey", "markReady", "merge", "comment", "resolve"];
+const TRACKER_METHODS = ["list", "read", "get", "comment"];
+const FORGE_METHODS = ["read", "forIssue", "open", "addKey", "markReady", "merge", "comment", "resolve"];
 const REMOTE_METHODS = ["trackingRef", "fetch", "fetchBase", "head", "pushCommit", "contains", "commitOnBase"];
 
-const site = { repo: "/nowhere/repo", home: "/nowhere/home" };
+const site = { repo: "/nowhere/repo", state: "/nowhere/state" };
 const config = RepoFile.parse({ owner: "you" });
 
 function hasMethods(o: object, names: string[]): string[] {

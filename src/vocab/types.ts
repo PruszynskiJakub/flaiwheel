@@ -1,187 +1,80 @@
 /**
- * The fixed interfaces of vocabulary modules (SPEC §5). Pure declarations: effects and sensors
- * that do IO live in `*.io.ts` halves, added in later chunks.
+ * The fixed interfaces of vocabulary modules (SPEC §5). Pure declarations: door effects and the reads of the world
+ * that do IO live in `*.io.ts` halves (src/vocab/context.io.ts holds their contracts).
  */
 import type { z } from "zod";
-import type { Capability, Json, Versions } from "../schema/common.ts";
+import type { FlatGoal, Json } from "../schema/index.ts";
 
-/** What a producer makes (SPEC §5, products and views). */
-export type ProductKind = "code" | "text" | "decision" | "receipt" | "fact";
+/** What a goal makes (SPEC §5, Versions). */
+export type Makes = "code" | "text" | "decision" | "receipt" | "value";
 
 /**
- * Which part of an `on:` target's product a consumer vouches for.
- * `diff`, `tree`, `hash` are the views `explain` shows; `whole` is the target's product id as is.
+ * Which version of an `on:` target a goal records (SPEC §5, "Records its `on:` at"): the code's `diff` or `tree`, a
+ * text's `hash`, or `whole`: the target's version as it is (a decision's entry, a receipt).
  */
 export type View = "diff" | "tree" | "hash" | "whole";
 
-/** Rules every producer declares, whatever its kind. */
-export interface ProducerRules {
-  /** The product kind it makes. */
-  product: ProductKind;
-  /** For each product kind it may be `on:`, the view it reads. A kind not listed can't be consumed. */
-  reads: Partial<Record<ProductKind, View>>;
+/** What every keyword and delivered module declares about versions (SPEC §5, Versions). */
+export interface VersionRules {
+  /** What it makes. */
+  makes: Makes;
+  /** For each kind it may be `on:`, the version it records. A kind not listed can't be an `on:` target of it. */
+  reads: Partial<Record<Makes, View>>;
   /** Whether it may be `on: base`. */
   readsBase?: boolean;
-  /** Implied versions it records without a policy edge (SPEC §5): the branch tree, or its head commit. */
+  /** Versions it records without a policy edge (SPEC §5, door versions without `on:`): the branch tree or head commit. */
   implied?: readonly ("tree" | "head")[];
 }
 
-export type Runner = "worktree" | "snapshot" | "subject-folder";
+// ---------------------------------------------------------------------------------------------------------------
+// What an agent goal delivers (SPEC §5, §10.1)
 
-/** A folder a run reads besides its cwd, named by a word the harness resolves to a real path (SPEC §10.3). */
-export type FolderWord = "snapshot" | "inputs" | "plugin" | "run" | "subject";
-
-/**
- * A capability's tool policy, as data (SPEC §5, §10.3; NOTES, Rulings 2026-12-05, D9): what its run may use, never a
- * parse of shell text. The harness maps each field to its own flags; the doors list (./capabilities/policy.ts) is
- * denied on top of `deny` whatever a module says.
- */
-export interface ToolPolicy {
-  /** No user, project or local settings: no repo `CLAUDE.md`, hooks or skills. */
-  restricted: boolean;
-  /** `default`: a call neither allowed nor denied runs only if it is read-only, else it is refused; `bypass`: all not denied runs. */
-  mode: "default" | "bypass";
-  /** The only built-in tools there are; absent: the harness's default set. */
-  tools?: readonly string[];
-  /** Permission rules that run without asking. */
-  allow: readonly string[];
-  /** Permission rules refused outright (the doors list is added by the harness). */
-  deny: readonly string[];
-  /** Folders besides the cwd it reads; for a run with write tools each is also denied to them. */
-  reads: readonly FolderWord[];
-  /** Whether the repo's check commands are allowed (where the run reads the repo). */
-  checks: boolean;
-}
-
-export interface CapabilityModule extends ProducerRules {
-  name: Capability;
-  /** What a run of it may change (SPEC §10.1). */
-  mayChange: string;
-  runner: Runner;
-  /** A read-only snapshot of the repo at the base it reads besides its runner (SPEC §10.1, R3: the writer). */
-  readsRepoAt?: "base";
-  /** Read-only is a guarantee the harness and the runner must both give. */
-  readOnly: boolean;
-  /** The ids its product is made of. */
-  productIds: readonly string[];
-  /** What a run of it ends with (SPEC §10.1). */
-  endsWith: string;
-  /** Schema of `with:` on its goals: `{ skills, do }` (SPEC §5, §10.6). */
-  params: z.ZodType<Record<string, unknown>>;
-  /** The skill a goal of it follows when its `with:` names none (SPEC §10.6). */
-  defaultSkill: string;
-  /** What its run may use, mapped by the harness to its flags (SPEC §10.3). */
-  toolPolicy: ToolPolicy;
-  /** Its row of SPEC §7.4's evidence table: the attested evidence for a run of it that ended ok. Pure. */
-  evidence(run: RunEnded): EvidenceRule;
-  /** What follows `<goal> ok|failed · ` on its evidence's journal line (`flaiwheel tick`, `journal`). Pure. */
-  evidenceText(ev: EvidenceView): string;
-  /** What follows `<capability> <run> · ` when `status` shows its goal held; `ev` absent when the held entry is none. Pure. */
-  heldText(ev: EvidenceView | undefined, now: { branch(): BranchView | undefined }): string;
-  /**
-   * When `status` shows its goal failed: the parts after `<capability> <run>` and what failed, given the failure's
-   * text. Absent: no parts, the text as is. Pure.
-   */
-  failedText?(ev: EvidenceView | undefined, text: string): { at: string[]; what: string };
-  /**
-   * The calling run's part, as `why` ends with it; `checks` are the checks the policy runs on code, `files` its text
-   * product's files (spec.md alone, or its ref's end-check files). Pure.
-   */
-  yourPart(checks: readonly string[], files: readonly string[]): string;
-  /**
-   * The default skill of a `<capability>/<part>` ref is this prefix and the part (SPEC §3: `judge/<area>` →
-   * `review-<area>`; `writer/slice` → `flaiwheel-slice`, fan-out experiment).
-   */
-  refSkillPrefix: string;
-  /**
-   * Its run raises and resolves findings (SPEC §11): its brief lists the open findings first, its failure is its open
-   * findings (rework.md lists them as findings, not as a failure), and they are its to judge, not causes sent back to it.
-   */
-  raisesFindings: boolean;
-  /** Whether `flaiwheel check <name>` is among its commands (SPEC §10.5): not for a run that reads no repo. */
-  checkCommand: boolean;
-  /** Its own commands, as the brief's command line spells them (SPEC §11), after the shared ones. */
-  ownCommands: readonly string[];
-  /** The brief's numbered reading order after the shared files (SPEC §10.2 section 1). Pure. */
-  readingOrder(v: ReadingView): readonly ReadingItem[];
-  /** The brief's How to end lines that finish its work (SPEC §10.2 section 5). Pure. */
-  finishLines(v: FinishView): string[];
-  /**
-   * How a run of it ends, as the Stop hook's one-line reason says it before `, then flaiwheel end ok` (SPEC §10.8);
-   * `files` as for `yourPart`. Pure.
-   */
-  stopHow(checks: readonly string[], files: readonly string[]): string;
-}
-
-/** What a capability's reading order is made from. */
-export interface ReadingView {
-  /** The subject's spec.md path, and whether it is written. */
-  spec: string;
-  hasSpec: boolean;
-  /** Its text product's file names (a text producer). */
-  textFiles: readonly string[];
-  /** Whether its goal is `on:` code: it gets `diff.patch`, and a writer reads the repo at the code's head. */
-  readsCode: boolean;
-}
-
-/** One numbered line of a brief's reading order. */
-export interface ReadingItem {
-  /** The input file it names, or the spec's path. */
+/** One problem `end ok` refuses: `refused: end ok: <path> <problem>; expected <expected>` (SPEC §10.1). */
+export interface DeliveredProblem {
+  /** The delivered file's name in `$FLAIWHEEL_OUT`. */
   file: string;
-  line: string;
-  /** Other input files the line stands for: the brief's More line leaves them out. */
-  covers?: readonly string[];
-}
-
-/** What a capability's How to end lines are made from. */
-export interface FinishView {
-  /** The subject's spec.md path. */
-  spec: string;
-  /** Its text product's file names (spec.md alone, or an end check's files), and their paths next to the spec. */
-  textFiles: readonly string[];
-  textPaths: readonly string[];
-  /** The checks on the code. */
-  checks: readonly string[];
-  /** The subject's story branch. */
-  branch: string;
-  /** The handoff sections besides `proof`. */
-  otherSections: readonly string[];
-}
-
-/** The subject's branch as last observed: its diff (null before a commit) and tree. */
-export interface BranchView {
-  diff: string | null;
-  tree: string;
-}
-
-/** What a capability's evidence rule sees of a run that ended ok; the kernel answers the lookups from the journal. */
-export interface RunEnded {
-  /** The versions the evidence is at. */
-  versions: Versions;
-  /** The subject's branch as last observed; undefined if never. */
-  branch(): BranchView | undefined;
-  /** The blocking findings open when the run ended. */
-  openBlocking(): string[];
-  /** The outcome the run recorded, if any. */
-  outcome(): string | undefined;
-}
-
-/** A run's attested evidence as its rule decides it. `fill: "text"`: the runtime hashes the text into `product.text`. */
-export interface EvidenceRule {
-  ok: boolean;
-  product: Record<string, string>;
-  detail: Record<string, Json>;
-  fill?: "text";
+  problem: string;
+  /** The shape, as SPEC §5's table writes it. */
+  expected: string;
 }
 
 /** What the text views see of an evidence entry. */
 export interface EvidenceView {
   ok: boolean;
-  product: Readonly<Record<string, string>>;
+  version: Readonly<Record<string, string>>;
   detail: Readonly<Record<string, Json>>;
 }
 
-export interface DoorModule extends ProducerRules {
+/** A goal's evidence as a delivered module's rule decides it (SPEC §7.4). */
+export interface EvidenceRule {
+  ok: boolean;
+  version: Record<string, string>;
+  detail: Record<string, Json>;
+}
+
+/** The three keys a `by:` goal delivers by: `commits: true`, `findings: true`, `files: [names]`. */
+export type DeliveredKey = "commits" | "findings" | "files";
+
+export interface DeliveredModule extends VersionRules {
+  key: DeliveredKey;
+  /** The names it delivers in `$FLAIWHEEL_OUT`, in order. */
+  files(goal: FlatGoal): string[];
+  /** Its lines under the brief's Outputs (SPEC §10.2), one per file. */
+  outputLines(goal: FlatGoal): string[];
+  /** Its first How to end line (SPEC §10.2 section 6); also the Stop hook's reason (SPEC §10.6). */
+  howToEnd(goal: FlatGoal, checksOnCode: readonly string[]): string;
+  /** What `end ok` refuses, given each named file's bytes (undefined: missing). Pure. */
+  check(goal: FlatGoal, files: Readonly<Record<string, Uint8Array | undefined>>, ctx: { openFids: ReadonlySet<string> }): DeliveredProblem[];
+  /** What follows `<goal> ok|failed · ` on its evidence's journal line. Pure. */
+  evidenceText(ev: EvidenceView): string;
+  /** The calling run's part, as `why` ends with it. Pure. */
+  yourPart(goal: FlatGoal, checksOnCode: readonly string[]): string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Doors (SPEC §8)
+
+export interface DoorModule extends VersionRules {
   name: string;
   /** Schema of `with:`; strict, so an unknown key is refused at load. */
   params: z.ZodType<Record<string, unknown>>;
@@ -192,14 +85,14 @@ export interface DoorModule extends ProducerRules {
   /** A door that touches the worktree waits while a run is live (SPEC §7.3). */
   touchesWorktree: boolean;
   /**
-   * The key of its `door.finished` versions that is its receipt id (SPEC §5, products): `open-pr` the head commit
-   * it pushed, `update-branch` the base it merged. Absent: the `door.finished` entry id.
+   * The key of its `door.finished` versions that is its receipt (SPEC §5): `open-pr` the head commit it pushed,
+   * `update-branch` the base it merged. Absent: the `door.finished` entry itself.
    */
   receiptVersion?: "head" | "base";
   /** How `why` says flaiwheel crosses it (`opens it`); absent: `crosses it`. */
   verb?: string;
   /**
-   * How `status` shows it held (SPEC §11), from its `door.finished`; undefined: the result's summary, else `done`.
+   * How `status` shows it held, from its `door.finished`; undefined: the result's summary, else `done`.
    * Pure: what it needs of the world comes through `held`.
    */
   describe?(held: DoorHeld): string | undefined;
@@ -210,17 +103,20 @@ export interface DoorHeld {
   result: Record<string, unknown>;
   /** Absent when the held entry is not a `door.finished`. */
   versions: Readonly<Record<string, string>> | undefined;
-  /** The subject's base branch name. */
+  /** The issue's base branch name. */
   base(): string;
   /** Whether PR `n` is a draft, as the forge says now; undefined if it has no such PR. */
   prDraft(n: number): boolean | undefined;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// observe (SPEC §5)
+
 export type ObservedState = "holds" | "failed" | "pending";
 
-export interface ObservationModule extends ProducerRules {
+export interface ObservationModule extends VersionRules {
   name: string;
-  /** The sensor name written in `observed` entries. */
+  /** The name written in its `observed` entries (`observed.name`). */
   sensor: string;
   /** How `explain` lists it under wakes. */
   wake: string;
@@ -230,15 +126,13 @@ export interface ObservationModule extends ProducerRules {
   state(value: unknown): ObservedState;
   /** One line for a value, for failure texts and wait escalations: `1 open: c1`, `PR #1 not merged`. Pure. */
   describe(key: string, value: unknown): string;
-  /**
-   * It waits on flaiwheel's own subjects, not on the world: a wait on it never counts against `limits.wait`
-   * (each subject it waits on has its own limits; fanout-goals §4.6).
-   */
-  waitsOnSubjects?: boolean;
 }
 
-/** What a trigger sees of an issue. */
-export interface TriggerIssue {
+// ---------------------------------------------------------------------------------------------------------------
+// starts (SPEC §4.1, §5)
+
+/** What a `starts` entry sees of a tracker issue. */
+export interface StartsIssue {
   number: number;
   title: string;
   labels: string[];
@@ -250,28 +144,18 @@ export interface MatchReason {
   reason: string;
 }
 
-export interface TriggerModule {
+export interface StartsModule {
   name: string;
-  /** Schema of the `starts:` params. */
+  /** Schema of its params; strict. */
   params: z.ZodType<Record<string, unknown>>;
-  /** How `explain` lists its sensor under wakes. */
+  /** How `explain` lists what it watches under wakes. */
   wake: string;
-  /**
-   * The subject id it starts. `relation` is the value of the subject's relation entry (its first journal entry,
-   * `observed` with this trigger's name as sensor), for a trigger that starts subjects from another subject.
-   */
-  subjectId(issue: TriggerIssue, relation?: unknown): string;
-  /**
-   * The branch the subject's work is based on: `on: base`, open-pr, update-branch and the builder's worktree read it
-   * (fanout-goals §4.4). `relation` as for `subjectId`; `config.base` is the repo's base.
-   */
-  base(params: Record<string, unknown>, relation: unknown, config: { base: string }): string;
-  /** The subject this one was started from, read from its relation; absent for a trigger with none. */
-  parentOf?(relation: unknown): string | undefined;
-  /** The end rule: how the subject ends once its parent closed with `reason`; undefined: it goes on. */
-  endsWhen?(parentClosedReason: string): "abandoned" | undefined;
+  /** The issue id it starts (SPEC §2: `issue-<n>`). */
+  issueId(issue: StartsIssue): string;
   /** Whether params (already parsed) match an issue; `owner` is the repo owner. */
-  matches(params: Record<string, unknown>, issue: TriggerIssue, owner: string): MatchReason;
+  matches(params: Record<string, unknown>, issue: StartsIssue, owner: string): boolean;
+  /** `matches`, with why (for `policy match`). */
+  explainMatch(params: Record<string, unknown>, issue: StartsIssue, owner: string): MatchReason;
   /** Higher wins when several policies match (SPEC §4.2: more labels beats fewer). */
   specificity(params: Record<string, unknown>): number;
   /** Whether some issue could match both param sets. */
@@ -280,7 +164,10 @@ export interface TriggerModule {
   describe(params: Record<string, unknown>): string;
 }
 
-/** What predicates read. An absent field is unknown. */
+// ---------------------------------------------------------------------------------------------------------------
+// if conditions (SPEC §4.1, §5)
+
+/** What conditions read. An absent field is unknown. */
 export interface PredicateInputs {
   paths?: readonly string[];
   labels?: readonly string[];
@@ -295,7 +182,7 @@ export interface PredicateModule {
   /** `bool` is an atom; `number` is only used as `atom <cmp> number`. */
   type: "bool" | "number";
   args: { min: number; max: number };
-  /** Static predicates depend only on the policy, so the loader can decide them. */
+  /** Static conditions depend only on the policy, so the loader can decide them. */
   static: boolean;
   /** Pure. `undefined` when the inputs it needs are unknown. */
   eval(args: readonly string[], inputs: PredicateInputs): boolean | number | undefined;

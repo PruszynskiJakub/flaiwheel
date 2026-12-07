@@ -1,6 +1,6 @@
 /**
  * One tick (SPEC §12): observe, reconcile, settle, launch, the waiting list. Each phase goes over every open
- * subject before the next starts; a launched run's subject is settled again right after its run. A run planned
+ * issue before the next starts; a launched run's issue is settled again right after its run. A run planned
  * while settling starts in the same tick (NOTES.md, Spec questions); one planned after a run (the second settle)
  * starts on the next.
  *
@@ -13,23 +13,24 @@ import { runAlive, runTokens } from "../adapters/harness-claude.ts";
 import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
-import { goalStates, pinnedGraph, readHistory, runPhase, step, subjectPhase, type Action } from "../kernel/index.ts";
-import { compareSubjects, type FlatGraph, type Json } from "../schema/index.ts";
-import { checkEvidence, runCheck } from "../vocab/producers/check.io.ts";
-import { textProduct } from "../vocab/capabilities/ends/index.io.ts";
+import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, step, type Action } from "../kernel/index.ts";
+import { compareIssues, type FlatGraph } from "../schema/index.ts";
+import { checkEvidence, runCheck } from "../vocab/check.io.ts";
+import { readDelivered, textHash } from "../vocab/delivered/index.io.ts";
 import { OBSERVATIONS } from "../vocab/observations/index.ts";
 import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
-import { issueSensor, listIssues, type IssueListing } from "../vocab/triggers/issue.io.ts";
+import { issueSensor, listIssues, type IssueListing } from "../vocab/starts/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
-import type { HomePaths } from "../util/fs.ts";
+import type { StatePaths } from "../util/fs.ts";
 import { killTree } from "../util/proctree.ts";
-import { closedReason, storyBranch, type SubjectContext } from "./context.ts";
+import { storyBranch, type IssueContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
 import { branchHead, evidenceHead, stopEndedRuns } from "./ended.ts";
-import { dropSnapshot, launchSubject } from "./launch.ts";
-import { knownSubjects, subjectContext, subjectTrigger, type Runtime } from "./repo.ts";
+import { launchIssue } from "./launch.ts";
+import { issueContext, knownIssues, type Runtime } from "./repo.ts";
 import { baseSensor, branchSensorAt, lastObserved, recordObservation } from "./sensors.ts";
-import { pidAlive, takeSubjectLock } from "./subject-lock.ts";
+import { pidAlive, takeIssueLock } from "./issue-lock.ts";
+import { dropCopy } from "./workspace.ts";
 import { entryLine, type SummaryContext } from "./summary.ts";
 import { writeWaiting } from "./waiting.ts";
 
@@ -48,21 +49,16 @@ export function summaryContext(repo: string): SummaryContext {
 class Printer {
   lines = 0;
   private printed = new Map<string, number>();
-  /** The journals there were when the tick began: one made since (a door's doing) is printed whole once. */
-  private readonly known: Set<string>;
   constructor(
     private readonly write: (line: string) => void,
     private readonly sctx: SummaryContext,
-    private readonly paths: HomePaths,
     private readonly writeNote: (line: string) => void = write,
-  ) {
-    this.known = new Set(knownSubjects(paths));
-  }
+  ) {}
 
   /** Print from the journal's head on: what was there before this tick opened it was printed by an earlier tick. */
-  mark(ctx: SubjectContext): void {
-    if (this.printed.has(ctx.subject)) return;
-    this.printed.set(ctx.subject, ctx.journal.entries.length);
+  mark(ctx: IssueContext): void {
+    if (this.printed.has(ctx.issue)) return;
+    this.printed.set(ctx.issue, ctx.journal.entries.length);
   }
 
   print(line: string): void {
@@ -75,35 +71,19 @@ class Printer {
     this.writeNote(line);
   }
 
-  flush(ctx: SubjectContext): void {
-    const from = this.printed.get(ctx.subject) ?? 0;
+  flush(ctx: IssueContext): void {
+    const from = this.printed.get(ctx.issue) ?? 0;
     const entries = ctx.journal.entries;
     for (let i = from; i < entries.length; i++) this.print(entryLine(entries, entries[i]!, this.sctx));
-    this.printed.set(ctx.subject, entries.length);
-    if (entries.slice(from).some((e) => e.kind === "door.finished")) this.made();
-  }
-
-  /**
-   * Subjects a door made this tick (a split's children, fan-out experiment): printed whole, right after the door,
-   * once. The tick that later opens one prints from its head on, so nothing is printed twice.
-   */
-  private made(): void {
-    for (const subject of knownSubjects(this.paths)) {
-      if (this.known.has(subject)) continue;
-      this.known.add(subject);
-      if (this.printed.has(subject)) continue; // opened by this tick (an issue it started): its own flush prints it
-      const entries = readJournal(this.paths, subject);
-      for (const e of entries) this.print(entryLine(entries, e, this.sctx));
-      this.printed.set(subject, entries.length);
-    }
+    this.printed.set(ctx.issue, entries.length);
   }
 }
 
 export class Tick {
-  private readonly contexts = new Map<string, SubjectContext>();
+  private readonly contexts = new Map<string, IssueContext>();
   private readonly releases: (() => void)[] = [];
   private readonly busy = new Set<string>();
-  /** Subjects with an ended run whose process is still there: no worktree door crosses (NOTES, Live run 2, N1). */
+  /** Issues with an ended run whose process is still there: no worktree door crosses. */
   private readonly lingering = new Set<string>();
   readonly out: Printer;
 
@@ -112,22 +92,22 @@ export class Tick {
     write: (line: string) => void,
     note?: (line: string) => void,
   ) {
-    this.out = new Printer(write, summaryContext(rt.repo), rt.paths, note);
+    this.out = new Printer(write, summaryContext(rt.repo), note);
   }
 
-  /** The subject's context, under the subject lock for the rest of the tick; undefined while another tick holds it. */
-  subject(subject: string): SubjectContext | undefined {
-    const known = this.contexts.get(subject);
+  /** The issue's context, under the issue lock for the rest of the tick; undefined while another tick holds it. */
+  issue(issue: string): IssueContext | undefined {
+    const known = this.contexts.get(issue);
     if (known) return known;
-    if (this.busy.has(subject)) return undefined;
-    const release = takeSubjectLock(this.rt.paths, subject);
+    if (this.busy.has(issue)) return undefined;
+    const release = takeIssueLock(this.rt.paths, issue);
     if (!release) {
-      this.busy.add(subject);
+      this.busy.add(issue);
       return undefined;
     }
     this.releases.push(release);
-    const ctx = subjectContext(this.rt, subject);
-    this.contexts.set(subject, ctx);
+    const ctx = issueContext(this.rt, issue);
+    this.contexts.set(issue, ctx);
     this.out.mark(ctx);
     return ctx;
   }
@@ -136,11 +116,11 @@ export class Tick {
     for (const r of this.releases.splice(0)) r();
   }
 
-  /** Open subjects this tick holds: by issue number, the parent before its children, slices in natural order. */
-  open(): SubjectContext[] {
+  /** Open issues this tick holds, by issue number. */
+  open(): IssueContext[] {
     return [...this.contexts.values()]
       .filter((c) => this.isOpen(c))
-      .sort((a, b) => compareSubjects(a.subject, b.subject));
+      .sort((a, b) => compareIssues(a.issue, b.issue));
   }
 
   now(): number {
@@ -151,15 +131,15 @@ export class Tick {
 
   observe(): IssueListing[] {
     const listings = listIssues(this.rt);
-    const known = new Set(knownSubjects(this.rt.paths));
+    const known = new Set(knownIssues(this.rt.paths));
     const listed = new Set<string>();
     let loadNoted = false;
     for (const l of listings) {
       if (!l.ok) continue;
-      const subject = `issue-${l.issue.number}`;
-      listed.add(subject);
-      if (known.has(subject)) {
-        const ctx = this.subject(subject);
+      const issue = `issue-${l.issue.number}`;
+      listed.add(issue);
+      if (known.has(issue)) {
+        const ctx = this.issue(issue);
         if (!ctx || !this.isOpen(ctx)) continue;
         this.retrying(ctx, () => {
           recordObservation(ctx, issueSensor(ctx));
@@ -169,23 +149,23 @@ export class Tick {
         continue;
       }
       if (!this.rt.load.ok) {
-        if (!loadNoted) this.out.note(`policies refused, no subject started: ${this.rt.load.refusals.map((r) => r.message).join("; ")}`);
+        if (!loadNoted) this.out.note(`policies refused, no issue started: ${this.rt.load.refusals.map((r) => r.message).join("; ")}`);
         loadNoted = true;
         continue;
       }
       const m = matchPolicy(this.rt.load, l.issue, this.rt.config.owner);
       const graph = m.winner ? this.rt.load.policies.find((p) => p.name === m.winner)?.graph : undefined;
       if (!graph) continue;
-      const ctx = this.subject(subject);
+      const ctx = this.issue(issue);
       if (!ctx || ctx.journal.entries.length > 0) continue;
       this.start(ctx, graph, l.issue);
       this.retrying(ctx, () => this.observeBase(ctx));
       this.out.flush(ctx);
     }
-    // a subject whose issue file is gone still watches its base
-    for (const subject of known) {
-      if (listed.has(subject)) continue;
-      const ctx = this.subject(subject);
+    // an issue whose file is gone still watches its base
+    for (const issue of known) {
+      if (listed.has(issue)) continue;
+      const ctx = this.issue(issue);
       if (!ctx || !this.isOpen(ctx)) continue;
       this.retrying(ctx, () => this.observeBase(ctx));
       this.out.flush(ctx);
@@ -195,9 +175,9 @@ export class Tick {
 
   /**
    * Run `fn`, which appends at the head it saw; an owner command appending meanwhile (owner commands don't take
-   * the subject lock) is a JournalConflict: read the journal again and redo `fn`, which decides from it again.
+   * the issue lock) is a JournalConflict: read the journal again and redo `fn`, which decides from it again.
    */
-  retrying(ctx: SubjectContext, fn: () => void): void {
+  retrying(ctx: IssueContext, fn: () => void): void {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         fn();
@@ -208,51 +188,65 @@ export class Tick {
         this.out.flush(ctx);
       }
     }
-    this.out.print(`${ctx.subject}: the journal kept moving; left for the next tick`);
+    this.out.print(`${ctx.issue}: the journal kept moving; left for the next tick`);
   }
 
-  private isOpen(ctx: SubjectContext): boolean {
-    return subjectPhase(readHistory(ctx.journal.entries)) === "open";
+  /** `retrying` for work that awaits (a door's effect). */
+  async retryingAsync(ctx: IssueContext, fn: () => Promise<void>): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await fn();
+        return;
+      } catch (err) {
+        if (!(err instanceof JournalConflict)) throw err;
+        ctx.journal.reload();
+        this.out.flush(ctx);
+      }
+    }
+    this.out.print(`${ctx.issue}: the journal kept moving; left for the next tick`);
   }
 
-  private start(ctx: SubjectContext, graph: FlatGraph, issue: { number: number; title: string; labels: string[]; assignee: string | null }): void {
+  private isOpen(ctx: IssueContext): boolean {
+    return issuePhase(readHistory(ctx.journal.entries)) === "open";
+  }
+
+  private start(ctx: IssueContext, graph: FlatGraph, issue: { number: number; title: string; labels: string[]; assignee: string | null }): void {
     ctx.journal.append("world", {
       kind: "observed",
-      data: { sensor: "issue", key: String(issue.number), value: { labels: issue.labels, assignee: issue.assignee } },
+      data: { name: OBSERVED.issue, key: String(issue.number), value: { labels: issue.labels, assignee: issue.assignee } },
     });
     ctx.journal.append("runtime", {
-      kind: "subject.started",
-      data: { policy: graph.policy, graph, issue: issue.number, title: issue.title, owner: this.rt.config.owner },
+      kind: "issue.started",
+      data: { policy: graph.policy, graph, number: issue.number, title: issue.title, owner: this.rt.config.owner },
     });
   }
 
-  private observeBase(ctx: SubjectContext): void {
+  private observeBase(ctx: IssueContext): void {
     const graph = pinnedGraph(ctx.journal.entries);
     if (graph?.goals.some((g) => g.on.includes("base"))) recordObservation(ctx, baseSensor(ctx));
   }
 
   // 2. Reconcile
 
-  reconcile(ctx: SubjectContext): void {
+  async reconcile(ctx: IssueContext): Promise<void> {
     ctx.journal.reload();
     this.out.flush(ctx);
-    if (this.endByTrigger(ctx)) return;
-    // an ended run's work is over: its group is killed before anything else touches the subject
+    // an ended run's work is over: its group is killed before anything else touches the issue
     const lingering = stopEndedRuns(ctx, readHistory(ctx.journal.entries));
     if (lingering.length > 0) {
-      this.lingering.add(ctx.subject);
-      this.out.note(`${ctx.subject}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
+      this.lingering.add(ctx.issue);
+      this.out.note(`${ctx.issue}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
     } else {
-      this.lingering.delete(ctx.subject);
+      this.lingering.delete(ctx.issue);
       const hook = faultHook(this.rt.env);
-      replayDoors(ctx, hook ? { afterEffect: hook } : {});
+      await replayDoors(ctx, hook ? { afterEffect: hook } : {});
       this.out.flush(ctx);
     }
     const h = readHistory(ctx.journal.entries);
     const time = h.pinned?.limits.time;
     for (const r of h.runs) {
       if (runPhase(r) !== "live" || !r.started) continue;
-      const pidFile = ctx.paths.pid(r.run);
+      const pidFile = ctx.paths.run(r.run).pid;
       const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
       // the run's process group: the harness's process leads it, and whatever the agent started is in it
       const alive = Number.isInteger(pid) && pid > 1 && pidAlive(-pid);
@@ -269,41 +263,18 @@ export class Tick {
   }
 
   /**
-   * The trigger's end rule (fanout-goals §2, child-of): a subject whose parent closed in a way its trigger ends it
-   * for is closed (`abandoned`), its live run stopped first. The runtime's doing, not the kernel's: the parent's
-   * journal is another subject's. True when it closed the subject.
+   * A detached run (claude) that is over and whose process group is gone: its copy is dropped, and its `run.cost`
+   * recorded once if the CLI reported usage. `runs/<run>/done` marks it handled.
    */
-  endByTrigger(ctx: SubjectContext): boolean {
-    const t = subjectTrigger(ctx.journal.entries);
-    if (!t?.trigger.endsWhen || !t.trigger.parentOf) return false;
-    const parent = t.trigger.parentOf(t.relation);
-    const parentReason = parent !== undefined ? closedReason(readJournal(ctx.paths, parent)) : undefined;
-    const end = parentReason !== undefined ? t.trigger.endsWhen(parentReason) : undefined;
-    if (end === undefined) return false;
-    for (const r of readHistory(ctx.journal.entries).runs) {
-      if (runPhase(r) !== "live") continue;
-      const pidFile = ctx.paths.pid(r.run);
-      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
-      if (Number.isInteger(pid) && pid > 1 && pidAlive(-pid)) killTree(pid);
-    }
-    ctx.journal.append("runtime", { kind: "subject.closed", data: { reason: end }, note: `parent ${parent} closed ${parentReason}` });
-    this.out.flush(ctx);
-    return true;
-  }
-
-  /**
-   * A detached run (claude) that is over and whose process group is gone: its snapshot is dropped, and its
-   * `run.cost` recorded once if the CLI reported usage. `runs/<run>/done` marks it handled.
-   */
-  private afterDetached(ctx: SubjectContext): void {
+  private afterDetached(ctx: IssueContext): void {
     const h = readHistory(ctx.journal.entries);
     for (const r of h.runs) {
       if (runPhase(r) !== "ended" || !isDetached(r.started?.data.harness)) continue;
-      const marker = join(ctx.paths.runDir(r.run), "done");
+      const marker = join(ctx.paths.run(r.run).dir, "done");
       if (existsSync(marker)) continue;
-      if (runAlive(ctx.paths.home, r.run)) continue;
-      dropSnapshot(ctx, r.run); // a judge's or a writer's, if it has one
-      const tokens = runTokens(ctx.paths.home, r.run);
+      if (runAlive(ctx.paths.root, r.run)) continue;
+      dropCopy(ctx, r.run);
+      const tokens = runTokens(ctx.paths.root, r.run);
       // the journal says whether it was recorded: a crash before the marker doesn't record it twice
       const recorded = h.entries.some((e) => e.kind === "run.cost" && e.data.run === r.run);
       if (tokens !== undefined && !recorded) ctx.journal.append("runtime", { kind: "run.cost", data: { run: r.run, tokens } });
@@ -314,43 +285,38 @@ export class Tick {
 
   // 3. Settle
 
-  /**
-   * Observe what settle derives from. A base that flaiwheel moves itself (`story/<parent>`, which a sibling's
-   * landing moves in this same tick) is read again first, so up-to-date goes stale before anything merges on a
-   * stale view (fanout-goals §4.4).
-   */
-  refresh(ctx: SubjectContext, graph: FlatGraph): void {
-    if (ctx.config.base.startsWith("story/")) this.observeBase(ctx);
+  /** Observe what settle derives from (SPEC §12 step 3): the branch, and every observe goal neither off nor blocked. */
+  refresh(ctx: IssueContext, graph: FlatGraph): void {
     // a branch with nothing of its own yet (the worktree was just cut, the run committed nothing) is not news:
     // its first observation is the first diff; after that an empty diff (a revert) is recorded like any change
-    // a builder's evidence is for the branch at its end; a commit after the end is observed once that is recorded
+    // a `commits: true` run's evidence is for the branch at its end; a commit after the end is observed once that is recorded
     const at = evidenceHead(ctx, readHistory(ctx.journal.entries));
     const head = at ? branchHead(ctx) : undefined;
     if (at && head !== undefined && head !== at.head) {
       this.out.print(
-        `${ctx.subject}: ${storyBranch(ctx.subject)} moved after ${at.run} ended (${at.head.slice(0, 7)} -> ${head.slice(0, 7)}): its evidence is for ${at.head.slice(0, 7)}, the later commits are checked and reviewed as a new change`,
+        `${ctx.issue}: ${storyBranch(ctx.issue)} moved after ${at.run} ended (${at.head.slice(0, 7)} -> ${head.slice(0, 7)}): its evidence is for ${at.head.slice(0, 7)}, the later commits are checked and reviewed as a new change`,
       );
     }
     const branch = branchSensorAt(ctx, at?.head);
     const empty = (branch?.value as { diff?: unknown } | undefined)?.diff === null;
-    if (branch && !(empty && !lastObserved(ctx.journal.entries, branch.sensor))) recordObservation(ctx, branch);
+    if (branch && !(empty && !lastObserved(ctx.journal.entries, branch.name))) recordObservation(ctx, branch);
     const states = goalStates(ctx.journal.entries, graph);
     const done = new Set<string>();
     const doneGoals = new Set(graph.done);
     for (const g of graph.goals) {
-      if (g.producer.kind !== "observe" || done.has(g.producer.name)) continue;
+      if (g.keyword !== "observe" || done.has(g.target)) continue;
       const st = states.get(g.name)?.state;
-      // a done goal already read once is read again while blocked: done is judged on its own evidence
-      // (fanout-goals §4.1), and a base move in the same tick (often the merge itself) blocks it through up-to-date
-      const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, OBSERVATIONS[g.producer.name]?.sensor ?? g.producer.name) !== undefined;
+      // a done goal already read once is read again while blocked: done is judged on its own evidence, and a base
+      // move in the same tick (often the merge itself) blocks it through up-to-date
+      const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, OBSERVATIONS[g.target]?.sensor ?? g.target) !== undefined;
       if (st === "off" || (st === "blocked" && !readAgain)) continue;
-      done.add(g.producer.name);
-      const sensor = OBSERVATION_SENSORS[g.producer.name];
+      done.add(g.target);
+      const sensor = OBSERVATION_SENSORS[g.target];
       if (sensor) recordObservation(ctx, sensor(ctx));
     }
   }
 
-  settle(ctx: SubjectContext): void {
+  async settle(ctx: IssueContext): Promise<void> {
     for (let round = 0; round < SETTLE_ROUNDS; round++) {
       try {
         const graph = pinnedGraph(ctx.journal.entries);
@@ -358,11 +324,11 @@ export class Tick {
         this.refresh(ctx, graph);
         this.out.flush(ctx);
         // the kernel gates worktree doors on the journal's live run; an ended run's process still there is the runtime's to know
-        const lingering = this.lingering.has(ctx.subject);
-        const actions = step(ctx.journal.entries, graph, this.now()).filter((a) => !(lingering && a.type === "cross_door" && a.touchesWorktree));
+        const lingering = this.lingering.has(ctx.issue);
+        const actions = step(ctx.journal.entries, graph, this.now()).filter((a) => !(lingering && a.kind === "cross_door" && a.touchesWorktree));
         if (actions.length === 0) return;
         for (const a of actions) {
-          this.execute(ctx, graph, a);
+          await this.execute(ctx, graph, a);
           this.out.flush(ctx);
         }
       } catch (err) {
@@ -371,24 +337,24 @@ export class Tick {
         this.out.flush(ctx);
       }
     }
-    this.out.print(`${ctx.subject}: settle did not converge in ${SETTLE_ROUNDS} rounds`);
+    this.out.print(`${ctx.issue}: settle did not converge in ${SETTLE_ROUNDS} rounds`);
   }
 
   /** The backstop again, right before a worktree door: true (and noted) while an ended run's tree is still there. */
-  private endedRunLingers(ctx: SubjectContext): boolean {
+  private endedRunLingers(ctx: IssueContext): boolean {
     const lingering = stopEndedRuns(ctx, readHistory(ctx.journal.entries));
     if (lingering.length === 0) return false;
-    this.lingering.add(ctx.subject);
-    this.out.note(`${ctx.subject}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
+    this.lingering.add(ctx.issue);
+    this.out.note(`${ctx.issue}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
     return true;
   }
 
   /** Execute one action by writing the entries the kernel expects. */
-  private execute(ctx: SubjectContext, graph: FlatGraph, a: Action): void {
+  private async execute(ctx: IssueContext, graph: FlatGraph, a: Action): Promise<void> {
     const j = ctx.journal;
-    switch (a.type) {
+    switch (a.kind) {
       case "close":
-        j.append("runtime", { kind: "subject.closed", data: { reason: a.reason } });
+        j.append("runtime", { kind: "issue.closed", data: { reason: a.reason } });
         return;
       case "escalate":
         j.append("runtime", {
@@ -407,27 +373,21 @@ export class Tick {
       case "plan_run":
         j.append("runtime", {
           kind: "run.planned",
-          data: { run: a.run, goal: a.goal, capability: a.capability, reason: a.reason, rework: a.rework },
+          data: { run: a.run, goal: a.goal, reason: a.reason, rework: a.rework, ...(a.from !== undefined ? { from: a.from } : {}) },
           ...(a.cause !== undefined ? { cause: a.cause } : {}),
         });
         return;
       case "record_evidence": {
-        const product = { ...a.product };
-        let ok = a.ok;
-        const detail: Record<string, Json> = { ...a.detail };
-        if (a.fill === "text") {
-          // the files the run's ref declares (spec.md alone by default; writer/slice adds slices.json)
-          const ref = readHistory(j.entries).runById.get(a.run)?.capability ?? "writer";
-          const text = textProduct(ctx, ref);
-          if ("text" in text) product.text = text.text;
-          else {
-            ok = false;
-            detail.summary = `${text.missing} not written`;
-          }
+        const version = { ...a.version };
+        if (a.needsTextHash) {
+          // several delivered files: the §5 combined hash over them, in order, as `end ok` checked them
+          const bytes = readDelivered(ctx.paths.run(a.run).out, a.needsTextHash);
+          const files = a.needsTextHash.map((n) => [n, bytes[n]] as const).filter((f): f is readonly [string, Uint8Array] => f[1] !== undefined);
+          if (files.length > 0) version.text = textHash(files);
         }
         j.append("runtime", {
           kind: "evidence",
-          data: { goal: a.goal, ok, class: a.class, versions: a.versions, product, detail, run: a.run },
+          data: { goal: a.goal, ok: a.ok, versions: a.versions, version, detail: a.detail, run: a.run },
           cause: a.cause,
         });
         return;
@@ -437,7 +397,7 @@ export class Tick {
         const on = goal.on.filter((t) => t !== "base");
         const tree = on.map((t) => a.versions[t]).find((v) => v !== undefined) ?? Object.values(a.versions)[0];
         if (tree === undefined) throw new Error(`run_check ${a.goal}: no tree in ${JSON.stringify(a.versions)}`);
-        const out = runCheck(ctx, { check: a.check, goal: a.goal, on, tree, logOwner: ctx.subject });
+        const out = runCheck(ctx, { check: a.check, goal: a.goal, on, tree, logOwner: ctx.issue });
         j.append("runtime", checkEvidence(a.goal, out));
         return;
       }
@@ -445,7 +405,7 @@ export class Tick {
         // a run may have ended since the reconcile: its process tree goes before a door touches its worktree
         if (a.touchesWorktree && this.endedRunLingers(ctx)) return;
         const hook = faultHook(this.rt.env);
-        crossDoor(ctx, { door: a.door, goal: a.goal, key: a.key, params: a.params, versions: a.versions }, hook ? { afterEffect: hook } : {});
+        await crossDoor(ctx, { door: a.door, goal: a.goal, key: a.key, params: a.params, versions: a.versions }, hook ? { afterEffect: hook } : {});
         return;
       }
     }
@@ -460,11 +420,11 @@ export async function tick(rt: Runtime, write: (line: string) => void, note?: (l
   const t = new Tick(rt, write, note);
   try {
     const skipped = t.observe();
-    for (const ctx of t.open()) t.retrying(ctx, () => t.reconcile(ctx));
-    for (const ctx of t.open()) t.settle(ctx);
+    for (const ctx of t.open()) await t.retryingAsync(ctx, () => t.reconcile(ctx));
+    for (const ctx of t.open()) await t.settle(ctx);
     for (const ctx of t.open()) {
-      const launched = await launchSubject(rt, ctx, { print: (l) => t.out.print(l), note: (l) => t.out.note(l), flush: () => t.out.flush(ctx) });
-      if (launched) t.settle(ctx);
+      const launched = await launchIssue(rt, ctx, { print: (l) => t.out.print(l), note: (l) => t.out.note(l), flush: () => t.out.flush(ctx) });
+      if (launched) await t.settle(ctx);
     }
     writeWaiting(rt, skipped);
     return t.out.lines;
