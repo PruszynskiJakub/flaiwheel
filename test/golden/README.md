@@ -5,6 +5,9 @@ compares its normalised outputs with expected files **written by hand from docs/
 expected files. `FLAIWHEEL_GOLDEN_ACTUAL=<dir> bun test test/golden` dumps each scenario's actual outputs (and
 `names.json`, real id → normalised name) to `<dir>/<NN-name>/` for reading.
 
+All 17 scenarios match their paper today, with no tolerated line; `known-differences.md` files hold notes and the
+`## facts` each scenario asserts.
+
 **A golden file is accepted only after a person has read it** (SPEC §15). An expected file is transcribed from the
 paper, never copied from the program's output; when the program and the paper differ, a person decides which is
 wrong (below, `known-differences.md`).
