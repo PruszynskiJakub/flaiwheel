@@ -86,7 +86,7 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
     }
     case "observe": {
       const o = OBSERVATIONS[g.target]!;
-      const v = h.observed.get(o.sensor)?.at(-1);
+      const v = h.observed.get(o.watch)?.at(-1);
       return v ? o.describe(v.data.key, v.data.value) : "observed";
     }
   }

@@ -13,7 +13,7 @@ paper, never copied from the program's output; when the program and the paper di
 wrong (below, `known-differences.md`).
 
 Files: `runner.ts` (setup, steps, facts), `normalize.ts` (ids and paths), `compare.ts` (`…` matching, diff, known
-differences), `golden.test.ts` (one test per scenario dir), `compare.test.ts`.
+differences), `golden.test.ts` (one test per scenario dir); the pure comparison is tested in `test/unit/golden-compare.test.ts`.
 
 ## A scenario directory
 

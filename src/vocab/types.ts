@@ -114,10 +114,10 @@ export interface DoorHeld {
 
 export type ObservedState = "holds" | "failed" | "pending";
 
-export interface ObservationModule extends VersionRules {
+export interface ObserveModule extends VersionRules {
   name: string;
   /** The name written in its `observed` entries (`observed.name`). */
-  sensor: string;
+  watch: string;
   /** How `explain` lists it under wakes. */
   wake: string;
   /** Schema of the observed value. */

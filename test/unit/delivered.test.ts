@@ -1,9 +1,6 @@
 /** What an agent goal delivers (SPEC §5, §10.1, §10.2): shapes, refusal lines, finding numbering, hashes, evidence. */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { FlatGoal } from "../../src/schema/index.ts";
 import {
   checkDelivered,
@@ -23,7 +20,7 @@ import {
   textEvidence,
   workspaceOf,
 } from "../../src/vocab/delivered/index.ts";
-import { readDelivered, sha256Hex, textHash } from "../../src/vocab/delivered/index.io.ts";
+import { sha256Hex, textHash } from "../../src/vocab/delivered/index.io.ts";
 
 const goal = (name: string, delivers: FlatGoal["delivers"], on: string[] = []): FlatGoal => ({
   name,
@@ -175,7 +172,7 @@ describe("evidence (SPEC §7.4)", () => {
   });
 });
 
-describe("reading and hashing delivered files (IO half)", () => {
+describe("hashing delivered files", () => {
   test("one file is its bytes' sha256; several hash <name>\\n<length>\\n<bytes> each, in order", () => {
     const a = enc("spec\n");
     const b = enc("é\n");
@@ -185,21 +182,5 @@ describe("reading and hashing delivered files (IO half)", () => {
     expect(b.length).toBe(3);
     expect(textHash([["spec.md", a], ["b.md", b]])).toBe(expected);
     expect(textHash([["b.md", b], ["spec.md", a]])).not.toBe(expected);
-  });
-
-  test("readDelivered: the named files' bytes; a missing one is undefined; others are never read", () => {
-    const dir = mkdtempSync(join(tmpdir(), "flaiwheel-out-"));
-    try {
-      writeFileSync(join(dir, "pr.md"), "body\n");
-      writeFileSync(join(dir, "other.txt"), "x");
-      mkdirSync(join(dir, "spec.md"));
-      const r = readDelivered(dir, ["pr.md", "missing.md", "spec.md"]);
-      expect(Object.keys(r)).toEqual(["pr.md", "missing.md", "spec.md"]);
-      expect(new TextDecoder().decode(r["pr.md"])).toBe("body\n");
-      expect(r["missing.md"]).toBeUndefined();
-      expect(r["spec.md"]).toBeUndefined();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

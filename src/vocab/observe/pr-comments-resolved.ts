@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { ObservationModule } from "../types.ts";
+import type { ObserveModule } from "../types.ts";
 
 const Value = z.strictObject({ open: z.array(z.string().min(1)) });
 
 /** Failed while a comment is open, else holds. */
-export const prCommentsResolved: ObservationModule = {
+export const prCommentsResolved: ObserveModule = {
   name: "pr-comments-resolved",
-  sensor: "pr-comments",
+  watch: "pr-comments",
   wake: "forge PR comments",
   value: Value,
   state(value) {

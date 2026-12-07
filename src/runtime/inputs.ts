@@ -280,7 +280,7 @@ function entryCauses(h: History, cause: Entry | undefined, io: CauseReader): Cau
       ];
     }
     case "observed": {
-      const g = h.pinned?.goals.find((x) => x.keyword === "observe" && OBSERVATIONS[x.target]?.sensor === cause.data.name);
+      const g = h.pinned?.goals.find((x) => x.keyword === "observe" && OBSERVATIONS[x.target]?.watch === cause.data.name);
       const o = g ? OBSERVATIONS[g.target] : undefined;
       if (g?.target === "pr-comments-resolved" && /^\d+$/.test(cause.data.key)) {
         const v = cause.data.value;

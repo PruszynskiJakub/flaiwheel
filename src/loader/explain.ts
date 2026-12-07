@@ -1,6 +1,6 @@
 /** `policy explain` (SPEC §11): the flattened graph in graph order, as in GOLDENS scenario 15. Pure. */
 import type { FlatGoal } from "../schema/index.ts";
-import { OBSERVATIONS } from "../vocab/observations/index.ts";
+import { OBSERVATIONS } from "../vocab/observe/index.ts";
 import { STARTS } from "../vocab/starts/index.ts";
 import type { PredicateInputs } from "../vocab/types.ts";
 import { condText, evalCond, parsePinnedIf } from "./expr.ts";

@@ -1,6 +1,6 @@
 /**
  * World commands (SPEC §11), for tests and the local forge only: they change the forge or the remote, never a
- * journal. The runtime's sensors see the change on the next tick and write it as `world`.
+ * journal. The runtime's world reads see the change on the next tick and write it as `world`.
  */
 import type { RepoContext } from "./context.ts";
 import { failed, ok, type CommandResult } from "./owner.ts";

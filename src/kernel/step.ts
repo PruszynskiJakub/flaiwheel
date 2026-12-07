@@ -240,7 +240,7 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
       let reason = `${g.name} waited ${formatDuration(limits.wait)} for ${s.producing.who === "owner" ? "the owner" : "the world"}`;
       if (g.keyword === "observe") {
         const o = observationOf(g);
-        const v = latestObserved(h, o.sensor);
+        const v = latestObserved(h, o.watch);
         if (v) reason += ` (${o.describe(v.data.key, v.data.value)})`;
       }
       return { kind: "escalate", reason, goal: g.name, cause: s.producing.seq };
@@ -333,9 +333,9 @@ function nonAgentActions(a: Analysis): Action[] {
       case "observe": {
         if (!s.awaitWorld) break;
         const o = observationOf(g);
-        const v = latestObserved(h, o.sensor);
+        const v = latestObserved(h, o.watch);
         if (!v) break;
-        out.push({ kind: "wait", goal: g.name, versions: { [o.sensor]: valueText(v.data.value) } });
+        out.push({ kind: "wait", goal: g.name, versions: { [o.watch]: valueText(v.data.value) } });
         break;
       }
       case "by":

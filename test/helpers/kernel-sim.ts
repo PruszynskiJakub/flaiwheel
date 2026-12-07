@@ -251,8 +251,8 @@ export class Sim {
       const st = states.get(g.name)?.state;
       if (st === "off" || st === "blocked") continue;
       const o = OBSERVATIONS[g.target]!;
-      const value: Json = o.sensor === "pr-comments" ? { open: [...this.pr.comments] } : this.pr.state;
-      this.observeIfChanged(o.sensor, String(this.pr.number), value);
+      const value: Json = o.watch === "pr-comments" ? { open: [...this.pr.comments] } : this.pr.state;
+      this.observeIfChanged(o.watch, String(this.pr.number), value);
     }
   }
 

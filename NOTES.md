@@ -6,7 +6,6 @@ Readings taken where docs/SPEC.md leaves room, open questions, and where main's 
 
 Branch `rebuild/spec-v1` rebuilt the code against SPEC v1; all 17 goldens match their paper with no tolerated line. What is still behind:
 
-- **Names.** The world readers are still called sensors in code (`Sensor` in `src/vocab/context.io.ts`, `issueSensor`, `prMergedSensor`, `OBSERVATIONS[…].sensor`, `src/runtime/sensors.ts`), a word from the old model that §2 doesn't have. Behaviour follows SPEC (`observed.name`); only the identifiers are old. Rename to `observe`/`read` words.
 - **Several delivered files.** §5's combined hash over several files is computed by the runtime at settle (`needsTextHash`, ruling R7 in [rebuild-rulings.md](docs/wiki/decisions/rebuild-rulings.md)). Unit tests cover the kernel action and the hash; no built-in goal delivers more than one file, so no e2e test or golden runs the runtime path.
 - **Not confirmed live.** Whether claude's `--disallowedTools` denies hold under `--dangerously-skip-permissions` (§10.3) waits for a live run; the code passes them as SPEC says.
 

@@ -4,7 +4,7 @@
  * are its module's declaration.
  */
 import type { FlatGoal, FlatGraph, Versions } from "../schema/index.ts";
-import { APPROVE_RULES, CHECK_RULES, DOORS, OBSERVATIONS, type DoorModule, type Makes, type ObservationModule, type VersionRules, type View } from "../vocab/index.ts";
+import { APPROVE_RULES, CHECK_RULES, DOORS, OBSERVATIONS, type DoorModule, type Makes, type ObserveModule, type VersionRules, type View } from "../vocab/index.ts";
 import { deliveredRules } from "../vocab/delivered/index.ts";
 import { last, latestObserved, OBSERVED, type History } from "./history.ts";
 
@@ -28,8 +28,8 @@ export function doorOf(goal: FlatGoal): DoorModule {
   return d;
 }
 
-/** The observe module an observe goal names. Its `observed` entries carry the module's `sensor` as their name. */
-export function observationOf(goal: FlatGoal): ObservationModule {
+/** The observe module an observe goal names. Its `observed` entries carry the module's `watch` as their name. */
+export function observationOf(goal: FlatGoal): ObserveModule {
   const o = OBSERVATIONS[goal.target];
   if (!o) throw new Error(`unknown observe entry ${goal.target} in the pinned graph`);
   return o;
@@ -128,7 +128,7 @@ export function madeBy(goal: FlatGoal, h: History, held: HeldVersion | undefined
     case "receipt":
       return held ? { makes, whole: receiptId(doorOf(goal), held) } : undefined;
     case "value": {
-      const v = latestObserved(h, observationOf(goal).sensor);
+      const v = latestObserved(h, observationOf(goal).watch);
       return v === undefined ? undefined : { makes, whole: valueText(v.data.value) };
     }
   }

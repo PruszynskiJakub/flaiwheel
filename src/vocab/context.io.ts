@@ -1,7 +1,7 @@
 /**
  * What the IO halves of vocabulary modules see, and the contracts they implement: the home, the state, the home's
  * config and its tracker, forge and remote adapters (src/adapters/), one issue and its journal; door effects and the
- * reads of the world (`Sensor`). Built by the runtime (src/runtime/repo.ts); the pure kernel never sees it. No vocab
+ * reads of the world (`WorldReader`). Built by the runtime (src/runtime/repo.ts); the pure kernel never sees it. No vocab
  * file imports src/runtime: what both need lives here.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -86,7 +86,7 @@ export interface Observation {
 }
 
 /** Reads the world for one issue; undefined when there is nothing to observe yet (no PR, no branch). */
-export type Sensor = (ctx: IssueContext) => Observation | undefined;
+export type WorldReader = (ctx: IssueContext) => Observation | undefined;
 
 /** The ref the base is read from: the remote-tracking ref when fetched, else the local base branch. */
 export function baseRef(ctx: RepoContext): string {
@@ -149,7 +149,7 @@ export const BRANCH_OBSERVED = "branch";
  * The branch as of `commit` (default the story branch's head): diff id against the base (null when empty), tree,
  * head commit, changed paths, changed lines. A `commits: true` run's evidence is for its head at its end.
  */
-export function branchSensorAt(ctx: IssueContext, commit?: string): Observation | undefined {
+export function readBranchAt(ctx: IssueContext, commit?: string): Observation | undefined {
   const branch = storyBranch(ctx.issue);
   if (!branchExists(ctx.repo, branch)) return undefined;
   const head = commit ?? `refs/heads/${branch}`;

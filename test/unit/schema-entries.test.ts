@@ -95,7 +95,7 @@ describe("every kind of SPEC §6", () => {
       expect(validateEntry(envelope("answered", { kind })).ok).toBe(false);
     }
     const planned = VALID["run.planned"].data as object;
-    expect(validateEntry(envelope("run.planned", { data: { ...planned, capability: "builder" } })).ok).toBe(false);
+    expect(validateEntry(envelope("run.planned", { data: { ...planned, capability: "x" } })).ok).toBe(false);
     const started = VALID["run.started"].data as object;
     for (const extra of ["capability", "runner", "skills"]) {
       expect(validateEntry(envelope("run.started", { data: { ...started, [extra]: "x" } })).ok).toBe(false);
@@ -105,7 +105,7 @@ describe("every kind of SPEC §6", () => {
     expect(validateEntry(envelope("evidence", { data: { ...ev, product: {} } })).ok).toBe(false);
     expect(validateEntry(envelope("run.ended", { data: { status: "ok", handoff: "h.md" } })).ok).toBe(false);
     const obs = VALID.observed.data as Record<string, unknown>;
-    expect(validateEntry(envelope("observed", { data: { sensor: "issue", key: obs.key, value: obs.value } })).ok).toBe(false);
+    expect(validateEntry(envelope("observed", { data: { watch: "issue", key: obs.key, value: obs.value } })).ok).toBe(false);
   });
 });
 

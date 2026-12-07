@@ -129,7 +129,7 @@ function evidenceOf(goal: FlatGoal, h: History): Held[] {
       }));
     case "observe": {
       const o = observationOf(goal);
-      return (h.observed.get(o.sensor) ?? []).map((e) => ({
+      return (h.observed.get(o.watch) ?? []).map((e) => ({
         seq: e.seq,
         id: e.id,
         ok: o.state(e.data.value) !== "failed",
@@ -171,7 +171,7 @@ function producingOf(goal: FlatGoal, h: History, versions: Versions): Producing 
       const answered = (h.decided.get(goal.name) ?? []).some((d) => d.seq > w.seq);
       if (!answered && atVersions(w.data.versions, versions)) return { kind: "wait", seq: w.seq, who: "owner", at: w.at };
     } else if (goal.keyword === "observe") {
-      const changed = (h.observed.get(observationOf(goal).sensor) ?? []).some((o) => o.seq > w.seq);
+      const changed = (h.observed.get(observationOf(goal).watch) ?? []).some((o) => o.seq > w.seq);
       if (!changed) return { kind: "wait", seq: w.seq, who: "world", at: w.at };
     }
   }
@@ -240,7 +240,7 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
     if (held?.ok) {
       if (goal.keyword === "observe") {
         const o = observationOf(goal);
-        const v = latestObserved(h, o.sensor)!;
+        const v = latestObserved(h, o.watch)!;
         if (o.state(v.data.value) === "pending") return { ...base, state: "due", versions, held, awaitWorld: true, dueReason: "pending" };
       }
       return { ...base, state: "holds", versions, held };
@@ -310,7 +310,7 @@ export function ownEvidenceHolds(a: Analysis, goal: FlatGoal): boolean {
   const h = a.history;
   if (goal.keyword === "observe") {
     const o = observationOf(goal);
-    const v = latestObserved(h, o.sensor);
+    const v = latestObserved(h, o.watch);
     return v !== undefined && o.state(v.data.value) === "holds";
   }
   const byName = new Map(a.graph.goals.map((g) => [g.name, g]));

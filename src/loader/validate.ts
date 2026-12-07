@@ -2,7 +2,7 @@
 import type { ExecutorEntry } from "../schema/index.ts";
 import { formatZodError } from "../schema/index.ts";
 import { DOORS } from "../vocab/doors/index.ts";
-import { OBSERVATIONS } from "../vocab/observations/index.ts";
+import { OBSERVATIONS } from "../vocab/observe/index.ts";
 import { STARTS } from "../vocab/starts/index.ts";
 import { checkExecutors } from "./executors.ts";
 import { makesOf, recordedAt } from "./keywords.ts";

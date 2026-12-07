@@ -6,21 +6,21 @@
 import { OBSERVED } from "../kernel/index.ts";
 import type { Entry, EntryOf } from "../schema/index.ts";
 import { canonical } from "../util/hash.ts";
-import { branchSensorAt } from "../vocab/context.io.ts";
+import { readBranchAt } from "../vocab/context.io.ts";
 import type { IssueContext } from "./context.ts";
-import type { Observation, Sensor } from "./effects.ts";
+import type { Observation, WorldReader } from "./effects.ts";
 
 /** The story branch as it was at `commit` (default its head). */
-export { branchSensorAt };
+export { readBranchAt };
 
 /** The base: fetched from the remote. */
-export const baseSensor: Sensor = (ctx) => {
+export const readBase: WorldReader = (ctx) => {
   const sha = ctx.remote.fetchBase(ctx.config.base);
   return { name: OBSERVED.base, key: ctx.config.base, value: sha };
 };
 
 /** The story branch against the base: diff id (null when empty), tree, head commit, changed paths, changed lines. */
-export const branchSensor: Sensor = (ctx) => branchSensorAt(ctx);
+export const readBranch: WorldReader = (ctx) => readBranchAt(ctx);
 
 /** The latest observed value of a name (any key). */
 export function lastObserved(entries: readonly Entry[], name: string): EntryOf<"observed"> | undefined {

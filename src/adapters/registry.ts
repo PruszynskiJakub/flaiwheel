@@ -58,7 +58,7 @@ export function agentsPath(site: HarnessSite): string {
 }
 
 /** How each harness is built. `FLAIWHEEL_CLAUDE` names the claude binary (default `claude` on PATH). */
-export const HARNESS_BUILDERS: Readonly<Record<HarnessName, (site: HarnessSite, model?: string) => Harness>> = {
+export const HARNESS_FACTORIES: Readonly<Record<HarnessName, (site: HarnessSite, model?: string) => Harness>> = {
   scripted: (site) => new ScriptedHarness(agentsPath(site)),
   claude: (site, model) => new ClaudeHarness(model, site.env.FLAIWHEEL_CLAUDE || "claude", site.env.PATH),
 };
@@ -69,7 +69,7 @@ export interface HarnessEntry extends HarnessTraits {
 }
 
 /** The harness registry, in `HARNESS_TRAITS` order. */
-export const HARNESS_REGISTRY: readonly HarnessEntry[] = HARNESS_TRAITS.map((t) => ({ ...t, build: HARNESS_BUILDERS[t.name as HarnessName] }));
+export const HARNESS_REGISTRY: readonly HarnessEntry[] = HARNESS_TRAITS.map((t) => ({ ...t, build: HARNESS_FACTORIES[t.name as HarnessName] }));
 
 /** The registry entry of the harness an executor definition names; undefined for a name no line has. */
 export function harnessEntry(name: string): HarnessEntry | undefined {

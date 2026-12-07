@@ -6,7 +6,7 @@
 import type { FlatGoal } from "../schema/index.ts";
 import { makesOf as deliveredMakes } from "../vocab/delivered/index.ts";
 import { DOORS } from "../vocab/doors/index.ts";
-import { OBSERVATIONS } from "../vocab/observations/index.ts";
+import { OBSERVATIONS } from "../vocab/observe/index.ts";
 import type { Makes, View } from "../vocab/types.ts";
 
 export type { Makes, View };

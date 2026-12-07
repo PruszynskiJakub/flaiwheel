@@ -219,7 +219,7 @@ describe("open-pr (SPEC §8)", () => {
     w.build({ "ok.txt": "ok\n" });
     const c1 = w.branchHead();
     const t1 = w.branchTree();
-    // a live builder commits between the effect reading the head and the push
+    // a live run commits between the effect reading the head and the push
     const t2 = w.build({ "notes.txt": "internal-only\n" }, "late commit");
     const out = openPrAt(w.ctx, openPr(1, { forbid: ["internal-only"] }), c1);
     expect(out).toMatchObject({ ok: true, versions: { head: c1 }, result: { summary: `PR #1 (draft) at ${t1}` } });
@@ -273,7 +273,7 @@ describe("open-pr (SPEC §8)", () => {
     expect(fin.data.versions).toEqual({});
     expect(w.remote.head("story/issue-1")).toBeUndefined();
     expect(w.forge.list()).toEqual([]);
-    // the builder removes it; the next attempt opens a clean PR
+    // the coder removes it; the next attempt opens a clean PR
     git(["rm", "-q", "notes.txt"], { cwd: w.worktree() });
     git(["commit", "-q", "-m", "remove notes.txt"], { cwd: w.worktree() });
     const [, ok] = await cross(w.ctx, openPr(2, { forbid: ["INTERNAL-ONLY"] }));
@@ -309,7 +309,7 @@ describe("update-branch (SPEC §8)", () => {
   test("already contains the base, by the effect (not the lookup): nothing is pushed", async () => {
     const base = w.remote.head("main")!;
     const pushed = w.remote.head("story/issue-1");
-    // a builder commit open-pr never scanned: the lookup misses (the remote is behind), the effect must not push it
+    // a coder commit open-pr never scanned: the lookup misses (the remote is behind), the effect must not push it
     const t2 = w.build({ "late.txt": "late\n" }, "late");
     const [, fin] = await cross(w.ctx, updateBranch(1, base));
     expect(fin.data).toMatchObject({ ok: true, versions: { tree: t2, base } });

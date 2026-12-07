@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { ObservationModule } from "../types.ts";
+import type { ObserveModule } from "../types.ts";
 
 const Value = z.enum(["open", "merged", "closed"]);
 
 /** Pending until merged; a PR closed without merging fails. */
-export const prMerged: ObservationModule = {
+export const prMerged: ObserveModule = {
   name: "pr-merged",
-  sensor: "pr-merged",
+  watch: "pr-merged",
   wake: "forge PR merged",
   value: Value,
   state(value) {

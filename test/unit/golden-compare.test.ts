@@ -1,6 +1,6 @@
 /** The golden comparison: `…` gaps and inline wildcards, the diff, and known differences tolerated exactly. */
 import { describe, expect, test } from "bun:test";
-import { alignLines, compareFile, parseKnownDifferences, unifiedDiff } from "./compare.ts";
+import { alignLines, compareFile, parseKnownDifferences, unifiedDiff } from "../golden/compare.ts";
 
 const ops = (e: string[], a: string[]) => alignLines(e, a).map((d) => `${d.op}${d.text}`);
 
@@ -27,7 +27,7 @@ describe("alignLines", () => {
   });
   test("a paper command line is an anchor: a … never swallows the program's copy of it", () => {
     // GOLDENS 5's shape: the paper leaves out lines the program prints in the next block, without a `…` there.
-    const e = ["…  builder", "p1", "", "$ cmd", "[exit 137]"];
+    const e = ["…  coder", "p1", "", "$ cmd", "[exit 137]"];
     const a = ["b1", "b2", "p1", "", "$ cmd", "x1", "x2", "x3", "x4", "x5", "[exit 137]"];
     expect(ops(e, a)).toEqual([" b1", " b2", " p1", " ", " $ cmd", "+x1", "+x2", "+x3", "+x4", "+x5", " [exit 137]"]);
     // GOLDENS 4's shape: an extra block in the program, before a block whose first paper line is a `…`.

@@ -19,9 +19,9 @@ import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, s
 import { compareIssues, type FlatGraph } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/check.io.ts";
 import { readDelivered, textHash } from "../vocab/delivered/index.io.ts";
-import { OBSERVATIONS } from "../vocab/observations/index.ts";
-import { OBSERVATION_SENSORS } from "../vocab/observations/index.io.ts";
-import { issueSensor, listIssues, type IssueListing } from "../vocab/starts/issue.io.ts";
+import { OBSERVATIONS } from "../vocab/observe/index.ts";
+import { OBSERVE_READERS } from "../vocab/observe/index.io.ts";
+import { readIssue, listIssues, type IssueListing } from "../vocab/starts/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
 import type { StatePaths } from "../util/fs.ts";
 import { killTree } from "../util/proctree.ts";
@@ -30,7 +30,7 @@ import { crossDoor, faultHook, replayDoors } from "./doors.ts";
 import { branchHead, evidenceHead, stopEndedRuns } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
 import { issueContext, knownIssues, type Runtime } from "./repo.ts";
-import { baseSensor, branchSensorAt, lastObserved, recordObservation } from "./sensors.ts";
+import { readBase, readBranchAt, lastObserved, recordObservation } from "./world-reads.ts";
 import { pidAlive, takeIssueLock } from "./issue-lock.ts";
 import { dropCopy } from "./workspace.ts";
 import { entryLine, type SummaryContext } from "./summary.ts";
@@ -175,7 +175,7 @@ export class Tick {
         const ctx = this.issue(issue);
         if (!ctx || !this.isOpen(ctx)) continue;
         this.retrying(ctx, () => {
-          recordObservation(ctx, issueSensor(ctx));
+          recordObservation(ctx, readIssue(ctx));
           this.observeBase(ctx);
         });
         this.out.flush(ctx);
@@ -256,7 +256,7 @@ export class Tick {
 
   private observeBase(ctx: IssueContext): void {
     const graph = pinnedGraph(ctx.journal.entries);
-    if (graph?.goals.some((g) => g.on.includes("base"))) recordObservation(ctx, baseSensor(ctx));
+    if (graph?.goals.some((g) => g.on.includes("base"))) recordObservation(ctx, readBase(ctx));
   }
 
   // 2. Reconcile
@@ -341,7 +341,7 @@ export class Tick {
         `${ctx.issue}: ${storyBranch(ctx.issue)} moved after ${at.run} ended (${at.head.slice(0, 7)} -> ${head.slice(0, 7)}): its evidence is for ${at.head.slice(0, 7)}, the later commits are checked and reviewed as a new change`,
       );
     }
-    const branch = branchSensorAt(ctx, at?.head);
+    const branch = readBranchAt(ctx, at?.head);
     const empty = (branch?.value as { diff?: unknown } | undefined)?.diff === null;
     if (branch && !(empty && !lastObserved(ctx.journal.entries, branch.name))) recordObservation(ctx, branch);
     const states = goalStates(ctx.journal.entries, graph);
@@ -352,10 +352,10 @@ export class Tick {
       const st = states.get(g.name)?.state;
       // a done goal already read once is read again while blocked: done is judged on its own evidence, and a base
       // move in the same tick (often the merge itself) blocks it through up-to-date
-      const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, OBSERVATIONS[g.target]?.sensor ?? g.target) !== undefined;
+      const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, OBSERVATIONS[g.target]?.watch ?? g.target) !== undefined;
       if (st === "off" || (st === "blocked" && !readAgain)) continue;
       done.add(g.target);
-      const read = OBSERVATION_SENSORS[g.target];
+      const read = OBSERVE_READERS[g.target];
       if (read) recordObservation(ctx, read(ctx));
     }
   }

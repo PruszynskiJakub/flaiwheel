@@ -110,7 +110,7 @@ describe("observe entries (SPEC §5)", () => {
     expect(o.state("open")).toBe("pending");
     expect(o.state("merged")).toBe("holds");
     expect(o.state("closed")).toBe("failed");
-    expect(o.sensor).toBe("pr-merged");
+    expect(o.watch).toBe("pr-merged");
     expect(o.describe("1", "open")).toBe("PR #1 not merged");
   });
 
@@ -118,7 +118,7 @@ describe("observe entries (SPEC §5)", () => {
     const o = OBSERVATIONS["pr-comments-resolved"]!;
     expect(o.state({ open: ["c1"] })).toBe("failed");
     expect(o.state({ open: [] })).toBe("holds");
-    expect(o.sensor).toBe("pr-comments");
+    expect(o.watch).toBe("pr-comments");
     expect(o.describe("1", { open: ["c1"] })).toBe("1 open: c1");
   });
 });

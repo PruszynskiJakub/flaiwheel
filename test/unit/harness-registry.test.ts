@@ -1,12 +1,12 @@
 /**
- * The harness registry (src/adapters/harness.ts traits, src/adapters/registry.ts builders): each line declares
+ * The harness registry (src/adapters/harness.ts traits, src/adapters/registry.ts factories): each line declares
  * whether the harness runs detached, and the runtime asks the registry for that instead of comparing harness names.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { HARNESS_NAMES, HARNESS_TRAITS, harnessTraits, isDetached } from "../../src/adapters/harness.ts";
-import { agentsPath, HARNESS_BUILDERS, HARNESS_REGISTRY, harnessEntry } from "../../src/adapters/registry.ts";
+import { agentsPath, HARNESS_FACTORIES, HARNESS_REGISTRY, harnessEntry } from "../../src/adapters/registry.ts";
 
 const HARNESSES = HARNESS_NAMES;
 
@@ -32,7 +32,7 @@ describe("harness registry", () => {
   test("the harness names are the registry's, in the same order", () => {
     expect<string[]>([...HARNESSES]).toEqual(HARNESS_REGISTRY.map((e) => e.name));
     expect<string[]>([...HARNESSES]).toEqual(["scripted", "claude"]);
-    expect(Object.keys(HARNESS_BUILDERS).sort()).toEqual([...HARNESSES].sort());
+    expect(Object.keys(HARNESS_FACTORIES).sort()).toEqual([...HARNESSES].sort());
   });
 
   test("each line declares whether it runs detached: claude detached, scripted in the tick", () => {
