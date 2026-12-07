@@ -345,8 +345,9 @@ describe("policy commands", () => {
     expect(on.some((l) => l.startsWith("done: merged · limits: rework 1, time 60m, wait 3d"))).toBe(true);
     const off = w.ok(["policy", "explain", "story", "--paths", "src/x.ts"]);
     const offLine = off.find((l) => l.includes("migration-approved"));
-    expect(offLine).toContain("off");
-    expect(offLine).toContain("paths(migrations/**) ✗");
+    expect(offLine).toContain("if paths(migrations/**) ✗");
+    const ready = off.findIndex((l) => /^12\s+ready\s/.test(l));
+    expect(`${off[ready]} ${off[ready + 1]}`).toContain("migration-approved");
     expect(w.run(["policy", "explain", "nope"]).code).toBe(1);
 
     expect(w.ok(["policy", "match", "1"]).at(-1)).toBe("-> story");
