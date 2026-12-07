@@ -1,37 +1,38 @@
 {
-  "writer": [
+  "spec": [
     [
-      { "write": { "path": "spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
-      { "cli": ["end", "ok"] }
+      {"write": {"path": "$FLAIWHEEL_OUT/spec.md", "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n"}},
+      {"cli": ["end", "ok"]}
     ]
   ],
-  "builder": [
+  "code": [
     [
-      { "write": { "path": "ok.txt", "content": "ok\n" } },
-      { "commit": "add ok.txt" },
-      { "cli": ["check", "tests"] },
-      { "cli": ["end", "ok"] }
+      {"write": {"path": "ok.txt", "content": "ok\n"}},
+      {"commit": "add ok.txt"},
+      {"cli": ["check", "tests"]},
+      {"cli": ["end", "ok"]}
     ],
     [
-      { "write": { "path": "NEWLINE.md", "content": "ok.txt must end with a newline.\n" } },
-      { "commit": "fix F1" },
-      { "cli": ["check", "tests"] },
-      { "cli": ["end", "ok"] }
+      {"write": {"path": "NEWLINE.md", "content": "ok.txt must end with a newline.\n"}},
+      {"commit": "fix F1"},
+      {"cli": ["check", "tests"]},
+      {"cli": ["end", "ok"]}
     ]
   ],
-  "judge": [
+  "review": [
     [
-      { "cli": ["finding", "ok.txt has no trailing newline check", "--blocking"] },
-      { "cli": ["end", "ok"] }
+      {"write": {"path": "$FLAIWHEEL_OUT/findings.json", "content": "{\"raised\":[{\"title\":\"ok.txt has no trailing newline check\",\"blocking\":true}],\"resolved\":[]}\n"}},
+      {"cli": ["end", "ok"]}
     ],
     [
-      { "cli": ["end", "ok"] }
+      {"write": {"path": "$FLAIWHEEL_OUT/findings.json", "content": "{\"raised\":[],\"resolved\":[]}\n"}},
+      {"cli": ["end", "ok"]}
     ]
   ],
-  "writer/pr": [
+  "description": [
     [
-      { "write": { "path": "pr.md", "content": "## Summary\n\nAdds ok.txt, so test.sh passes.\n" } },
-      { "cli": ["end", "ok"] }
+      {"write": {"path": "$FLAIWHEEL_OUT/pr.md", "content": "## Summary\n\nAdds ok.txt, so test.sh passes.\n"}},
+      {"cli": ["end", "ok"]}
     ]
   ]
 }

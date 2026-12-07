@@ -1,0 +1,5 @@
+{
+  "name": "flaiwheel",
+  "description": "flaiwheel's methods for its runs: writing a spec, building test-first, reviewing a diff, writing a PR body, a security review.",
+  "version": "1.0.0"
+}

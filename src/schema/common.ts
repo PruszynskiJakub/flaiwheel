@@ -1,67 +1,65 @@
 import { z } from "zod";
 
-/** The four capabilities of SPEC §2. Fixed words of the grammar. */
-export const CAPABILITIES = ["writer", "builder", "judge", "decider"] as const;
-export type Capability = (typeof CAPABILITIES)[number];
-export const Capability = z.enum(CAPABILITIES);
-
-/** A kebab-case name: goals, checks, doors, observations, triggers, skills, policies. */
-export const Name = z.string().regex(/^[a-z][a-z0-9-]*$/, "must be a lower-case kebab name");
-
-/** A capability, optionally with a skill: `judge` or `judge/security` (SPEC §3). */
-export const CapabilityRef = z
-  .string()
-  .regex(/^(writer|builder|judge|decider)(\/[a-z][a-z0-9-]*)?$/, "must be writer|builder|judge|decider, optionally /<skill>");
-export type CapabilityRef = z.infer<typeof CapabilityRef>;
-
-/** The capability part of a capability ref. */
-export function capabilityOf(ref: string): Capability {
-  return ref.split("/")[0] as Capability;
-}
+/** A kebab-case name: goals, checks, doors, observe entries, executors, policies. */
+export const NAME_RE = /^[a-z][a-z0-9-]*$/;
+export const Name = z.string().regex(NAME_RE, "must be a lower-case kebab name");
 
 /**
- * A child subject's slice part: `[a-z][a-z0-9]*`, never `r<digits>` (that would read as a run id).
- * The inner lookahead ends the slice where the next character is not `[a-z0-9]`.
+ * A delivered file's name (SPEC §2, §10.1): a plain file name in `$FLAIWHEEL_OUT`, no folder, not `.` or `..`.
+ * The SPEC names no rule; this one keeps a name from leaving the run's `out/` folder.
  */
-const SLICE_SRC = "(?!r[0-9]+(?![a-z0-9]))[a-z][a-z0-9]*";
-/** `issue-<n>` or a child `issue-<n>-<slice>` (SPEC §2; fan-out experiment). Unanchored source. */
-export const SUBJECT_SRC = `issue-[1-9][0-9]*(?:-${SLICE_SRC})?`;
-/** `<subject>-r<k>`. Unanchored source. */
-export const RUN_SRC = `${SUBJECT_SRC}-r[1-9][0-9]*`;
-export const SUBJECT_RE = new RegExp(`^${SUBJECT_SRC}$`);
+export const FILE_NAME_RE = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
+export const FileName = z.string().regex(FILE_NAME_RE, "must be a plain file name (letters, digits, . _ -)");
+
+/** `issue-<n>` (SPEC §2). Unanchored source. */
+export const ISSUE_SRC = "issue-[1-9][0-9]*";
+/** `<issue>-r<k>` (SPEC §2). Unanchored source. */
+export const RUN_SRC = `${ISSUE_SRC}-r[1-9][0-9]*`;
+export const ISSUE_RE = new RegExp(`^${ISSUE_SRC}$`);
 export const RUN_RE = new RegExp(`^${RUN_SRC}$`);
 
-/** `issue-<n>` or `issue-<n>-<slice>` (SPEC §2). */
-export const SubjectId = z.string().regex(SUBJECT_RE, "must be issue-<n> or issue-<n>-<slice>");
-/** `<subject>-r<k>` (SPEC §2). */
-export const RunId = z.string().regex(RUN_RE, "must be <subject>-r<k>");
+/** `issue-<n>` (SPEC §2). */
+export const IssueId = z.string().regex(ISSUE_RE, "must be issue-<n>");
+/** `<issue>-r<k>` (SPEC §2). */
+export const RunId = z.string().regex(RUN_RE, "must be <issue>-r<k>");
 
-/** Whether a string is a subject id. */
-export function isSubjectId(s: string): boolean {
-  return SUBJECT_RE.test(s);
+/** Whether a string is an issue id. */
+export function isIssueId(s: string): boolean {
+  return ISSUE_RE.test(s);
 }
 
-/** The order of subjects: issue number, then the parent before its children, then slices in natural order. */
-export function compareSubjects(a: string, b: string): number {
-  const parse = (s: string): [number, string] => {
-    const m = /^issue-([0-9]+)(?:-(.+))?$/.exec(s);
-    return m ? [Number(m[1]), m[2] ?? ""] : [Number.MAX_SAFE_INTEGER, s];
-  };
-  const [na, sa] = parse(a);
-  const [nb, sb] = parse(b);
-  if (na !== nb) return na - nb;
-  if (sa === sb) return 0;
-  if (sa === "") return -1;
-  if (sb === "") return 1;
-  return sa.localeCompare(sb, "en", { numeric: true });
+/** Whether a string is a run id. */
+export function isRunId(s: string): boolean {
+  return RUN_RE.test(s);
 }
 
-/** The subject a run id belongs to. */
-export function subjectOfRun(run: string): string {
+/** The tracker number of an issue id: `issue-12` → 12. Throws on a string that is not an issue id. */
+export function issueNumber(issue: string): number {
+  if (!ISSUE_RE.test(issue)) throw new Error(`not an issue id: ${JSON.stringify(issue)}`);
+  return Number(issue.slice("issue-".length));
+}
+
+/** The issue a run id belongs to: `issue-12-r3` → `issue-12`. Throws on a string that is not a run id. */
+export function runIssue(run: string): string {
+  if (!RUN_RE.test(run)) throw new Error(`not a run id: ${JSON.stringify(run)}`);
   return run.replace(/-r[0-9]+$/, "");
 }
 
-/** Durations: `<n>s`, `<n>m`, `<n>h`, `<n>d`. */
+/** The ordinal of a run id: `issue-12-r3` → 3. Throws on a string that is not a run id. */
+export function runOrdinal(run: string): number {
+  if (!RUN_RE.test(run)) throw new Error(`not a run id: ${JSON.stringify(run)}`);
+  return Number(run.slice(run.lastIndexOf("-r") + 2));
+}
+
+/** The order of issues: by issue number. Strings that are not issue ids go last, in string order. */
+export function compareIssues(a: string, b: string): number {
+  const na = ISSUE_RE.test(a) ? Number(a.slice(6)) : Number.MAX_SAFE_INTEGER;
+  const nb = ISSUE_RE.test(b) ? Number(b.slice(6)) : Number.MAX_SAFE_INTEGER;
+  if (na !== nb) return na - nb;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Durations: `<n>s`, `<n>m`, `<n>h`, `<n>d`, n ≥ 1, no leading zero. */
 export const DURATION_RE = /^([1-9][0-9]*)(s|m|h|d)$/;
 export const Duration = z.string().regex(DURATION_RE, "must be a duration like 2s, 60m, 1h or 3d");
 const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
@@ -77,7 +75,7 @@ export function parseDuration(text: string): number {
 export const Json = z.json();
 export type Json = z.infer<typeof Json>;
 
-/** A goal's versions: for each goal in its `on:` (or an implied key), the product id. */
+/** A goal's versions (SPEC §5, §6): for each goal in its `on:` (and a door's own key), the version it was made at. */
 export const Versions = z.record(z.string().min(1), z.string().min(1));
 export type Versions = z.infer<typeof Versions>;
 

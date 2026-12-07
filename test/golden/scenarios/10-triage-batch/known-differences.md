@@ -4,13 +4,13 @@ No output line differs from GOLDENS.md scenario 10; nothing is tolerated.
 
 ## notes
 
-GOLDENS 10 prints only part of issue-1-r1's output: after `recorded outcome accept (issue-1:5)` it leaves out the
-reply's news line, and after `$ flaiwheel end ok` the reply and `[agent issue-1-r1 exited 0]`. "How to read this"
-says a scripted agent's output is mostly left out, so the expected file marks both places with `  | …` (agent output
-only), as the other scenarios do (NOTES.md, Golden runner). Every journal line matches the paper.
+The paper's gap line `…  answer text H2; comment issue-2/comment/1 ok · 1 comment` is kept as written: it stands for
+issue-2-r1's output and issue-2:5 to issue-2:8. The scripts are keyed by goal (`answer`), and the k-th run of a goal
+counted over the whole state plays script k, so issue #2's run plays script 2 (61 bytes).
 
 ## facts
 
-The paper's facts are asserted directly: issue #1 has labels `triage:accept` and one comment, #2 `triage:wont-fix`
-(`issue` facts on the local tracker); no journal for issue #3. Also: one `outcome.recorded` for issue-1, one label
-`door.finished` each for issue-1 and issue-2, runs decider/decider, `waiting.md` empty.
+Asserted: each issue has one comment holding its run's `comment.md` text, labels unchanged; `comment.md` kept in each
+`runs/<run>/out/`; no journal for issue #3; runs `answer` once per issue; both copies gone and no `worktrees/`; no
+`finding.raised`; one `door.finished` per issue; the triage brief has no skill line, says `a throwaway copy at the
+base`, reads `issue.md` first and has an Outputs line for `comment.md`; `waiting.md` empty.

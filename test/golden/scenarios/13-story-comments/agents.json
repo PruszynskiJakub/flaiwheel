@@ -1,96 +1,42 @@
 {
-  "writer": [
+  "spec": [
     [
-      {
-        "write": {
-          "path": "spec.md",
-          "content": "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n"
-        }
-      },
-      {
-        "cli": [
-          "end",
-          "ok"
-        ]
-      }
+      {"write":{"path":"$FLAIWHEEL_OUT/spec.md","content":"# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n"}},
+      {"cli":["end","ok"]}
     ]
   ],
-  "builder": [
+  "code": [
     [
-      {
-        "cli": [
-          "brief"
-        ]
-      },
-      {
-        "write": {
-          "path": "ok.txt",
-          "content": "ok\n"
-        }
-      },
-      {
-        "commit": "add ok.txt"
-      },
-      {
-        "cli": [
-          "check",
-          "tests"
-        ]
-      },
-      {
-        "cli": [
-          "end",
-          "ok"
-        ]
-      }
+      {"cli":["brief"]},
+      {"write":{"path":"ok.txt","content":"ok\n"}},
+      {"commit":"add ok.txt"},
+      {"cli":["check","tests"]},
+      {"cli":["end","ok"]}
     ],
     [
-      {
-        "sh": "grep -q 'please also check for a trailing newline' \"$FLAIWHEEL_BRIEF\" && touch \"$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/brief-quotes-c1\""
-      },
-      {
-        "write": {
-          "path": "test.sh",
-          "content": "grep -qx ok ok.txt && test -z \"$(tail -c 1 ok.txt)\"\n"
-        }
-      },
-      {
-        "commit": "check for a trailing newline"
-      },
-      {
-        "cli": [
-          "end",
-          "ok"
-        ]
-      }
+      {"sh":"grep -q 'please also check for a trailing newline' \"$FLAIWHEEL_BRIEF\" && printf '%s\\n' 'grep -qx ok ok.txt && test -z \"$(tail -c 1 ok.txt)\"' > test.sh"},
+      {"commit":"check for a trailing newline"},
+      {"cli":["end","ok"]}
     ]
   ],
-  "judge": [
+  "review": [
     [
-      {
-        "cli": [
-          "end",
-          "ok"
-        ]
-      }
+      {"write":{"path":"$FLAIWHEEL_OUT/findings.json","content":"{\"raised\":[],\"resolved\":[]}\n"}},
+      {"cli":["end","ok"]}
     ],
     [
-      {
-        "cli": [
-          "end",
-          "ok"
-        ]
-      }
+      {"write":{"path":"$FLAIWHEEL_OUT/findings.json","content":"{\"raised\":[],\"resolved\":[]}\n"}},
+      {"cli":["end","ok"]}
     ]
   ],
-  "writer/pr": [
+  "description": [
     [
-      { "write": { "path": "pr.md", "content": "## Summary\n\nAdds ok.txt, so test.sh passes.\n" } },
-      { "cli": ["end", "ok"] }
+      {"write":{"path":"$FLAIWHEEL_OUT/pr.md","content":"## Summary\n\nAdds ok.txt, so test.sh passes.\n"}},
+      {"cli":["end","ok"]}
     ],
     [
-      { "write": { "path": "pr.md", "content": "## Summary\n\nAdds ok.txt and a trailing-newline check.\n" } },
-      { "cli": ["end", "ok"] }
+      {"write":{"path":"$FLAIWHEEL_OUT/pr.md","content":"## Summary\n\nAdds ok.txt and a trailing-newline check.\n"}},
+      {"cli":["end","ok"]}
     ]
   ]
 }

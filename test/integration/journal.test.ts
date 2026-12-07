@@ -8,35 +8,36 @@ import {
   JournalInvalid,
   JournalLocked,
   readJournal,
+  runGoals,
   type AppendInput,
 } from "../../src/journal/index.ts";
 import type { Author } from "../../src/schema/index.ts";
 import { fixedClock } from "../../src/util/clock.ts";
-import { homePaths, type HomePaths } from "../../src/util/fs.ts";
+import { statePaths, type StatePaths } from "../../src/util/fs.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 
 const clock = fixedClock("2026-12-04T10:00:00.000Z");
 let tmp: ReturnType<typeof makeTmp>;
-let paths: HomePaths;
+let paths: StatePaths;
 
 beforeEach(() => {
   tmp = makeTmp();
-  paths = homePaths(tmp.dir);
+  paths = statePaths(tmp.dir);
 });
 afterEach(() => tmp.cleanup());
 
-function append(author: Author, input: AppendInput, expectedHead: number, subject = "issue-1") {
-  return appendEntry({ paths, subject, author, input, expectedHead, clock });
+function append(author: Author, input: AppendInput, expectedHead: number, issue = "issue-1") {
+  return appendEntry({ paths, issue, author, input, expectedHead, clock });
 }
-const observed = (value: number): AppendInput => ({ kind: "observed", data: { sensor: "test", key: "k", value } });
+const observed = (value: number): AppendInput => ({ kind: "observed", data: { name: "test", key: "k", value } });
 
 describe("append", () => {
   test("the writer stamps the envelope; seq equals the line number", () => {
     const a = append("world", observed(1), 0);
     const b = append("owner", { kind: "answered", data: { text: "yes" }, cause: 1 }, 1);
     expect(a).toEqual({
-      v: 1, seq: 1, id: "issue-1:1", at: "2026-12-04T10:00:00.000Z", subject: "issue-1", author: "world",
-      kind: "observed", data: { sensor: "test", key: "k", value: 1 },
+      v: 1, seq: 1, id: "issue-1:1", at: "2026-12-04T10:00:00.000Z", issue: "issue-1", author: "world",
+      kind: "observed", data: { name: "test", key: "k", value: 1 },
     });
     expect(b.seq).toBe(2);
     expect(b.cause).toBe(1);
@@ -60,34 +61,32 @@ describe("append", () => {
 
   test("an invalid entry is refused before writing: wrong author, bad data, stuck without note", () => {
     expect(() => append("owner", observed(1), 0)).toThrow(JournalInvalid);
-    expect(() => append("agent:issue-1-r1", { kind: "evidence", data: { goal: "x", ok: true, class: "computed", versions: {}, product: {}, detail: {} } }, 0)).toThrow(JournalInvalid);
+    expect(() => append("agent:issue-1-r1", { kind: "evidence", data: { goal: "x", ok: true, versions: {}, version: {}, detail: {} } }, 0)).toThrow(JournalInvalid);
     expect(() => append("runtime", { kind: "run.crashed", data: { run: "nope" } } as AppendInput, 0)).toThrow(JournalInvalid);
     expect(() => append("agent:issue-1-r1", { kind: "run.ended", data: { status: "stuck" } }, 0)).toThrow(/stuck run needs a note/);
     expect(existsSync(paths.journal("issue-1"))).toBe(false);
     expect(existsSync(paths.lock("issue-1"))).toBe(false);
   });
 
-  test("a capability-only kind is refused for another capability", () => {
+  test("runGoals maps each run to the goal it works on", () => {
+    append("runtime", { kind: "run.planned", data: { run: "issue-1-r1", goal: "spec", reason: "due, never produced", rework: false } }, 0);
+    append("runtime", { kind: "run.planned", data: { run: "issue-1-r2", goal: "spec", reason: "rejected", rework: false, from: "spec-approved" } }, 1);
+    append("runtime", { kind: "run.planned", data: { run: "issue-1-r3", goal: "code", reason: "due, never produced", rework: false } }, 2);
+    expect([...runGoals(readJournal(paths, "issue-1"))]).toEqual([
+      ["issue-1-r1", "spec"],
+      ["issue-1-r2", "spec"],
+      ["issue-1-r3", "code"],
+    ]);
+  });
+
+  test("finding entries are valid from any agent run (the findings-goal rule is the entry point's)", () => {
     const input: AppendInput = { kind: "finding.raised", data: { fid: "F1", blocking: true, title: "t", diff: "d" } };
-    expect(() => appendEntry({ paths, subject: "issue-1", author: "agent:issue-1-r1", input, expectedHead: 0, clock, capability: "builder" })).toThrow(JournalInvalid);
-    const e = appendEntry({ paths, subject: "issue-1", author: "agent:issue-1-r1", input, expectedHead: 0, clock, capability: "judge" });
-    expect(e.kind).toBe("finding.raised");
+    expect(append("agent:issue-1-r1", input, 0).kind).toBe("finding.raised");
   });
 
-  test("without a passed capability, the run's capability is taken from the journal", () => {
-    const planned = (cap: string): AppendInput => ({
-      kind: "run.planned",
-      data: { run: "issue-1-r1", goal: "code", capability: cap, reason: "due", rework: false },
-    });
-    append("runtime", planned("builder/ts"), 0);
-    const finding: AppendInput = { kind: "finding.raised", data: { fid: "F1", blocking: true, title: "t", diff: "d" } };
-    expect(() => append("agent:issue-1-r1", finding, 1)).toThrow(/only a judge may write finding.raised, not a builder/);
-    expect(readJournal(paths, "issue-1")).toHaveLength(1);
-  });
-
-  test("an invalid subject is refused before any file is touched", () => {
-    expect(() => append("world", observed(1), 0, "../../escape")).toThrow(/not a subject id/);
-    expect(() => readJournal(paths, "../../escape")).toThrow(/not a subject id/);
+  test("an invalid issue id is refused before any file is touched", () => {
+    expect(() => append("world", observed(1), 0, "../../escape")).toThrow(/not an issue id/);
+    expect(() => readJournal(paths, "../../escape")).toThrow(/not an issue id/);
     expect(existsSync(join(tmp.dir, "journals"))).toBe(false);
     expect(existsSync(join(tmp.dir, "..", "escape.lock"))).toBe(false);
   });
@@ -95,7 +94,7 @@ describe("append", () => {
 
 describe("lock", () => {
   test("a held lock fails after 50 retries and is never removed", () => {
-    mkdirSync(paths.journalsDir, { recursive: true });
+    mkdirSync(paths.journals, { recursive: true });
     writeFileSync(paths.lock("issue-1"), "99999\n");
     const t0 = Date.now();
     expect(() => append("world", observed(1), 0)).toThrow(JournalLocked);
@@ -134,7 +133,7 @@ describe("corrupt journals", () => {
     }
     expect(err).toBeInstanceOf(JournalCorrupt);
     const c = err as JournalCorrupt;
-    expect(c.subject).toBe("issue-1");
+    expect(c.issue).toBe("issue-1");
     expect(c.seq).toBe(seq);
     expect(c.message).toContain("issue-1");
     expect(c.message).toContain(`seq ${seq}`);
@@ -144,14 +143,6 @@ describe("corrupt journals", () => {
   beforeEach(() => {
     append("world", observed(1), 0);
     append("world", observed(2), 1);
-  });
-
-  test("a capability-only kind written by a run of another capability (checked on read)", () => {
-    const line = (seq: number, author: string, kind: string, data: unknown) =>
-      `${JSON.stringify({ v: 1, seq, id: `issue-1:${seq}`, at: "2026-12-04T10:00:00.000Z", subject: "issue-1", author, kind, data })}\n`;
-    appendFileSync(paths.journal("issue-1"), line(3, "runtime", "run.planned", { run: "issue-1-r1", goal: "code", capability: "builder", reason: "due", rework: false }));
-    appendFileSync(paths.journal("issue-1"), line(4, "agent:issue-1-r1", "finding.raised", { fid: "F1", blocking: true, title: "t", diff: "d" }));
-    expectCorrupt(4, /only a judge may write finding.raised, not a builder/);
   });
 
   test("a line that is not JSON", () => {
@@ -180,10 +171,16 @@ describe("corrupt journals", () => {
     expectCorrupt(1, /seq 2 on line 1/);
   });
 
-  test("an entry of another subject", () => {
-    const e = { v: 1, seq: 3, id: "issue-2:3", at: "2026-12-04T10:00:00.000Z", subject: "issue-2", author: "world", kind: "observed", data: { sensor: "s", key: "k", value: 1 } };
+  test("an entry of another issue", () => {
+    const e = { v: 1, seq: 3, id: "issue-2:3", at: "2026-12-04T10:00:00.000Z", issue: "issue-2", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
     appendFileSync(paths.journal("issue-1"), `${JSON.stringify(e)}\n`);
-    expectCorrupt(3, /subject issue-2/);
+    expectCorrupt(3, /issue issue-2/);
+  });
+
+  test("an old-format line (subject envelope) is corrupt: v1 journals are not migrated", () => {
+    const e = { v: 1, seq: 3, id: "issue-1:3", at: "2026-12-04T10:00:00.000Z", subject: "issue-1", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
+    appendFileSync(paths.journal("issue-1"), `${JSON.stringify(e)}\n`);
+    expectCorrupt(3, /issue|subject/);
   });
 
   test("an append refuses to write on a corrupt journal", () => {

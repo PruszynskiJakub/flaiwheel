@@ -1,0 +1,5 @@
+# Copy to ~/.npmrc (or a project's .npmrc) to install @pruszynskijakub/flaiwheel from GitHub Packages.
+# GITHUB_TOKEN: a GitHub personal access token (classic) with the read:packages scope.
+# Never commit a real token: keep the ${GITHUB_TOKEN} reference and export the variable in your shell.
+@pruszynskijakub:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}

@@ -1,41 +1,40 @@
 /** The claude harness's command line (SPEC §10.3) and cost parsing; `policy migrate`'s graph diff. No claude call. */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { claudeCommand, foldersOf, hookSettings, realPath, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
-import { DOORS_DENIED } from "../../src/vocab/index.ts";
-import { graphDiff } from "../../src/runtime/migrate.ts";
-import { graphOf, load } from "../helpers/load.ts";
+import { claudeCommand, deniedFolders, DOORS_DENIED, hookSettings, PLUGIN_DIR, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
 
 const ENV = {
-  PATH: "/home/runs/issue-1-r2/bin:/usr/bin:/bin",
-  FLAIWHEEL_HOME: "/home",
+  PATH: "/state/runs/issue-1-r2/bin:/usr/bin:/bin",
+  FLAIWHEEL_STATE: "/state",
   FLAIWHEEL_RUN: "issue-1-r2",
-  FLAIWHEEL_SUBJECT: "issue-1",
-  FLAIWHEEL_REPO: "/repo",
-  FLAIWHEEL_BRIEF: "/home/runs/issue-1-r2/brief.md",
+  FLAIWHEEL_ISSUE: "issue-1",
+  FLAIWHEEL_BRIEF: "/state/runs/issue-1-r2/brief.md",
+  FLAIWHEEL_OUT: "/state/runs/issue-1-r2/out",
   CLAUDECODE: "1",
   CLAUDE_CODE_ENTRYPOINT: "cli",
   CLAUDE_CODE_SSE_PORT: "1234",
   HOME: "/Users/me",
+  AWS_SECRET: "s3cret",
+  GH_TOKEN: "t0ken",
+  FLAIWHEEL_REPO: "/home",
 };
 
-function build(capability: string, model?: string) {
+function build(workspace: "worktree" | "copy", model?: string) {
   return claudeCommand({
-    run: "issue-1-r2",
-    capability,
-    cwd: "/home/worktrees/issue-1",
+    cwd: workspace === "worktree" ? "/state/worktrees/issue-1" : "/state/copies/issue-1-r2",
     env: ENV,
     brief: "# Brief: issue-1-r2\n",
-    folders: foldersOf("/home", "issue-1-r2", "issue-1"),
+    denied: deniedFolders("/home", "/state", "issue-1-r2", workspace),
     ...(model ? { model } : {}),
   });
 }
 
-describe("claudeCommand (the tool policy's flags: test/unit/tool-policy.test.ts)", () => {
-  test("a builder: claude -p with the brief, the stream-json transcript (live run 2), skip-permissions in its own worktree, the doors denied, the plugin, the crew's model", () => {
-    const c = build("builder", "opus");
+const PATH_DENIES = (dirs: string[]) => dirs.flatMap((d) => ["Edit", "Write", "NotebookEdit"].map((t) => `${t}(/${d}/**)`));
+
+describe("claudeCommand (SPEC §10.3: one tool policy for every run)", () => {
+  test("a worktree run: claude -p with the brief, the stream-json transcript, skip-permissions, the doors and the path denies, the plugin, the hooks, the model", () => {
+    const c = build("worktree", "opus");
     expect(c.cmd).toEqual([
       "claude",
       "-p",
@@ -45,49 +44,77 @@ describe("claudeCommand (the tool policy's flags: test/unit/tool-policy.test.ts)
       "--verbose",
       "--dangerously-skip-permissions",
       "--disallowedTools",
-      "Edit(//home/subjects/issue-1/**)",
-      "Write(//home/subjects/issue-1/**)",
-      "NotebookEdit(//home/subjects/issue-1/**)",
-      "Edit(//home/runs/issue-1-r2/plugin/**)",
-      "Write(//home/runs/issue-1-r2/plugin/**)",
-      "NotebookEdit(//home/runs/issue-1-r2/plugin/**)",
       ...DOORS_DENIED,
+      ...PATH_DENIES(["/home", "/state/journals", "/state/forge", "/state/runs/issue-1-r2/bin", "/state/runs/issue-1-r2/pid"]),
       "--plugin-dir",
-      "/home/runs/issue-1-r2/plugin",
+      PLUGIN_DIR,
       "--settings",
       hookSettings(),
-      "--add-dir",
-      "/home/subjects/issue-1",
-      "--add-dir",
-      "/home/runs/issue-1-r2/plugin",
       "--model",
       "opus",
     ]);
-    expect(c.cwd).toBe("/home/worktrees/issue-1");
+    expect(c.cwd).toBe("/state/worktrees/issue-1");
+  });
+
+  test("a copy run also may not write the state's worktrees", () => {
+    const { cmd } = build("copy");
+    expect(cmd).toContain("Edit(//state/worktrees/**)");
+    expect(build("worktree").cmd).not.toContain("Edit(//state/worktrees/**)");
+  });
+
+  test("the doors list: git push, git remote, gh, curl, wget, ssh, scp, rsync, nc, WebFetch, WebSearch", () => {
+    expect(DOORS_DENIED).toEqual([
+      "Bash(git push:*)",
+      "Bash(git remote:*)",
+      "Bash(gh:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(ssh:*)",
+      "Bash(scp:*)",
+      "Bash(rsync:*)",
+      "Bash(nc:*)",
+      "WebFetch",
+      "WebSearch",
+    ]);
   });
 
   test("the env: the run's FLAIWHEEL_* and PATH kept, the calling session's CLAUDECODE / CLAUDE_CODE_* removed", () => {
-    const { env } = build("builder");
-    expect(env.PATH!.startsWith("/home/runs/issue-1-r2/bin:")).toBe(true);
+    const { env } = build("worktree");
+    expect(env.PATH!.startsWith("/state/runs/issue-1-r2/bin:")).toBe(true);
     expect(env.FLAIWHEEL_RUN).toBe("issue-1-r2");
-    expect(env.FLAIWHEEL_BRIEF).toBe("/home/runs/issue-1-r2/brief.md");
+    expect(env.FLAIWHEEL_BRIEF).toBe("/state/runs/issue-1-r2/brief.md");
     expect(env.HOME).toBe("/Users/me");
     expect(Object.keys(env).filter((k) => k.startsWith("CLAUDE"))).toEqual([]);
   });
 
-  test("no settings file but flaiwheel's hooks, and no hook on tool calls: what a run may run is its tool policy (D9)", () => {
-    for (const cap of ["builder", "writer", "judge", "judge/security", "decider"]) {
-      const { cmd } = build(cap);
-      const settings = JSON.parse(cmd[cmd.indexOf("--settings") + 1]!);
-      expect(Object.keys(settings)).toEqual(["hooks"]);
-      expect(Object.keys(settings.hooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]);
-      expect(cmd).not.toContain("--setting-sources"); // --restricted already reads no user, project or local file
+  test("the env is the user's, nothing removed (credentials too), except that it doesn't name the home", () => {
+    const { env } = build("copy");
+    expect(env.AWS_SECRET).toBe("s3cret");
+    expect(env.GH_TOKEN).toBe("t0ken");
+    expect(env.FLAIWHEEL_REPO).toBeUndefined();
+    expect(Object.values(env)).not.toContain("/home");
+  });
+
+  test("--plugin-dir flaiwheel's plugin on every run, and never --strict-mcp-config, --restricted or an allow list", () => {
+    for (const ws of ["worktree", "copy"] as const) {
+      const { cmd } = build(ws);
+      expect(cmd[cmd.indexOf("--plugin-dir") + 1]).toBe(PLUGIN_DIR);
+      expect(existsSync(join(PLUGIN_DIR, ".claude-plugin", "plugin.json"))).toBe(true);
+      for (const gone of ["--strict-mcp-config", "--restricted", "--allowedTools", "--tools", "--add-dir", "--mcp-config"]) expect(cmd).not.toContain(gone);
+      for (const d of DOORS_DENIED) expect(cmd).toContain(d);
     }
+  });
+
+  test("no settings but flaiwheel's hooks, and no hook on tool calls", () => {
+    const { cmd } = build("copy");
+    const settings = JSON.parse(cmd[cmd.indexOf("--settings") + 1]!);
+    expect(Object.keys(settings)).toEqual(["hooks"]);
+    expect(Object.keys(settings.hooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]);
     expect(existsSync(join(import.meta.dir, "..", "..", "src", "adapters", "bash-guard.ts"))).toBe(false);
   });
 
-  test("no model in the crew line: no --model", () => {
-    expect(build("decider").cmd).not.toContain("--model");
+  test("no model in the executor: no --model", () => {
+    expect(build("copy").cmd).not.toContain("--model");
   });
 });
 
@@ -137,52 +164,4 @@ describe("tokensOf", () => {
     expect(tokensOf("Error: not logged in")).toBeUndefined();
     expect(tokensOf("")).toBeUndefined();
   });
-});
-
-describe("graphDiff (policy migrate)", () => {
-  const before = graphOf(load(), "story");
-  test("the same graph: no difference", () => {
-    expect(graphDiff(before, graphOf(load(), "story"))).toEqual([]);
-  });
-  test("an added goal is named once; the needs and people-last it implies elsewhere are not repeated", () => {
-    const team = "overlays:\n  - goals:\n      second-review: { by: judge, on: code, needs: [tests], rework: builder }\n      pr: { needs: [second-review] }\n";
-    expect(graphDiff(before, graphOf(load({ team }), "story"))).toEqual(["+ second-review"]);
-  });
-  test("limits and removed goals", () => {
-    const team = "overlays:\n  - limits: { rework: 1 }\n";
-    expect(graphDiff(before, graphOf(load({ team }), "story"))).toEqual(["~ limits"]);
-    expect(graphDiff(graphOf(load({ team: "overlays:\n  - goals:\n      second-review: { by: judge, on: code, needs: [tests], rework: builder }\n      pr: { needs: [second-review] }\n" }), "story"), before)).toEqual([
-      "- second-review",
-    ]);
-  });
-  test("a pin from before skills (no with.skills) is the same graph as one with the default skills; another list differs", () => {
-    const old = { ...before, goals: before.goals.map((g) => (g.producer.kind === "by" ? (({ with: _w, ...rest }) => rest)(g) : g)) };
-    expect(graphDiff(old, graphOf(load(), "story"))).toEqual([]);
-    const team = "overlays:\n  - goals:\n      review: { with: { skills: [review-security] } }\n";
-    expect(graphDiff(old, graphOf(load({ team }), "story"))).toEqual(["~ review"]);
-  });
-  test("the pin as the journal holds it (JSON) is the same graph", () => {
-    expect(graphDiff(JSON.parse(JSON.stringify(before)), graphOf(load(), "story"))).toEqual([]);
-  });
-  test("starts, the policy if, goal order and sources alone also differ, so migrate writes", () => {
-    const next = graphOf(load(), "story");
-    expect(graphDiff(before, { ...next, starts: { issue: { labels: ["other"] } } } as typeof next)).toEqual(["~ starts"]);
-    expect(graphDiff(before, { ...next, if: ["labels(x)"] })).toEqual(["~ if"]);
-    expect(graphDiff(before, { ...next, goals: [...next.goals].reverse() })).toEqual(["~ order"]);
-    expect(graphDiff(before, { ...next, sources: [...next.sources, "elsewhere.yaml"] })).toEqual(["~ sources"]);
-    expect(graphDiff(before, { ...next, goals: next.goals.map((g, i) => (i === 0 ? { ...g, source: ["moved.yaml"] } : g)) })).toEqual(["~ sources"]);
-  });
-});
-
-test("realPath resolves symlinks (a home under /tmp is /private/tmp on macOS), a missing path through its parent", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fw-real-"));
-  try {
-    const target = join(dir, "target");
-    mkdirSync(target);
-    symlinkSync(target, join(dir, "link"));
-    expect(realPath(join(dir, "link"))).toBe(realpathSync(target));
-    expect(realPath(join(dir, "missing"))).toBe(join(realpathSync(dir), "missing"));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });

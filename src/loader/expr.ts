@@ -3,7 +3,7 @@
  * An atom is a predicate name with optional arguments: `paths(migrations/**)`, `size`.
  */
 import type { PredicateInputs } from "../vocab/types.ts";
-import { PREDICATES } from "../vocab/predicates/index.ts";
+import { PREDICATES } from "../vocab/conditions/index.ts";
 
 export type Cmp = "<" | "<=" | ">" | ">=" | "==" | "!=";
 

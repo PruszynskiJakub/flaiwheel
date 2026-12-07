@@ -1,49 +1,50 @@
-/** The loader's working form of a policy while it is being flattened. */
-import type { Json, ProducerKey } from "../schema/index.ts";
-import type { LimitsText, OverlayStatus } from "./types.ts";
+/** The loader's working form of a policy while it is being flattened (SPEC §4.2). Pure. */
+import type { Delivers, Json, Keyword, Starts } from "../schema/index.ts";
+import type { LimitsText } from "./types.ts";
 
 export interface WorkGoal {
   name: string;
-  producer: { kind: ProducerKey; name: string };
+  keyword: Keyword;
+  /** The keyword's value as written: an executor name, a check, a door, an observe entry, `owner`. */
+  target: string;
+  delivers?: Delivers;
+  skills?: string[];
+  do?: string;
   on: string[];
   needs: string[];
   rework?: string;
   if?: string[];
   with?: Record<string, Json>;
-  /** Short labels of what wrote it: `story`, `pr-delivery`, `team.yaml#1`. */
-  source: string[];
+  /** The file label that wrote it: `built-in pr-delivery`, `.flaiwheel/policies/story.yaml`. */
+  source: string;
 }
 
 export interface Work {
   name: string;
+  /** The label of the policy's own file. */
   file: string;
-  /** Declaration order: base, then policy, then overlays. */
+  /** Declaration order: the parent's goals (replaced in place), then the child's new ones. */
   goals: Map<string, WorkGoal>;
   done: string[];
   limits: LimitsText;
-  starts?: Record<string, Record<string, Json>>;
+  starts?: Starts;
   if?: string[];
-  /** Ancestors, nearest first. */
+  /** Ancestors by name, nearest first. */
   chain: string[];
-  /** File labels, base first. */
+  /** File labels, base first, the policy's own last. */
   sources: string[];
-  overlays: OverlayStatus[];
 }
 
 export function cloneGoal(g: WorkGoal): WorkGoal {
   return {
     ...g,
-    producer: { ...g.producer },
     on: [...g.on],
     needs: [...g.needs],
-    source: [...g.source],
+    ...(g.delivers ? { delivers: { ...g.delivers, ...(g.delivers.files ? { files: [...g.delivers.files] } : {}) } } : {}),
+    ...(g.skills ? { skills: [...g.skills] } : {}),
     ...(g.if ? { if: [...g.if] } : {}),
-    ...(g.with ? { with: structuredCloneJson(g.with) } : {}),
+    ...(g.with ? { with: JSON.parse(JSON.stringify(g.with)) as Record<string, Json> } : {}),
   };
-}
-
-function structuredCloneJson<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T;
 }
 
 export function union(a: readonly string[], b: readonly string[]): string[] {

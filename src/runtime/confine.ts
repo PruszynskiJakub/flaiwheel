@@ -1,16 +1,16 @@
 /**
- * Is the caller inside a run or a check? SPEC §10.5 ties authority to `FLAIWHEEL_RUN`, but a process can drop
+ * Is the caller inside a run or a check? SPEC §10.4 ties authority to `FLAIWHEEL_RUN`, but a process can drop
  * its env, so env alone can't keep an agent (or the code a check runs) from calling owner commands.
  *
  * A run is a process group led by the harness's child, its pid in `runs/<run>/pid`; a check is a process group
- * led by its `sh`, its pid in `checkouts/<subject>-<tree7>/<log name>.pid`. The caller is confined when it, or
+ * led by its `sh`, its pid in `checkouts/<issue>-<tree7>/<log name>.pid`. The caller is confined when it, or
  * any of its ancestors, is in a live one of those groups (same pgid) or is its leader. That holds after
  * `env -u …`, a `cd`, or a new process group of its own (the ancestor still leads back to the run); only a
  * process that re-parents itself away (a double fork into a new session) escapes it. NOTES.md, Spec questions.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HomePaths } from "../util/fs.ts";
+import type { StatePaths } from "../util/fs.ts";
 import { processTable } from "../util/proctree.ts";
 
 export interface ConfinedGroup {
@@ -46,15 +46,15 @@ function dirs(path: string): string[] {
   }
 }
 
-/** Every run and check process group of the home that is alive now. */
-export function liveGroups(paths: HomePaths): ConfinedGroup[] {
+/** Every run and check process group of the state that is alive now. */
+export function liveGroups(paths: StatePaths): ConfinedGroup[] {
   const out: ConfinedGroup[] = [];
-  const runs = join(paths.home, "runs");
+  const runs = join(paths.root, "runs");
   for (const run of dirs(runs)) {
     const pid = readPid(join(runs, run, "pid"));
     if (pid !== undefined && groupAlive(pid)) out.push({ what: `run ${run}`, pid });
   }
-  const checkouts = join(paths.home, "checkouts");
+  const checkouts = join(paths.root, "checkouts");
   for (const c of dirs(checkouts)) {
     for (const f of dirs(join(checkouts, c))) {
       if (!f.endsWith(".pid")) continue;
@@ -69,7 +69,7 @@ export function liveGroups(paths: HomePaths): ConfinedGroup[] {
  * The run or check the process `self` is inside, if any. Fails closed: when a run or check is live and the
  * process table can't be read, the caller counts as confined.
  */
-export function confinedIn(paths: HomePaths, self: number = process.pid): string | undefined {
+export function confinedIn(paths: StatePaths, self: number = process.pid): string | undefined {
   const groups = liveGroups(paths);
   if (groups.length === 0) return undefined;
   const table = processTable();

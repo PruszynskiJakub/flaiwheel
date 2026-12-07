@@ -1,10 +1,24 @@
 {
-  "name": "flaiwheel",
+  "name": "@pruszynskijakub/flaiwheel",
   "version": "0.1.0",
-  "private": true,
+  "description": "flaiwheel: an issue-driven loop that runs coding agents against your repo's policies",
   "type": "module",
   "bin": {
     "flaiwheel": "src/cli.ts"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PruszynskiJakub/flaiwheel.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "bun": ">=1.3"
   },
   "scripts": {
     "test": "bun test",

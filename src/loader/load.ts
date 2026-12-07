@@ -1,36 +1,48 @@
-/** Files to flat goal graphs (SPEC §4.2): parse, extends/without, overlays, refusals, warnings, order, precedence. Pure. */
-import type { CrewFile, RepoFile, TeamFile } from "../schema/index.ts";
+/**
+ * Files to flat goal graphs (SPEC §4.2): collect the built-ins and the home's policies, resolve `extends` and
+ * `without`, refuse and warn, order, and check precedence between `starts`. Pure.
+ */
+import type { RepoFile } from "../schema/index.ts";
 import { FlatGraph, formatZodError } from "../schema/index.ts";
-import { TRIGGERS } from "../vocab/triggers/index.ts";
-import { applyCrewOverride, crewRefusals } from "./crew.ts";
-import { parseIf } from "./expr.ts";
+import { STARTS } from "../vocab/starts/index.ts";
 import { toFlatGraph } from "./flat.ts";
-import { applyOverlay, type PreparedOverlay } from "./overlay.ts";
-import { parseCrew, parseCrewOverride, parsePolicy, parseRepo, parseTeam } from "./parse.ts";
+import { parsePolicy, parseRepo } from "./parse.ts";
 import { type PolicySource, resolvePolicy } from "./resolve.ts";
-import type { LoadedPolicy, LoadInput, LoadResult, Refusal, SourceText, Warning } from "./types.ts";
-import { knownSkills, skillRefusals, writeDefaultSkills } from "./skills.ts";
+import type { LoadedPolicy, LoadInput, LoadResult, Refusal, Warning } from "./types.ts";
 import { validateWork } from "./validate.ts";
 
-function baseName(label: string): string {
-  return label.split("/").pop() ?? label;
-}
-
-export function prepareOverlays(team: TeamFile, src: SourceText, refusals: Refusal[]): PreparedOverlay[] {
-  return team.overlays.map((overlay, index) => {
-    const label = `${baseName(src.label)}#${index + 1}`;
-    const header = `${src.label} overlay ${index + 1}`;
-    let conds: PreparedOverlay["conds"] = [];
-    if (overlay.if !== undefined) {
-      const r = parseIf(overlay.if);
-      if (r.ok) conds = r.conds;
-      else {
-        conds = null;
-        refusals.push({ code: "if", file: src.label, message: `${label}: if: ${r.error}` });
-      }
+/**
+ * Step 1: the built-ins, then the home's policies. A home policy with a built-in's name takes the built-in's place
+ * (and keeps it as what `extends: <own name>` means); two home policies with one name are a load error.
+ */
+function collect(input: LoadInput, refusals: Refusal[]): Map<string, PolicySource> {
+  const files = new Map<string, PolicySource>();
+  for (const src of input.builtins) {
+    const pp = parsePolicy(src);
+    if (!pp.ok) {
+      refusals.push(...pp.refusals);
+      continue;
     }
-    return { overlay, index, label, header, conds };
-  });
+    files.set(pp.value.policy, { file: pp.value, label: src.label });
+  }
+  const home = new Map<string, string>();
+  for (const src of input.policies ?? []) {
+    const pp = parsePolicy(src);
+    if (!pp.ok) {
+      refusals.push(...pp.refusals);
+      continue;
+    }
+    const name = pp.value.policy;
+    const prev = home.get(name);
+    if (prev !== undefined) {
+      refusals.push({ code: "duplicate-policy", policy: name, file: src.label, message: `${name}: defined twice in the home (${prev}, ${src.label})` });
+      continue;
+    }
+    home.set(name, src.label);
+    const builtin = files.get(name);
+    files.set(name, { file: pp.value, label: src.label, ...(builtin ? { replaced: builtin } : {}) });
+  }
+  return files;
 }
 
 export function loadPolicies(input: LoadInput): LoadResult {
@@ -42,73 +54,31 @@ export function loadPolicies(input: LoadInput): LoadResult {
   if (rp.ok) repo = rp.value;
   else refusals.push(...rp.refusals);
   const checks = repo ? Object.keys(repo.checks) : [];
-  const skills = knownSkills(input.skills);
 
-  let crew: CrewFile | undefined;
-  if (input.crew) {
-    const cp = parseCrew(input.crew);
-    if (cp.ok) {
-      crew = cp.value;
-      if (input.crewOverride) {
-        const op = parseCrewOverride(input.crewOverride);
-        if (op.ok) {
-          const applied = applyCrewOverride(crew, op.value, input.crewOverride.label);
-          crew = applied.crew;
-          refusals.push(...applied.refusals);
-        } else refusals.push(...op.refusals);
-      }
-    } else refusals.push(...cp.refusals);
-  }
-
-  let overlays: PreparedOverlay[] = [];
-  if (input.team) {
-    const tp = parseTeam(input.team);
-    if (tp.ok) overlays = prepareOverlays(tp.value, input.team, refusals);
-    else refusals.push(...tp.refusals);
-  }
-
-  const files = new Map<string, PolicySource>();
-  for (const src of [...input.builtins, ...(input.policies ?? [])]) {
-    const pp = parsePolicy(src);
-    if (!pp.ok) {
-      refusals.push(...pp.refusals);
-      continue;
-    }
-    const name = pp.value.policy;
-    const prev = files.get(name);
-    if (prev) {
-      refusals.push({ code: "duplicate", policy: name, file: src.label, message: `${name}: defined twice (${prev.label}, ${src.label})` });
-      continue;
-    }
-    files.set(name, { file: pp.value, label: src.label });
-  }
+  const files = collect(input, refusals);
 
   const policies: LoadedPolicy[] = [];
-  const chains = new Map<string, string[]>();
+  const parents = new Map<string, string | undefined>();
   for (const [name, src] of files) {
     const r: Refusal[] = [];
     const w: Warning[] = [];
-    const loaded: LoadedPolicy = { name, file: src.label, base: src.file.starts === undefined, refused: false, limitsText: {}, overlays: [] };
-    const work = resolvePolicy(name, files, r, w);
+    const loaded: LoadedPolicy = { name, source: src.label, base: true, refused: false, limitsText: {} };
+    const work = resolvePolicy(name, src, files, r, w);
     if (work) {
-      chains.set(name, work.chain);
-      // the default skill goes in before overlays, so an overlay's skills add to it (SPEC §4.2)
-      writeDefaultSkills(work);
-      for (const p of overlays) work.overlays.push(applyOverlay(work, p, r));
-      writeDefaultSkills(work); // a by: goal an overlay added
-      const v = validateWork(work, { checks });
-      r.push(...v.refusals);
-      if (!v.refusals.some((x) => x.code === "unknown-with")) r.push(...skillRefusals(work, skills));
-      w.push(...v.warnings);
+      loaded.base = work.starts === undefined;
       loaded.limitsText = work.limits;
-      loaded.overlays = work.overlays;
+      const v = validateWork(work, { checks, ...(repo ? { executors: repo.executors } : {}) });
+      r.push(...v.refusals);
+      w.push(...v.warnings);
       if (v.order) {
         const graph = toFlatGraph(work, v.order);
         const check = FlatGraph.safeParse(graph);
         if (check.success) loaded.graph = check.data;
-        else r.push({ code: "parse", policy: name, message: `${name}: the flattened graph is invalid: ${formatZodError(check.error)}` });
+        else r.push({ code: "parse", policy: name, file: src.label, message: `${name}: the flattened graph is invalid: ${formatZodError(check.error)}` });
       }
     }
+    // `extends: <own name>` is the built-in it replaced, which is not loaded on its own
+    parents.set(name, src.file.extends === name ? undefined : src.file.extends);
     loaded.refused = r.length > 0;
     refusals.push(...r);
     warnings.push(...w);
@@ -117,38 +87,28 @@ export function loadPolicies(input: LoadInput): LoadResult {
 
   // a child of a refused policy is refused too
   for (const p of policies) {
-    const bad = (chains.get(p.name) ?? []).find((a) => policies.find((q) => q.name === a)?.refused);
-    if (bad && !p.refused) {
-      p.refused = true;
-      refusals.push({ code: "extends", policy: p.name, file: p.file, message: `${p.name}: its parent ${bad} is refused` });
-    }
-  }
-
-  // an overlay that applies to no policy
-  const starting = policies.filter((p) => !p.base && p.overlays.length > 0);
-  for (const o of overlays) {
-    const statuses = starting.map((p) => ({ p, s: p.overlays[o.index]! }));
-    if (o.conds !== null && !statuses.some(({ s }) => s.state === "applied")) {
-      const why = statuses.map(({ p, s }) => `${p.name}: ${s.state === "skipped" ? `missing hook ${s.missing.join(", ")}` : "off"}`);
-      warnings.push({ code: "overlay-unused", file: o.header, message: `${o.label} applies to no policy${why.length ? ` (${why.join("; ")})` : ""}` });
-    }
-  }
-
-  // crew: every capability a policy names, as a producer or a rework, is staffed
-  if (crew) {
-    const used = new Map<string, string[]>();
-    for (const p of policies) {
-      for (const g of p.graph?.goals ?? []) {
-        for (const ref of [g.producer.kind === "by" ? g.producer.name : undefined, g.rework]) {
-          if (ref === undefined) continue;
-          used.set(ref, [...(used.get(ref) ?? []), `${p.name}.${g.name}`]);
-        }
+    if (p.refused) continue;
+    const seen = new Set<string>([p.name]);
+    for (let a = parents.get(p.name); a !== undefined && !seen.has(a); a = parents.get(a)) {
+      seen.add(a);
+      if (policies.find((q) => q.name === a)?.refused) {
+        p.refused = true;
+        refusals.push({ code: "extends", policy: p.name, file: p.source, message: `${p.name} (${p.source}): its parent ${a} is refused` });
+        break;
       }
     }
-    refusals.push(...crewRefusals(crew, used));
   }
 
-  // precedence: two starts that can match one issue with the same specificity is a load error
+  refusals.push(...precedence(policies));
+
+  const result: LoadResult = { ok: refusals.length === 0, refusals, warnings, policies };
+  if (repo) result.repo = repo;
+  return result;
+}
+
+/** Precedence (SPEC §4.2): two `starts` that can match one issue with the same specificity are a load error. */
+function precedence(policies: readonly LoadedPolicy[]): Refusal[] {
+  const out: Refusal[] = [];
   const live = policies.filter((p) => !p.base && !p.refused && p.graph?.starts);
   for (let i = 0; i < live.length; i++) {
     for (let j = i + 1; j < live.length; j++) {
@@ -156,22 +116,19 @@ export function loadPolicies(input: LoadInput): LoadResult {
       const b = live[j]!;
       const [ta, pa] = Object.entries(a.graph!.starts!)[0]! as [string, Record<string, unknown>];
       const [tb, pb] = Object.entries(b.graph!.starts!)[0]! as [string, Record<string, unknown>];
-      const t = TRIGGERS[ta];
-      if (ta !== tb || !t) continue;
-      if (t.overlaps(pa, pb) && t.specificity(pa) === t.specificity(pb)) {
-        refusals.push({
+      const s = STARTS[ta];
+      if (ta !== tb || !s) continue;
+      if (s.overlaps(pa, pb) && s.specificity(pa) === s.specificity(pb)) {
+        out.push({
           code: "precedence",
           policy: a.name,
-          message: `${a.name} and ${b.name} can start on the same ${ta} with the same specificity (${t.describe(pa)} vs ${t.describe(pb)})`,
+          file: a.source,
+          message: `${a.name} and ${b.name} can start on the same ${ta} with the same specificity (${s.describe(pa)} vs ${s.describe(pb)})`,
         });
       }
     }
   }
-
-  const result: LoadResult = { ok: refusals.length === 0, refusals, warnings, policies };
-  if (repo) result.repo = repo;
-  if (crew) result.crew = crew;
-  return result;
+  return out;
 }
 
 export function getPolicy(result: LoadResult, name: string): LoadedPolicy | undefined {

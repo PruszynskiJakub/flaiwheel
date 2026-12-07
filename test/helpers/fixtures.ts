@@ -1,40 +1,53 @@
 import type { Author, EntryKind, FlatGraph } from "../../src/schema/index.ts";
 
+/** The built-in triage policy, flattened (SPEC §4.3). */
 export const GRAPH: FlatGraph = {
   policy: "triage",
+  starts: { issue: { unlabelled: true } },
+  extends: [],
   sources: ["built-in triage"],
-  overlays: [],
   goals: [
-    { name: "outcome", producer: { kind: "by", name: "decider" }, on: [], needs: [], source: ["triage"] },
-    { name: "labelled", producer: { kind: "door", name: "label" }, on: ["outcome"], needs: [], source: ["triage"] },
+    {
+      name: "answer",
+      keyword: "by",
+      target: "writer",
+      delivers: { files: ["comment.md"] },
+      on: [],
+      needs: [],
+      source: "built-in triage",
+    },
+    { name: "comment", keyword: "door", target: "comment", on: ["answer"], needs: [], source: "built-in triage" },
   ],
-  done: ["labelled"],
-  limits: { rework: 0, time: 1_800_000, wait: 259_200_000 },
+  done: ["comment"],
+  limits: { rework: 0, time: 1_800_000 },
 };
+
+const SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 /** One valid example per kind: author, data and an optional note. */
 export const VALID: Record<EntryKind, { author: Author; data: unknown; note?: string }> = {
-  observed: { author: "world", data: { sensor: "issue", key: "1", value: { labels: ["flaiwheel"] } } },
-  "subject.started": {
+  observed: { author: "world", data: { name: "issue", key: "1", value: { labels: [], assignee: null } } },
+  "issue.started": {
     author: "runtime",
-    data: { policy: "triage", graph: GRAPH, issue: 1, title: "Crash on start", owner: "you" },
+    data: { policy: "triage", graph: GRAPH, number: 1, title: "Crash on start", owner: "you" },
   },
-  "subject.closed": { author: "runtime", data: { reason: "labelled" } },
+  "issue.closed": { author: "runtime", data: { reason: "comment" } },
   "policy.migrated": { author: "owner", data: { graph: GRAPH } },
   "run.planned": {
     author: "runtime",
-    data: { run: "issue-1-r1", goal: "outcome", capability: "decider", reason: "due, never produced", rework: false },
+    data: { run: "issue-1-r1", goal: "answer", reason: "due, never produced", rework: false },
   },
   "run.started": {
     author: "runtime",
     data: {
       run: "issue-1-r1",
-      capability: "judge/security",
+      goal: "answer",
+      executor: "writer",
       harness: "scripted",
       model: null,
-      runner: "snapshot",
+      workspace: "copy",
       cwd: "/tmp/x",
-      versions: { code: "abc" },
+      versions: {},
     },
   },
   "run.crashed": { author: "runtime", data: { run: "issue-1-r1" } },
@@ -42,52 +55,59 @@ export const VALID: Record<EntryKind, { author: Author; data: unknown; note?: st
   "run.cost": { author: "runtime", data: { run: "issue-1-r1", tokens: 1200 } },
   "door.requested": {
     author: "runtime",
-    data: { door: "open-pr", goal: "pr", key: "issue-1/pr/1", params: { wall: ["X"] } },
+    data: { door: "open-pr", goal: "pr", key: "issue-1/pr/1", params: { forbid: ["X"] } },
   },
   "door.finished": {
     author: "runtime",
-    data: { door: "open-pr", goal: "pr", key: "issue-1/pr/1", ok: true, result: { pr: 1 }, replayed: false, versions: { tree: "t1" } },
+    data: {
+      door: "open-pr",
+      goal: "pr",
+      key: "issue-1/pr/1",
+      ok: true,
+      result: { summary: "PR #1" },
+      replayed: false,
+      versions: { description: "h1", head: "c1" },
+    },
   },
   evidence: {
     author: "runtime",
-    data: { goal: "tests", ok: true, class: "computed", versions: { tree: "t1" }, product: {}, detail: { log: "/x.log" } },
+    data: { goal: "tests", ok: true, versions: { code: "t1" }, version: {}, detail: { log: "/x.log" } },
   },
   waiting: { author: "runtime", data: { goal: "spec-approved", who: "owner", versions: { spec: "h1" } } },
   escalated: { author: "runtime", data: { reason: "rework limit 2 reached", goal: "review" } },
-  "finding.raised": { author: "agent:issue-1-r3", data: { fid: "F1", blocking: true, title: "bad", diff: "d1" } },
-  "finding.resolved": { author: "agent:issue-1-r5", data: { fid: "F1", diff: "d2" } },
-  "outcome.recorded": { author: "agent:issue-1-r1", data: { outcome: "accept" }, note: "clear enough" },
+  "finding.raised": { author: "agent:issue-1-r1", data: { fid: "F1", blocking: true, title: "bad", diff: "d1" } },
+  "finding.resolved": { author: "agent:issue-1-r1", data: { fid: "F1", diff: "d2" } },
   "question.asked": { author: "agent:issue-1-r1", data: { question: "which file?" } },
-  "run.ended": { author: "agent:issue-1-r1", data: { status: "ok" } },
+  "run.ended": { author: "agent:issue-1-r1", data: { status: "ok", files: { "comment.md": SHA } } },
   decided: { author: "owner", data: { goal: "spec-approved", verdict: "approve", versions: { spec: "h1" } } },
   answered: { author: "owner", data: { text: "ok.txt" } },
 };
 
 /** One invalid data value per kind (author kept valid). */
 export const INVALID_DATA: Record<EntryKind, unknown> = {
-  observed: { sensor: "issue", key: "1" },
-  "subject.started": { policy: "triage", graph: { ...GRAPH, goals: [] }, issue: 1, title: "x", owner: "you" },
-  "subject.closed": { reason: "Merged!" },
+  observed: { name: "issue", key: "1" },
+  "issue.started": { policy: "triage", graph: { ...GRAPH, goals: [] }, number: 1, title: "x", owner: "you" },
+  "issue.closed": { reason: "Merged!" },
   "policy.migrated": { graph: {} },
-  "run.planned": { run: "issue-1-r1", goal: "outcome", capability: "planner", reason: "x", rework: false },
-  "run.started": { run: "is-1-r1", capability: "judge", harness: "scripted", model: null, runner: "s", cwd: "/", versions: {} },
+  "run.planned": { run: "issue-1-r1", goal: "answer", reason: "x", rework: "no" },
+  "run.started": { run: "issue-1-r1", goal: "answer", executor: "writer", harness: "scripted", model: null, workspace: "home", cwd: "/", versions: {} },
   "run.crashed": { run: "issue-1-r1", extra: 1 },
   "run.stopped": { run: "issue-1-r1", reason: "crash" },
   "run.cost": { run: "issue-1-r1", tokens: -1 },
   "door.requested": { door: "open-pr", goal: "pr", key: "pr-1", params: {} },
   "door.finished": { door: "open-pr", goal: "pr", key: "issue-1/pr/1", ok: true, result: null, versions: {} },
-  evidence: { goal: "tests", ok: true, class: "sealed", versions: {}, product: {}, detail: {} },
+  evidence: { goal: "tests", ok: true, versions: {}, detail: {} },
   waiting: { goal: "spec-approved", who: "approver", versions: {} },
   escalated: { reason: "" },
   "finding.raised": { fid: "1", blocking: true, title: "bad", diff: "d1" },
   "finding.resolved": { fid: "F1" },
-  "outcome.recorded": { outcome: "maybe" },
   "question.asked": { question: "" },
   "run.ended": { status: "quiet" },
   decided: { goal: "spec-approved", verdict: "yes", versions: {} },
   answered: {},
 };
 
+/** A raw entry of `kind` at seq 3 of issue-1, from VALID, with `over` laid on top. */
 export function envelope(kind: EntryKind, over: Record<string, unknown> = {}): Record<string, unknown> {
   const v = VALID[kind];
   return {
@@ -95,7 +115,7 @@ export function envelope(kind: EntryKind, over: Record<string, unknown> = {}): R
     seq: 3,
     id: "issue-1:3",
     at: "2026-12-04T10:00:00.000Z",
-    subject: "issue-1",
+    issue: "issue-1",
     author: v.author,
     kind,
     data: v.data,

@@ -4,9 +4,9 @@
  */
 import { goalStates, openEscalation, readHistory } from "../kernel/index.ts";
 import { JournalConflict } from "../journal/index.ts";
-import { isSubjectId, type Entry } from "../schema/index.ts";
-import type { SubjectContext } from "./context.ts";
-import { subjectContext, type Runtime } from "./repo.ts";
+import { isIssueId, type Entry } from "../schema/index.ts";
+import type { IssueContext } from "./context.ts";
+import { issueContext, type Runtime } from "./repo.ts";
 import { blockedText } from "./status.ts";
 import { versionsText } from "./summary.ts";
 import { openQuestion } from "./waiting.ts";
@@ -24,7 +24,7 @@ export const refused = (line: string): CommandResult => ({ code: 3, out: [], err
 export const failed = (line: string, code = 1): CommandResult => ({ code, out: [], err: [line] });
 
 /** Decide against the journal as read, append; on a conflict (a tick wrote meanwhile) read again and decide again. */
-export function withRetry(ctx: SubjectContext, body: () => CommandResult): CommandResult {
+export function withRetry(ctx: IssueContext, body: () => CommandResult): CommandResult {
   for (let i = 0; ; i++) {
     try {
       return body();
@@ -35,23 +35,23 @@ export function withRetry(ctx: SubjectContext, body: () => CommandResult): Comma
   }
 }
 
-function openSubject(rt: Runtime, subject: string): SubjectContext | CommandResult {
-  if (!isSubjectId(subject)) return failed(`not a subject: ${subject}`, 2);
-  const ctx = subjectContext(rt, subject);
-  if (ctx.journal.entries.length === 0) return failed(`no subject ${subject}`);
+function openIssue(rt: Runtime, issue: string): IssueContext | CommandResult {
+  if (!isIssueId(issue)) return failed(`not an issue: ${issue}`, 2);
+  const ctx = issueContext(rt, issue);
+  if (ctx.journal.entries.length === 0) return failed(`no issue ${issue}`);
   return ctx;
 }
 
-export function decide(rt: Runtime, subject: string, goal: string, verdict: "approve" | "reject", note?: string): CommandResult {
-  const c = openSubject(rt, subject);
+export function decide(rt: Runtime, issue: string, goal: string, verdict: "approve" | "reject", note?: string): CommandResult {
+  const c = openIssue(rt, issue);
   if (!("journal" in c)) return c;
   const ctx = c;
   return withRetry(ctx, () => {
     const entries = ctx.journal.entries;
     const h = readHistory(entries);
     const graph = h.pinned;
-    if (!graph) return failed(`no subject ${subject}`);
-    if (h.closed) return refused(`refused: ${subject} is closed (${h.closed.data.reason})`);
+    if (!graph) return failed(`no issue ${issue}`);
+    if (h.closed) return refused(`refused: ${issue} is closed (${h.closed.data.reason})`);
     let versions: Record<string, string> = {};
     if (goal === "escalation") {
       const esc = openEscalation(h);
@@ -60,7 +60,7 @@ export function decide(rt: Runtime, subject: string, goal: string, verdict: "app
     } else {
       const states = goalStates(entries, graph);
       const s = states.get(goal);
-      if (!s) return failed(`no goal ${goal} in ${subject}`);
+      if (!s) return failed(`no goal ${goal} in ${issue}`);
       if (s.state !== "producing" || s.producing?.kind !== "wait" || s.producing.who !== "owner") {
         const why = s.state === "blocked" ? `blocked: ${blockedText(s)}` : s.state;
         return refused(`refused: ${goal} is not waiting (${why})`);
@@ -77,15 +77,15 @@ export function decide(rt: Runtime, subject: string, goal: string, verdict: "app
   });
 }
 
-export function answer(rt: Runtime, subject: string, text: string): CommandResult {
-  const c = openSubject(rt, subject);
+export function answer(rt: Runtime, issue: string, text: string): CommandResult {
+  const c = openIssue(rt, issue);
   if (!("journal" in c)) return c;
   const ctx = c;
   return withRetry(ctx, () => {
     const h = readHistory(ctx.journal.entries);
-    if (h.closed) return refused(`refused: ${subject} is closed (${h.closed.data.reason})`);
+    if (h.closed) return refused(`refused: ${issue} is closed (${h.closed.data.reason})`);
     const q = openQuestion(h);
-    if (!q) return refused(`refused: ${subject} has no open question`);
+    if (!q) return refused(`refused: ${issue} has no open question`);
     const e = ctx.journal.append("owner", { kind: "answered", data: { text } });
     return ok(`answered ${q.run} (${e.id})`);
   });

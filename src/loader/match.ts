@@ -1,6 +1,6 @@
 /** `policy match` (SPEC §4.2 precedence): which policy's `starts` wins for an issue, and why. Pure. */
-import type { TriggerIssue } from "../vocab/types.ts";
-import { TRIGGERS } from "../vocab/triggers/index.ts";
+import type { StartsIssue } from "../vocab/types.ts";
+import { STARTS } from "../vocab/starts/index.ts";
 import type { LoadResult } from "./types.ts";
 
 export interface MatchLine {
@@ -18,15 +18,15 @@ export interface MatchResult {
   tie?: string[];
 }
 
-export function matchPolicy(result: LoadResult, issue: TriggerIssue, owner: string): MatchResult {
+export function matchPolicy(result: LoadResult, issue: StartsIssue, owner: string): MatchResult {
   const lines: MatchLine[] = [];
   for (const p of result.policies) {
     if (p.base || p.refused || !p.graph?.starts) continue;
-    const [tname, params] = Object.entries(p.graph.starts)[0]! as [string, Record<string, unknown>];
-    const t = TRIGGERS[tname];
-    if (!t) continue;
-    const m = t.matches(params, issue, owner);
-    lines.push({ policy: p.name, matched: m.matched, reason: m.reason, specificity: t.specificity(params) });
+    const [name, params] = Object.entries(p.graph.starts)[0]! as [string, Record<string, unknown>];
+    const s = STARTS[name];
+    if (!s) continue;
+    const m = s.explainMatch(params, issue, owner);
+    lines.push({ policy: p.name, matched: m.matched, reason: m.reason, specificity: s.specificity(params) });
   }
   const hits = lines.filter((l) => l.matched).sort((a, b) => b.specificity - a.specificity);
   if (hits.length === 0) return { winner: null, lines };
@@ -35,7 +35,7 @@ export function matchPolicy(result: LoadResult, issue: TriggerIssue, owner: stri
   return { winner: hits[0]!.policy, lines };
 }
 
-export function renderMatch(r: MatchResult, issue: TriggerIssue): string {
+export function renderMatch(r: MatchResult, issue: StartsIssue): string {
   const labels = issue.labels.length > 0 ? `labels ${issue.labels.join(", ")}` : "no labels";
   const out = [`issue #${issue.number} "${issue.title}" (${labels}, assignee ${issue.assignee ?? "nobody"})`, ""];
   const w = Math.max(0, ...r.lines.map((l) => l.policy.length)) + 2;

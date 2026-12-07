@@ -2,7 +2,7 @@
  * Normalisation of golden output (SPEC §15): ids become names by kind, in order of first appearance across the
  * scenario's outputs (in the order they were printed): trees `T1, T2, …`, diffs `D1, …`, text hashes `H1, …`,
  * commits `C1, …`. The base `main` the scenario starts from is `C0`, its tree `T0` (GOLDENS.md setup). Temp paths
- * become `<tmp>`. Subject and run ids, a child's `issue-<n>-<slice>` too, are kept as they are.
+ * become `<tmp>`, so the state (`<root>/state`) prints as `<tmp>/state`. Issue and run ids are kept as they are.
  *
  * Kinds: a 64-hex word is a text hash; a 40-hex word is whatever git says it is in the scenario's repo or remote
  * (commit, tree), else a diff id (a patch id is no object). A shorter hex word (7 to 39 characters) is renamed only
@@ -12,8 +12,8 @@
 import { gitRaw } from "../../src/util/git.ts";
 
 const FULL = /\b(?:[0-9a-f]{64}|[0-9a-f]{40})\b/g;
-/** A short hex word, not the slice part of a child subject or run id (`issue-1-deadbeef`, `issue-1-deadbeef-r2`). */
-const SHORT = /(?<!issue-[0-9]+-)\b[0-9a-f]{7,39}\b/g;
+/** A short hex word (a 12-character id as a brief or status cuts it, a 7-character tree in a checkout's name). */
+const SHORT = /\b[0-9a-f]{7,39}\b/g;
 
 export class Normalizer {
   private readonly names = new Map<string, string>();

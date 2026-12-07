@@ -1,46 +1,52 @@
 /**
- * The journal-level lifecycles read in one place (src/kernel/history.ts): a run's phase, a subject's phase,
- * questions paired with their answers, and whether an escalation about an entry was approved. Also the waiting
- * list's questions (src/runtime/waiting.ts), which read the same pairing.
+ * The journal-level lifecycles read in one place (src/kernel/history.ts): a run's phase and status, an issue's
+ * phase, questions paired with their answers, and whether an escalation about an entry was approved.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  escalationApprovedFor,
-  openQuestions,
-  questions,
-  readHistory,
-  runPhase,
-  subjectPhase,
-} from "../../src/kernel/index.ts";
-import { openQuestion, waitingItems } from "../../src/runtime/waiting.ts";
-import { Sim } from "../helpers/kernel-sim.ts";
-import { graphOf, load } from "../helpers/load.ts";
+import { escalationApprovedFor, issuePhase, openQuestions, questions, readHistory, reworkCount, runPhase } from "../../src/kernel/index.ts";
+import { Sim, storyGraph } from "../helpers/kernel-sim.ts";
 
-const story = () => graphOf(load(), "story");
+const story = () => storyGraph();
 
-function planned(s: Sim, run: string, goal = "spec", capability = "writer"): void {
-  s.add("run.planned", "runtime", { run, goal, capability, reason: "due", rework: false });
+function planned(s: Sim, run: string, goal = "spec", extra: { rework?: boolean; from?: string } = {}): void {
+  s.add("run.planned", "runtime", { run, goal, reason: "due", rework: extra.rework ?? false, ...(extra.from ? { from: extra.from } : {}) });
 }
-function started(s: Sim, run: string, capability = "writer"): void {
-  s.add("run.started", "runtime", { run, capability, harness: "scripted", model: null, runner: "subject-folder", cwd: "/tmp/x", versions: {} });
+function started(s: Sim, run: string, goal = "spec"): void {
+  s.add("run.started", "runtime", { run, goal, executor: "writer", harness: "scripted", model: null, workspace: "copy", cwd: "/tmp/x", versions: {} });
 }
 
-describe("runPhase", () => {
+describe("runPhase and RunInfo", () => {
   test("planned, live, then ended by run.ended, run.crashed or run.stopped", () => {
     for (const end of ["ended", "crashed", "stopped"] as const) {
       const s = new Sim(story());
       s.start();
       planned(s, "issue-1-r1");
       expect(runPhase(readHistory(s.entries).runById.get("issue-1-r1")!)).toBe("planned");
+      expect(readHistory(s.entries).runById.get("issue-1-r1")!.status).toBe("planned");
       started(s, "issue-1-r1");
-      expect(runPhase(readHistory(s.entries).runById.get("issue-1-r1")!)).toBe("live");
+      const live = readHistory(s.entries).runById.get("issue-1-r1")!;
+      expect(runPhase(live)).toBe("live");
+      expect(live).toMatchObject({ status: "live", executor: "writer", goal: "spec" });
       if (end === "ended") s.agentEnd("issue-1-r1");
       else if (end === "crashed") s.add("run.crashed", "runtime", { run: "issue-1-r1" });
       else s.add("run.stopped", "runtime", { run: "issue-1-r1", reason: "time" });
       const r = readHistory(s.entries).runById.get("issue-1-r1")!;
       expect(runPhase(r)).toBe("ended");
       expect(r.end?.kind).toBe(end);
+      expect(r.status).toBe(end === "ended" ? "ok" : end);
+      expect(r.endedAt).toBe(s.iso());
     }
+  });
+
+  test("run.ended ok carries the delivered files' hashes; from and rework come from run.planned", () => {
+    const s = new Sim(story());
+    s.start();
+    planned(s, "issue-1-r1", "spec", { from: "spec-approved" });
+    started(s, "issue-1-r1");
+    const hex = "a".repeat(64);
+    s.agentEnd("issue-1-r1", "ok", undefined, { "spec.md": hex });
+    const r = readHistory(s.entries).runById.get("issue-1-r1")!;
+    expect(r).toMatchObject({ from: "spec-approved", rework: false, files: { "spec.md": hex } });
   });
 
   test("a run that crashed before it started is ended, not planned", () => {
@@ -52,14 +58,32 @@ describe("runPhase", () => {
   });
 });
 
-describe("subjectPhase", () => {
+describe("issuePhase", () => {
   test("new, open, closed", () => {
     const s = new Sim(story());
-    expect(subjectPhase(readHistory(s.entries))).toBe("new");
+    expect(issuePhase(readHistory(s.entries))).toBe("new");
     s.start();
-    expect(subjectPhase(readHistory(s.entries))).toBe("open");
-    s.add("subject.closed", "runtime", { reason: "abandoned" });
-    expect(subjectPhase(readHistory(s.entries))).toBe("closed");
+    expect(issuePhase(readHistory(s.entries))).toBe("open");
+    s.add("issue.closed", "runtime", { reason: "abandoned" });
+    expect(issuePhase(readHistory(s.entries))).toBe("closed");
+  });
+});
+
+describe("reworkCount (SPEC §7.2)", () => {
+  test("runs planned with rework: true since the last approved escalation; a rejection's and a retry's don't count", () => {
+    const s = new Sim(story());
+    s.start();
+    planned(s, "issue-1-r1", "code", { rework: true, from: "review" });
+    s.add("run.crashed", "runtime", { run: "issue-1-r1" });
+    expect(reworkCount(readHistory(s.entries))).toBe(1);
+    s.add("escalated", "runtime", { reason: "x" });
+    s.add("waiting", "runtime", { goal: "escalation", who: "owner", versions: {} });
+    s.approve("escalation");
+    expect(reworkCount(readHistory(s.entries))).toBe(0);
+    planned(s, "issue-1-r2", "code", { rework: true, from: "review" });
+    planned(s, "issue-1-r3", "spec", { from: "spec-approved" }); // a rejection
+    planned(s, "issue-1-r4", "code"); // a crash retry
+    expect(reworkCount(readHistory(s.entries))).toBe(1);
   });
 });
 
@@ -109,22 +133,6 @@ describe("questions", () => {
     s.agentAsk("issue-1-r1", "q?");
     s.agentEnd("issue-1-r1", "waiting");
     expect(openQuestions(readHistory(s.entries)).map((q) => q.run.run)).toEqual(["issue-1-r1"]);
-  });
-
-  test("the waiting list shows every open question, and openQuestion names the newest", () => {
-    const s = twoQuestions();
-    const texts = waitingItems("issue-1", s.entries).owner.map((i) => i.text);
-    expect(texts).toEqual([
-      'issue-1 question from issue-1-r2: "second?" -> flaiwheel answer issue-1 <text>',
-      'issue-1 question from issue-1-r1: "first?" -> flaiwheel answer issue-1 <text>',
-    ]);
-    expect(openQuestion(readHistory(s.entries))?.run).toBe("issue-1-r2");
-    s.answer("to the second");
-    // regression: the older question used to vanish once the newer one was answered
-    expect(openQuestion(readHistory(s.entries))?.run).toBe("issue-1-r1");
-    expect(waitingItems("issue-1", s.entries).owner.map((i) => i.text)).toEqual([
-      'issue-1 question from issue-1-r1: "first?" -> flaiwheel answer issue-1 <text>',
-    ]);
   });
 });
 

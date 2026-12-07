@@ -19,7 +19,7 @@ so every `by:` name of the built-ins resolves to an entry of its own and `run.st
 
 **Home policies.** A scenario that changes `story` does it with `.flaiwheel/policies/story.yaml`: `policy: story`, `extends: story` (the built-in), plus the change. It replaces the built-in `story` for every issue that starts after it exists; a goal it names replaces the built-in's goal whole.
 
-**Scripted agents.** `agents.json` holds, per goal name, a queue of scripts; the k-th run of a goal plays script k (SPEC §10.3). A `write` step whose path starts with `$FLAIWHEEL_OUT/` writes the run's delivered file there; any other path is in the run's workspace (the worktree for `code`, a copy for every other goal). Unless a scenario says otherwise, every scenario scripts: `spec` writes `$FLAIWHEEL_OUT/spec.md` (69 bytes) and ends ok; `code` writes `ok.txt`, commits "add ok.txt", runs `flaiwheel check tests` and ends ok; `review` writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` (28 bytes) and ends ok; `description` writes `$FLAIWHEEL_OUT/pr.md` (`## Summary` and a line, 44 bytes) and ends ok. Their output is shown in scenario 1 and mostly left out after it. No scripted agent records a finding by command: there is no such command (SPEC §11).
+**Scripted agents.** `agents.json` holds, per goal name, a queue of scripts; the k-th run of a goal, counted over every issue of the state, plays script k (SPEC §10.3). A `write` step whose path starts with `$FLAIWHEEL_OUT/` writes the run's delivered file there; any other path is in the run's workspace (the worktree for `code`, a copy for every other goal). Unless a scenario says otherwise, every scenario scripts: `spec` writes `$FLAIWHEEL_OUT/spec.md` (69 bytes) and ends ok; `code` writes `ok.txt`, commits "add ok.txt", runs `flaiwheel check tests` and ends ok; `review` writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` (28 bytes) and ends ok; `description` writes `$FLAIWHEEL_OUT/pr.md` (`## Summary` and a line, 44 bytes) and ends ok. Their output is shown in scenario 1 and mostly left out after it. No scripted agent records a finding by command: there is no such command (SPEC §11).
 
 **Skills** appear only as hint lines in a brief: the built-ins name `flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review` and `flaiwheel-pr`, each written `Use the flaiwheel:<name> skill.` and nothing else about it (no path, no description, no `Done when` echo). The scripted harness loads no skill; nothing about skills is in the journal or the state.
 
@@ -428,7 +428,7 @@ Assertions: one PR, and no forbidden word in its diff, title or body; the push h
 
 Agents try what isn't theirs, and an `end ok` comes too early; the owner tries an agent command and approves out of turn. Every refusal writes nothing.
 
-`agents.json`: `spec` run 1 first runs `flaiwheel approve issue-1 spec-approved`, then writes `spec.md` and ends ok. `review` run 1 first runs `flaiwheel end ok` before writing anything, then writes `findings.json` raising F1 (as story-review-rework) and ends ok. `code` run 2 runs `flaiwheel resolve F1`, writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":["F1"]}` (a file its goal doesn't deliver), commits "fix F1", runs the check and ends ok.
+`agents.json`: `spec` run 1 first runs `flaiwheel approve issue-1 spec-approved`, then writes `spec.md` and ends ok. `review` run 1 first runs `flaiwheel end ok` before writing anything, then writes `findings.json` raising F1 (as story-review-rework) and ends ok. `code` run 2 runs `flaiwheel resolve F1`, writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":["F1"]}` (a file its goal doesn't deliver), writes `NEWLINE.md` in the worktree as `ok.txt must end with a newline.` (32 bytes), commits "fix F1", runs the check and ends ok.
 
 Steps: tick · `owner: approve issue-1 ready-approved` (exit 3) · `owner: end ok` (exit 3) · `owner: approve issue-1 spec-approved` · `owner: approve issue-1 spec-approved` (exit 3) · tick ×3
 
@@ -484,6 +484,7 @@ issue-1:22 runtime run.started issue-1-r4 code by coder (scripted, worktree at T
   |   refused: resolve is not an agent command
   |   [exit 3]
   | write $FLAIWHEEL_OUT/findings.json (32 bytes)
+  | write NEWLINE.md (32 bytes)
   | commit "fix F1"
   | $ flaiwheel check tests
   |   tests passed at T2 (…)

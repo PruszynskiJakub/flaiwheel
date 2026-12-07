@@ -2,6 +2,6 @@ policy: story
 extends: pr-delivery
 starts: { issue: { labels: [flaiwheel], assignee: owner } }
 goals:
-  spec:          { by: writer }
+  spec:          { by: writer, files: [spec.md], skills: [flaiwheel-spec] }
   spec-approved: { approve: owner, on: spec }
-  code:          { by: builder, on: spec-approved }
+  code:          { by: coder, commits: true, on: spec-approved, skills: [flaiwheel-build] }

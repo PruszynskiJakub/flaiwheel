@@ -34,6 +34,23 @@ export const GIT_ENV: Readonly<Record<string, string>> = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
+/**
+ * The user's own git identity as env overrides (`GIT_AUTHOR_*`, `GIT_COMMITTER_*`): `user.name` and `user.email` read
+ * with the user's global and system config (which `GIT_ENV` turns off), as a commit the owner makes would get them.
+ * Empty when either is unset: the commit then keeps `GIT_ENV`'s fixed identity.
+ */
+export function userIdentity(cwd: string): Record<string, string> {
+  const env = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+  const read = (key: string) => {
+    const r = gitRaw(["config", key], { cwd, env });
+    return r.code === 0 ? r.stdout.trim() : "";
+  };
+  const name = read("user.name");
+  const email = read("user.email");
+  if (name === "" || email === "") return {};
+  return { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+}
+
 /** Run git; never throws on a non-zero exit. */
 export function gitRaw(args: string[], opts: GitOptions): GitResult {
   const env: Record<string, string> = {};

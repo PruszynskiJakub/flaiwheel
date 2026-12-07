@@ -23,7 +23,7 @@ The ADR moves every AI goal that doesn't commit into a throwaway copy (Q4), beca
 | 7 | The agent created `refs/heads/other` in the shared repo. Moving the checked-out `main` was refused; any other branch could be moved. |
 | 8 | A push from the home clone ran a `pre-push` hook the agent planted. |
 | 9 | A clean filter the agent configured ran during the observer's `git diff --name-only`. |
-| 3, 4 | `--name-only` with renames on hides a rename's source; `--no-renames` shows both sides. Main's `changedPaths` (`src/util/git.ts:91`) and the forbid scan already pass `--no-renames`, so `paths`/`only-paths` are not fooled. |
+| 3, 4 | `--name-only` with renames on hides a rename's source; `--no-renames` shows both sides. Main's `changedPaths` (`src/util/git.ts:106`) and the forbid scan already pass `--no-renames`, so `paths`/`only-paths` are not fooled. |
 | 6 | Ignored files (`node_modules/`) are invisible to `git status`. They never reach the branch: only commits do. |
 | 10 | The agent worked in its **own** repository and planted `core.fsmonitor`, `uploadpack.packObjectsHook`, a clean filter and four hooks. The observer fetched its branch into another repository: nothing ran, and `diff --name-status --no-renames` listed exactly the changed files. |
 

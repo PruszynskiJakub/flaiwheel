@@ -1,13 +1,12 @@
 $ flaiwheel tick
 issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
-issue-1:2 runtime subject.started story "Add ok file" (issue #1, 12 goals pinned)
+issue-1:2 runtime issue.started story "Add ok file" (issue #1, 12 goals pinned)
 issue-1:3 world observed base main C0
-issue-1:4 runtime run.planned issue-1-r1 writer for spec: due, never produced
-issue-1:5 runtime run.started issue-1-r1 writer (scripted, subject folder)
-  | write spec.md (69 bytes)
+issue-1:4 runtime run.planned issue-1-r1 spec: due, never produced
+issue-1:5 runtime run.started issue-1-r1 spec by writer (scripted, copy at T0)
+  | write $FLAIWHEEL_OUT/spec.md (69 bytes)
   | $ flaiwheel end ok
   |   ended ok (issue-1:6)
-  |   news: none
   | [agent issue-1-r1 exited 0]
 issue-1:6 agent:issue-1-r1 run.ended ok
 issue-1:7 runtime evidence spec ok · text H1 (issue-1-r1)
@@ -17,8 +16,8 @@ $ flaiwheel reject issue-1 spec-approved --note "also handle an empty file"
 rejected spec-approved · spec H1 (issue-1:9)
 
 $ flaiwheel tick
-issue-1:10 runtime run.planned issue-1-r2 writer for spec-approved: rejected ("also handle an empty file"), rework not counted
-issue-1:11 runtime run.started issue-1-r2 writer (scripted, subject folder)
+issue-1:10 runtime run.planned issue-1-r2 spec from spec-approved: rejected ("also handle an empty file"), rework not counted
+issue-1:11 runtime run.started issue-1-r2 spec by writer (scripted, copy at T0)
   | …
 issue-1:12 agent:issue-1-r2 run.ended ok
 issue-1:13 runtime evidence spec ok · text H2 (issue-1-r2)
@@ -28,5 +27,5 @@ $ flaiwheel approve issue-1 spec-approved
 approved spec-approved · spec H2 (issue-1:15)
 
 $ flaiwheel tick
-issue-1:16 runtime run.planned issue-1-r3 builder for code: due, never produced
+issue-1:16 runtime run.planned issue-1-r3 code: due, never produced
 …

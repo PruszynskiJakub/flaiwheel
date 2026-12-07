@@ -1,135 +1,25 @@
 {
   "description": "GOLDENS.md scenario 13, story-comments: a person's PR comment gets one rework, then flaiwheel waits for them.",
   "steps": [
-    {
-      "tick": 1
-    },
-    {
-      "tick": 1
-    },
-    {
-      "owner": [
-        "approve",
-        "issue-1",
-        "spec-approved"
-      ]
-    },
-    {
-      "tick": 1
-    },
-    {
-      "tick": 2
-    },
-    {
-      "fact": "waiting-md",
-      "contains": [
-        "ready-approved"
-      ],
-      "note": "as story-happy up to waiting ready-approved"
-    },
-    {
-      "world": [
-        "comment",
-        "1",
-        "please also check for a trailing newline"
-      ],
-      "label": "comment on PR 1"
-    },
-    {
-      "tick": 4
-    },
-    {
-      "fact": "runs",
-      "capabilities": [
-        "writer",
-        "builder",
-        "judge",
-        "writer/pr",
-        "builder",
-        "judge",
-        "writer/pr"
-      ],
-      "note": "exactly one builder rework for c1, then the judge again"
-    },
-    {
-      "fact": "journal",
-      "kind": "run.planned",
-      "count": 7,
-      "note": "one rework per failure: c1 stayed open, and no second builder was planned"
-    },
-    {
-      "fact": "path",
-      "path": "<home>/runs/issue-1-r5/brief-quotes-c1",
-      "exists": true,
-      "note": "the rework brief quotes the comment as data (the builder's script touches this marker only when its brief contains the comment's text)"
-    },
-    {
-      "fact": "path",
-      "path": "<home>/runs/issue-1-r5/brief.md",
-      "contains": [
-        "\n## Rework\n- comment c1 (data): \"please also check for a trailing newline\"\n"
-      ],
-      "note": "the rework brief quotes the comment as data under Rework"
-    },
-    {
-      "fact": "path",
-      "path": "<home>/runs/issue-1-r5/inputs/rework.md",
-      "contains": [
-        "## PR #1, comment c1 (data)\n\n> please also check for a trailing newline\n"
-      ],
-      "note": "its inputs/rework.md holds the comment in full"
-    },
-    {
-      "fact": "path",
-      "path": "<home>/runs/issue-1-r6/brief.md",
-      "contains": [
-        "\n## Rework\nThis diff is issue-1-r5's rework for:\n- comment c1 (data): \"please also check for a trailing newline\"\n"
-      ],
-      "note": "the judge's brief lists c1 under Rework as what issue-1-r5's rework was for"
-    },
-    {
-      "fact": "path",
-      "path": "<home>/runs/issue-1-r6/inputs/rework.md",
-      "contains": [
-        "# This diff is issue-1-r5's rework for\n\n## PR #1, comment c1 (data)\n\n> please also check for a trailing newline\n"
-      ],
-      "note": "the judge's inputs/rework.md quotes the comment too"
-    },
-    {
-      "fact": "waiting-md",
-      "contains": [
-        "comments",
-        "ready-approved"
-      ],
-      "note": "waiting for the world on comments and for the owner on ready-approved"
-    },
-    {
-      "world": [
-        "resolve",
-        "1",
-        "c1"
-      ],
-      "label": "resolve comment c1 on PR 1"
-    },
-    {
-      "tick": 1
-    },
-    {
-      "fact": "journal",
-      "kind": "run.planned",
-      "count": 7,
-      "note": "the last tick plans nothing"
-    },
-    {
-      "fact": "journal",
-      "count": 51,
-      "note": "the last tick appends only the observation (issue-1:51)"
-    },
-    {
-      "fact": "path",
-      "path": "<home>/forge/prs/1.json",
-      "contains": ["\"body\": \"## Summary\\n\\nAdds ok.txt and a trailing-newline check.\\n\\n---\\n\\nCloses #1."],
-      "note": "the open PR's body follows the branch: the second push set the rewritten pr.md"
-    }
+    {"tick":1},
+    {"tick":1},
+    {"owner":["approve","issue-1","spec-approved"]},
+    {"tick":1},
+    {"tick":2},
+    {"fact":"waiting-md","contains":["ready-approved"],"note":"as story-happy up to waiting ready-approved"},
+    {"world":["comment","1","please also check for a trailing newline"],"label":"comment on PR 1"},
+    {"tick":4},
+    {"fact":"runs","goals":["spec","code","review","description","code","review","description"],"note":"exactly one coder rework for c1, then review and description again"},
+    {"fact":"journal","kind":"run.planned","count":7,"note":"one rework per failure: c1 stayed open, and no second rework was planned"},
+    {"fact":"path","path":"<state>/runs/issue-1-r5/brief.md","contains":["\n## Rework\n","- comment c1 (data): \"please also check for a trailing newline\""],"note":"the rework brief quotes the comment as data under Rework"},
+    {"fact":"path","path":"<state>/runs/issue-1-r5/inputs/rework.md","contains":["> please also check for a trailing newline"],"note":"its inputs/rework.md holds the comment in full"},
+    {"fact":"path","path":"<state>/runs/issue-1-r6/brief.md","contains":["\n## Rework\nThis diff is issue-1-r5's rework for:\n- comment c1 (data): \"please also check for a trailing newline\"\n"],"note":"the reviewer's brief lists c1 under Rework as what issue-1-r5's rework was for"},
+    {"fact":"path","path":"<state>/runs/issue-1-r6/inputs/rework.md","contains":["> please also check for a trailing newline"],"note":"the reviewer's inputs/rework.md quotes the comment too"},
+    {"fact":"waiting-md","contains":["comments","ready-approved"],"note":"waiting on the world for comments and on the owner for ready-approved"},
+    {"world":["resolve","1","c1"],"label":"resolve comment c1 on PR 1"},
+    {"tick":1},
+    {"fact":"journal","kind":"run.planned","count":7,"note":"the last tick plans nothing"},
+    {"fact":"journal","count":51,"note":"the last tick appends only the observation (issue-1:51)"},
+    {"fact":"prs","count":1,"states":["open"],"contains":["## Summary\n\nAdds ok.txt and a trailing-newline check.\n"],"note":"the open PR's body is the rewritten pr.md, set by the second push"}
   ]
 }

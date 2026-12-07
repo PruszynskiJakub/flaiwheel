@@ -39,7 +39,7 @@ Every goal is made true in exactly one of five ways, and the keyword says which.
 | **evidence** | A journal entry saying a goal held or failed, at which versions: "tests held at tree `t1`". |
 | **stale** | Evidence made at versions that are no longer current ("the tree is `t2` now"): the goal must be done again. |
 | **check** | A command from the home's `repo.yaml` `checks:`, which a `check:` goal runs. |
-| **door** | Something flaiwheel does outside, by a `door:` goal; written to the journal before and after, under a key. |
+| **door** | Something flaiwheel does outside, by a `door:` goal; written to the journal before and after, under a key. A door may also have an undo: `mark-ready` puts the PR back to draft when `ready` stops holding (say the branch needs the base merged again). |
 | **receipt** | What a door leaves to show it happened: the pushed commit, the PR, the comment. |
 | **rework** | The goal sent back when another fails: `rework: code` makes the AI that writes the code try again. |
 | **escalation** | flaiwheel stops and asks you whether to go on, after a limit or a stuck run. |
@@ -47,6 +47,18 @@ Every goal is made true in exactly one of five ways, and the keyword says which.
 | **skill** | A method an AI follows, named by a goal as a hint and loaded by its harness; it never changes where a run works or what it delivers. |
 | **brief** | What a run is told when it starts: its goal, the files to read, the files to deliver and the rules. |
 | **tick** | One pass of flaiwheel over every open issue: look at the world, decide, act, launch. |
+
+## Tracker, forge and remote
+
+Where issues come from and PRs go, named in the home's `repo.yaml`:
+
+| Word | Means |
+|---|---|
+| **tracker** | Where issues live: the local one (a JSON file per issue in the home) or a GitHub repository. On GitHub flaiwheel sees only the open issues assigned to you. |
+| **forge** | Where PRs live: the local one (in the state) or a GitHub repository. On GitHub a PR comment flaiwheel waits on is a review thread you resolve with the Resolve button; merging is always yours. |
+| **remote** | The plain git remote the branches are pushed to (`origin`), whatever the forge. |
+
+On GitHub flaiwheel works through the `gh` command, logged in as you; the `flaiwheel world` commands, which play the world in tests, are for the local forge only.
 
 ## Customising
 

@@ -3,9 +3,9 @@
  * `step` returns only what the journal does not already show, so calling it twice without
  * executing returns the same list.
  */
-import type { CapabilityRef, Entry, FlatGoal, FlatGraph, Json, Versions } from "../schema/index.ts";
-import { capabilityOf } from "../schema/index.ts";
-import { CAPABILITY_MODULES, DOORS, OBSERVATIONS } from "../vocab/index.ts";
+import type { Entry, FlatGoal, FlatGraph, Json, Versions } from "../schema/index.ts";
+import { codeEvidence, findingsEvidence, textEvidence } from "../vocab/delivered/index.ts";
+import { doorKey, undoKey, type EvidenceRule } from "../vocab/index.ts";
 import { openBlocking } from "./findings.ts";
 import {
   activeRun,
@@ -19,55 +19,66 @@ import {
   questions,
   readHistory,
   reworkCount,
+  runPhase,
   type History,
   type RunInfo,
 } from "./history.ts";
-import { branchValue, valueText } from "./products.ts";
 import { analyze, ownEvidenceHolds, skippedAtStart, type Analysis, type GoalState } from "./states.ts";
+import { pendingUndo, requested } from "./undo.ts";
+import { branchValue, doorOf, observationOf, rulesOf, valueText } from "./versions.ts";
 
 export type Action =
-  | { type: "close"; reason: string }
+  | { kind: "close"; reason: string }
   /** Writes `escalated { reason, goal? }` (with `cause`) and then `waiting { goal: escalation, who: owner }`. */
-  | { type: "escalate"; reason: string; goal?: string; cause?: number }
+  | { kind: "escalate"; reason: string; goal?: string; cause?: number }
   /** Writes `waiting { goal, who: owner, versions }`; `goal` may be `escalation`. */
-  | { type: "ask"; goal: string; versions: Versions }
-  /** Writes `waiting { goal, who: world, versions }` for an observe goal. */
-  | { type: "wait"; goal: string; sensor: string; versions: Versions }
-  | { type: "run_check"; goal: string; check: string; versions: Versions }
+  | { kind: "ask"; goal: string; versions: Versions }
+  /** Writes `waiting { goal, who: world, versions }` for an observe goal; `versions` is `{ <observed name>: <value> }`. */
+  | { kind: "wait"; goal: string; versions: Versions }
+  | { kind: "run_check"; goal: string; check: string; versions: Versions }
+  /**
+   * Writes `door.requested`, does the effect, writes `door.finished` (SPEC §8). `undo`: the door's undo (SPEC §7.4),
+   * keyed `<issue>/<goal>/undo-<n>`; the key alone tells the door's IO half to take its effect back.
+   */
   | {
-      type: "cross_door";
+      kind: "cross_door";
       goal: string;
       door: string;
       key: string;
       params: Record<string, Json>;
       versions: Versions;
       touchesWorktree: boolean;
+      undo?: true;
     }
-  | { type: "plan_run"; run: string; goal: string; capability: CapabilityRef; reason: string; rework: boolean; cause?: number }
   /**
-   * Evidence for a run that ended ok. `fill: "text"` (a writer): the runtime hashes `spec.md` into
-   * `product.text`, since the kernel reads no files.
+   * Writes `run.planned { run, goal, reason, rework, from? }` (with `cause`): `goal` is the goal the run works on,
+   * `from` the goal whose failure sent it, when another.
+   */
+  | { kind: "plan_run"; run: string; goal: string; reason: string; rework: boolean; from?: string; cause?: number }
+  /**
+   * Evidence for a run that ended ok (SPEC §7.4), written with `data.run` and `cause` = the `run.ended` seq.
+   * `needsTextHash`: a goal that delivers several files and makes text; the runtime fills `version.text` with the
+   * §5 combined hash over those files in `out/`, since the kernel reads no files.
    */
   | {
-      type: "record_evidence";
-      run: string;
+      kind: "record_evidence";
       goal: string;
+      run: string;
       ok: boolean;
-      class: "attested";
       versions: Versions;
-      product: Record<string, string>;
+      version: Record<string, string>;
       detail: Record<string, Json>;
-      fill?: "text";
+      needsTextHash?: string[];
       cause: number;
     };
 
-export type ActionType = Action["type"];
+export type ActionKind = Action["kind"];
 
-/** A time as epoch milliseconds or an ISO string. */
-export type Now = number | string;
+/** A time as a Date, epoch milliseconds or an ISO string. */
+export type Now = Date | number | string;
 
 function nowMs(now: Now): number {
-  const t = typeof now === "number" ? now : Date.parse(now);
+  const t = now instanceof Date ? now.getTime() : typeof now === "number" ? now : Date.parse(now);
   if (Number.isNaN(t)) throw new Error(`now is not a time: ${String(now)}`);
   return t;
 }
@@ -87,52 +98,79 @@ export function formatDuration(ms: number, spaced = false): string {
   return `${ms}${spaced ? " " : ""}ms`;
 }
 
-/** The goal a run's evidence is for: its planned goal, or the nearest goal upstream that its capability produces. */
-export function producedGoalOf(run: Pick<RunInfo, "goal" | "capability">, graph: FlatGraph): FlatGoal | undefined {
-  const byName = new Map(graph.goals.map((g) => [g.name, g]));
-  const own = byName.get(run.goal);
-  if (own?.producer.kind === "by" && own.producer.name === run.capability) return own;
-  const up = new Set<string>();
-  const queue = own ? [...own.on, ...own.needs] : [];
-  while (queue.length > 0) {
-    const n = queue.shift()!;
-    if (up.has(n) || !byName.has(n)) continue;
-    up.add(n);
-    queue.push(...byName.get(n)!.on, ...byName.get(n)!.needs);
+/**
+ * The evidence rule for a run of `goal` that ended ok (SPEC §5, §7.4), by what the goal makes:
+ * - code (`commits: true`): the branch's diff and tree; failed `nothing committed` with no branch or no diff;
+ * - decision (`findings: true`): ok iff no blocking finding is open as of the run's end; detail `{ open, diff }`;
+ * - text (`files:` only): `version.text` is the file's sha256 from `run.ended.files` (one file: its bytes' hash,
+ *   which is §5's one-file rule); several files need the combined hash, which the runtime fills.
+ * Files beside commits or findings go in `detail.files`; the version is then the code's or the decision's.
+ */
+export function evidenceRule(
+  graph: FlatGraph,
+  goal: FlatGoal,
+  run: RunInfo,
+  h: History,
+  versions: Versions,
+  endSeq: number,
+): Pick<Extract<Action, { kind: "record_evidence" }>, "ok" | "version" | "detail" | "needsTextHash"> {
+  const names = goal.delivers?.files ?? [];
+  const ended = run.files ?? {};
+  const hashes: Record<string, string> = {};
+  for (const n of names) if (ended[n] !== undefined) hashes[n] = ended[n]!;
+  const withFiles = (r: EvidenceRule): EvidenceRule => (names.length > 0 ? { ...r, detail: { ...r.detail, files: hashes } } : r);
+  switch (rulesOf(goal).makes) {
+    case "code":
+      return withFiles(codeEvidence(branchValue(h)));
+    case "decision":
+      return withFiles(findingsEvidence(openBlocking(h, endSeq), diffOf(graph, goal, versions)));
+    default: {
+      const one = names.length === 1 ? hashes[names[0]!] : undefined;
+      if (one !== undefined) return textEvidence(one);
+      // several files: the runtime fills version.text with the combined hash over them (NOTES, kernel readings)
+      return { ok: true, version: {}, detail: { files: hashes }, needsTextHash: [...names] };
+    }
   }
-  for (let i = graph.goals.length - 1; i >= 0; i--) {
-    const g = graph.goals[i]!;
-    if (up.has(g.name) && g.producer.kind === "by" && g.producer.name === run.capability) return g;
+}
+
+/** The code's diff a findings goal's run saw: the version of its `on:` target that makes code. */
+function diffOf(graph: FlatGraph, goal: FlatGoal, versions: Versions): string | undefined {
+  for (const t of goal.on) {
+    const g = graph.goals.find((x) => x.name === t);
+    if (g && rulesOf(g).makes === "code" && versions[t] !== undefined) return versions[t];
   }
   return undefined;
 }
 
-/** `record_evidence` for every run that ended ok and has no attested evidence yet: its capability module's rule (SPEC §7.4). */
+/** `record_evidence` for every run that ended ok and has no evidence naming it yet (SPEC §7.4). */
 function recordActions(a: Analysis): Action[] {
   const h = a.history;
   const out: Action[] = [];
+  const vouched = new Set<string>();
+  for (const list of h.evidence.values()) for (const e of list) if (e.data.run !== undefined) vouched.add(e.data.run);
   for (const r of h.runs) {
-    if (r.end?.kind !== "ended" || r.end.status !== "ok") continue;
-    const recorded = [...h.evidence.values()].some((list) => list.some((e) => e.data.class === "attested" && e.data.run === r.run));
-    if (recorded) continue;
-    const goal = producedGoalOf(r, a.graph);
-    const goalName = goal?.name ?? r.goal;
-    const versions = r.started?.data.versions ?? a.states.get(goalName)?.versions ?? {};
-    const base = { type: "record_evidence" as const, run: r.run, goal: goalName, class: "attested" as const, versions, cause: r.end.seq };
-    const end = r.end.seq;
-    const outcome = r.outcome?.data.outcome;
-    const rule = CAPABILITY_MODULES[capabilityOf(r.capability)].evidence({
+    if (r.end?.kind !== "ended" || r.end.status !== "ok" || vouched.has(r.run)) continue;
+    const goal = a.graph.goals.find((g) => g.name === r.goal);
+    if (!goal) continue; // a goal the graph no longer has (after a migration) gets no evidence
+    const versions = r.started?.data.versions ?? a.states.get(goal.name)?.versions ?? {};
+    const rule = evidenceRule(a.graph, goal, r, h, versions, r.end.seq);
+    const action: Extract<Action, { kind: "record_evidence" }> = {
+      kind: "record_evidence",
+      goal: goal.name,
+      run: r.run,
+      ok: rule.ok,
       versions,
-      branch: () => branchValue(h),
-      openBlocking: () => openBlocking(h, end),
-      outcome: () => outcome,
-    });
-    out.push({ ...base, ...rule });
+      version: rule.version,
+      detail: rule.detail,
+      cause: r.end.seq,
+    };
+    if (rule.needsTextHash) action.needsTextHash = rule.needsTextHash;
+    out.push(action);
   }
   return out;
 }
 
-/** Crashes in a row for the latest run's goal, not counting those before the last approved escalation. */
+/** Crashes in a row for a goal, not counting those before the last approved escalation. */
 function crashesInARow(h: History, goal: string): number {
   const from = lastApprovedEscalation(h)?.seq ?? 0;
   let n = 0;
@@ -149,7 +187,7 @@ function crashesInARow(h: History, goal: string): number {
 function runCandidate(a: Analysis): GoalState | undefined {
   for (const g of a.graph.goals) {
     const s = a.states.get(g.name)!;
-    if (s.state === "due" && g.producer.kind === "by") return s;
+    if (s.state === "due" && g.keyword === "by") return s;
     if (s.state === "failed" && s.failure?.rework !== undefined && !s.failure.reworkRun) return s;
   }
   return undefined;
@@ -169,11 +207,6 @@ function reworkLimitReached(a: Analysis, s: GoalState): boolean {
   return reworkCount(a.history) >= limit && !approvedFor(a.history, s.failure.held.seq);
 }
 
-/** An observe goal whose observation waits on flaiwheel's own subjects: no `limits.wait` (fanout-goals §4.6). */
-export function waitsOnSubjects(g: FlatGoal): boolean {
-  return g.producer.kind === "observe" && OBSERVATIONS[g.producer.name]?.waitsOnSubjects === true;
-}
-
 /** The fixed behaviour's escalations, in order; the first that applies (SPEC §7.4). */
 function fixedEscalation(a: Analysis, now: number): Action | undefined {
   const h = a.history;
@@ -183,23 +216,34 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
     const end = r.end;
     if (end.kind === "stopped") {
       const t = limits.time !== undefined ? ` (${formatDuration(limits.time, true)})` : "";
-      return { type: "escalate", reason: `run ${r.run} stopped at the time limit${t}`, goal: r.goal, cause: end.seq };
+      return { kind: "escalate", reason: `run ${r.run} stopped at the time limit${t}`, goal: r.goal, cause: end.seq };
     }
     if (end.kind === "ended" && end.status === "stuck") {
-      return { type: "escalate", reason: `run ${r.run} stuck: ${end.note ?? "no note"}`, goal: r.goal, cause: end.seq };
+      return { kind: "escalate", reason: `run ${r.run} stuck: ${end.note ?? "no note"}`, goal: r.goal, cause: end.seq };
     }
     if (end.kind === "ended" && end.status === "waiting" && !r.question) {
-      return { type: "escalate", reason: `run ${r.run} ended waiting without a question`, goal: r.goal, cause: end.seq };
+      return { kind: "escalate", reason: `run ${r.run} ended waiting without a question`, goal: r.goal, cause: end.seq };
     }
     if (end.kind === "crashed" && crashesInARow(h, r.goal) >= 2) {
-      return { type: "escalate", reason: `run ${r.run} crashed twice in a row for ${r.goal}`, goal: r.goal, cause: end.seq };
+      return { kind: "escalate", reason: `run ${r.run} crashed twice in a row for ${r.goal}`, goal: r.goal, cause: end.seq };
     }
+  }
+
+  // an undo that failed while its goal still doesn't hold (SPEC §7.4): the owner decides; approved, it is tried again
+  for (const g of a.graph.goals) {
+    const s = a.states.get(g.name)!;
+    if (s.state === "holds" || s.state === "off") continue;
+    const u = pendingUndo(h, g);
+    if (u?.kind !== "failed" || escalatedFor(h, u.finished.seq)) continue;
+    const r = u.finished.data.result as Record<string, unknown> | null;
+    const text = r && typeof r === "object" && typeof r.error === "string" ? r.error : "failed";
+    return { kind: "escalate", reason: `${g.name}: ${doorOf(g).undo!.effect} failed (${text})`, goal: g.name, cause: u.finished.seq };
   }
 
   for (const g of a.graph.goals) {
     const s = a.states.get(g.name)!;
     if (s.state === "failed" && s.failure && s.failure.rework === undefined) {
-      return { type: "escalate", reason: `${g.name} failed (${s.failure.held.text}), no rework`, goal: g.name, cause: s.failure.held.seq };
+      return { kind: "escalate", reason: `${g.name} failed (${s.failure.held.text}), no rework`, goal: g.name, cause: s.failure.held.seq };
     }
   }
 
@@ -208,16 +252,15 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
     for (const g of a.graph.goals) {
       const s = a.states.get(g.name)!;
       if (s.producing?.kind !== "wait") continue;
-      if (waitsOnSubjects(g)) continue;
       const start = Math.max(Date.parse(s.producing.at), approved ? atMs(approved) : -Infinity);
       if (now - start <= limits.wait) continue;
       let reason = `${g.name} waited ${formatDuration(limits.wait)} for ${s.producing.who === "owner" ? "the owner" : "the world"}`;
-      if (g.producer.kind === "observe") {
-        const o = OBSERVATIONS[g.producer.name]!;
-        const v = latestObserved(h, o.sensor);
+      if (g.keyword === "observe") {
+        const o = observationOf(g);
+        const v = latestObserved(h, o.watch);
         if (v) reason += ` (${o.describe(v.data.key, v.data.value)})`;
       }
-      return { type: "escalate", reason, goal: g.name, cause: s.producing.seq };
+      return { kind: "escalate", reason, goal: g.name, cause: s.producing.seq };
     }
   }
 
@@ -226,7 +269,7 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
     if (c?.state === "failed" && reworkLimitReached(a, c)) {
       const f = c.failure!;
       return {
-        type: "escalate",
+        kind: "escalate",
         reason: `rework limit ${limits.rework} reached: ${c.goal.name} failed (${f.held.text})`,
         goal: c.goal.name,
         cause: f.held.seq,
@@ -236,14 +279,18 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
   return undefined;
 }
 
+/** The id of the next run: `<issue>-r<k>`, k counting the issue's runs. */
+function nextRun(h: History): string {
+  return `${h.issue}-r${h.runs.length + 1}`;
+}
+
 /** A crashed run is planned again; an answered question plans its goal again (SPEC §7.4). */
 function replanAction(a: Analysis): Action | undefined {
   const h = a.history;
   if (activeRun(h)) return undefined;
-  const next = `${h.subject}-r${h.runs.length + 1}`;
   const r = last(h.runs);
   if (r?.end?.kind === "crashed") {
-    return { type: "plan_run", run: next, goal: r.goal, capability: r.capability, reason: `retry after crash of ${r.run}`, rework: false, cause: r.end.seq };
+    return { kind: "plan_run", run: nextRun(h), goal: r.goal, reason: `retry after crash of ${r.run}`, rework: false, cause: r.end.seq };
   }
   // A question's run need not be the latest: step 4 may plan an independent goal while the owner hasn't answered.
   // The retry is still owed while no later run was planned for the question's goal. Each answer answers one
@@ -255,10 +302,9 @@ function replanAction(a: Analysis): Action | undefined {
     const at = h.runs.indexOf(q);
     if (h.runs.slice(at + 1).some((x) => x.goal === q.goal)) continue;
     return {
-      type: "plan_run",
-      run: next,
+      kind: "plan_run",
+      run: nextRun(h),
       goal: q.goal,
-      capability: q.capability,
       reason: `retry after the owner answered ${q.run}`,
       rework: false,
       cause: answer.seq,
@@ -267,30 +313,30 @@ function replanAction(a: Analysis): Action | undefined {
   return undefined;
 }
 
-/** Step 3: every due goal not produced by an agent, in graph order (SPEC §7.3). */
+/** Step 3: every due goal that isn't a `by:` goal, in graph order (SPEC §7.3). */
 function nonAgentActions(a: Analysis): Action[] {
   const h = a.history;
-  const live = activeRun(h) !== undefined;
+  // live: started, not ended (SPEC §7.3 step 3); a run only planned has no worktree in use yet
+  const r = activeRun(h);
+  const live = r !== undefined && runPhase(r) === "live";
   const out: Action[] = [];
   let doorTaken = false;
   for (const g of a.graph.goals) {
     const s = a.states.get(g.name)!;
     if (s.state !== "due") continue;
-    const p = g.producer;
-    switch (p.kind) {
-      case "run":
-        out.push({ type: "run_check", goal: g.name, check: p.name, versions: s.versions });
+    switch (g.keyword) {
+      case "check":
+        out.push({ kind: "run_check", goal: g.name, check: g.target, versions: s.versions });
         break;
       case "door": {
-        const d = DOORS[p.name]!;
+        const d = doorOf(g);
         if (doorTaken || (d.touchesWorktree && live)) break;
         doorTaken = true;
-        const n = (h.doorRequested.get(g.name)?.length ?? 0) + 1;
         out.push({
-          type: "cross_door",
+          kind: "cross_door",
           goal: g.name,
-          door: p.name,
-          key: `${h.subject}/${g.name}/${n}`,
+          door: g.target,
+          key: doorKey(h.issue, g.name, requested(h, g.name, false) + 1),
           params: (g.with ?? {}) as Record<string, Json>,
           versions: s.versions,
           touchesWorktree: d.touchesWorktree,
@@ -298,14 +344,14 @@ function nonAgentActions(a: Analysis): Action[] {
         break;
       }
       case "approve":
-        out.push({ type: "ask", goal: g.name, versions: s.versions });
+        out.push({ kind: "ask", goal: g.name, versions: s.versions });
         break;
       case "observe": {
         if (!s.awaitWorld) break;
-        const o = OBSERVATIONS[p.name]!;
-        const v = latestObserved(h, o.sensor);
+        const o = observationOf(g);
+        const v = latestObserved(h, o.watch);
         if (!v) break;
-        out.push({ type: "wait", goal: g.name, sensor: o.sensor, versions: { [o.sensor]: valueText(v.data.value) } });
+        out.push({ kind: "wait", goal: g.name, versions: { [o.watch]: valueText(v.data.value) } });
         break;
       }
       case "by":
@@ -315,23 +361,55 @@ function nonAgentActions(a: Analysis): Action[] {
   return out;
 }
 
+/**
+ * Fixed behaviour (SPEC §7.4): a door goal whose last crossing went through and was not undone, and which no longer
+ * holds (a goal it needs stopped holding, or its versions went stale), has its effect taken back by its module's
+ * undo. One per step, in graph order. It goes before an open escalation: it takes an effect back, it doesn't go on.
+ */
+function undoAction(a: Analysis): Action | undefined {
+  const h = a.history;
+  const r = activeRun(h);
+  const live = r !== undefined && runPhase(r) === "live";
+  for (const g of a.graph.goals) {
+    const s = a.states.get(g.name)!;
+    if (s.state === "holds" || s.state === "producing" || s.state === "off") continue;
+    if (pendingUndo(h, g)?.kind !== "owed") continue;
+    const d = doorOf(g);
+    if (d.touchesWorktree && live) continue;
+    return {
+      kind: "cross_door",
+      goal: g.name,
+      door: g.target,
+      key: undoKey(h.issue, g.name, requested(h, g.name, true) + 1),
+      params: (g.with ?? {}) as Record<string, Json>,
+      versions: s.versions,
+      touchesWorktree: d.touchesWorktree,
+      undo: true,
+    };
+  }
+  return undefined;
+}
+
 /** Step 4: plan one run, if none is planned or live (SPEC §7.3). */
 function planAction(a: Analysis): Action | undefined {
   const h = a.history;
   if (activeRun(h)) return undefined;
   const c = runCandidate(a);
   if (!c) return undefined;
-  const run = `${h.subject}-r${h.runs.length + 1}`;
+  const run = nextRun(h);
   if (c.state === "due") {
-    return { type: "plan_run", run, goal: c.goal.name, capability: c.goal.producer.name, reason: c.dueReason ?? "due", rework: false };
+    return { kind: "plan_run", run, goal: c.goal.name, reason: c.dueReason ?? "due", rework: false };
   }
   const f = c.failure!;
+  const target = f.rework!;
+  const from = target === c.goal.name ? {} : { from: c.goal.name };
   if (!f.counted) {
+    // a rejected approval: a failure whose rework doesn't count against the limit (SPEC §7.2)
     return {
-      type: "plan_run",
+      kind: "plan_run",
       run,
-      goal: c.goal.name,
-      capability: f.rework!,
+      goal: target,
+      ...from,
       reason: `rejected (${JSON.stringify(f.held.text)}), rework not counted`,
       rework: false,
       cause: f.held.seq,
@@ -340,10 +418,10 @@ function planAction(a: Analysis): Action | undefined {
   const limit = a.graph.limits.rework;
   const k = reworkCount(h) + 1;
   return {
-    type: "plan_run",
+    kind: "plan_run",
     run,
-    goal: c.goal.name,
-    capability: f.rework!,
+    goal: target,
+    ...from,
     reason: `failed (${f.held.text}), rework ${k}${limit !== undefined ? ` of ${limit}` : ""}`,
     rework: true,
     cause: f.held.seq,
@@ -354,27 +432,29 @@ function planAction(a: Analysis): Action | undefined {
 export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Action[] {
   const h = readHistory(entries);
   if (h.closed) return [];
-  if (skippedAtStart(h, graph)) return [{ type: "close", reason: "skipped" }];
+  if (skippedAtStart(h, graph)) return [{ kind: "close", reason: "skipped" }];
   const a = analyze(h, graph);
 
-  // 1. a done goal holds, judged on its own evidence (fanout-goals §4.1): a done goal whose evidence holds at
-  // the current versions closes even while a goal it stands on went stale (merging moves the base)
+  // 1. a done goal holds, judged on its own evidence (NOTES: done on own evidence): a done goal whose evidence holds
+  // at the current versions closes even while a goal it stands on went stale (merging moves the base)
   for (const d of graph.done) {
     const g = graph.goals.find((x) => x.name === d);
-    if (g && ownEvidenceHolds(a, g)) return [{ type: "close", reason: d }];
+    if (g && ownEvidenceHolds(a, g)) return [{ kind: "close", reason: d }];
   }
 
   // an escalation decided: rejected closes; approved resets (derived from the journal)
-  if (escalationDecision(h)?.data.verdict === "reject") return [{ type: "close", reason: "abandoned" }];
+  if (escalationDecision(h)?.data.verdict === "reject") return [{ kind: "close", reason: "abandoned" }];
 
   // 2. fixed behaviour
   const records = recordActions(a);
   if (records.length > 0) return records;
+  const undo = undoAction(a);
+  if (undo) return [undo];
   const open = openEscalation(h);
   if (open) {
     // while one is open nothing else is planned or crossed; its wait is written once
     const asked = (h.waiting.get("escalation") ?? []).some((w) => w.seq > open.seq);
-    return asked ? [] : [{ type: "ask", goal: "escalation", versions: {} }];
+    return asked ? [] : [{ kind: "ask", goal: "escalation", versions: {} }];
   }
   const esc = fixedEscalation(a, nowMs(now));
   // the runtime executes `escalate` as both `escalated` and `waiting { goal: escalation }` (SPEC §7.4)
@@ -382,14 +462,19 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Act
   const replan = replanAction(a);
   if (replan) return [replan];
 
-  // 3. non-agent goals; 4. one run
+  // 3. goals that aren't by: goals; 4. one run
   const actions = nonAgentActions(a);
   const plan = planAction(a);
   if (plan) actions.push(plan);
   return actions;
 }
 
-/** Goal states for a journal under a graph (for status, `why` and the runtime's observations). */
-export function goalStates(entries: readonly Entry[], graph: FlatGraph): Map<string, GoalState> {
+/** Goal states for a journal under a graph (SPEC §7.1), for status, `why` and the runtime's observations. */
+export function deriveStates(entries: readonly Entry[], graph: FlatGraph, _now?: Now): Map<string, GoalState> {
   return analyze(readHistory(entries), graph).states;
+}
+
+/** The same as `deriveStates`, without a time. */
+export function goalStates(entries: readonly Entry[], graph: FlatGraph): Map<string, GoalState> {
+  return deriveStates(entries, graph);
 }

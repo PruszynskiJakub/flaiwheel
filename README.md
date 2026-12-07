@@ -1,0 +1,90 @@
+# flaiwheel
+
+flaiwheel turns issues into stories: it reads the issues of a repo (the home), runs coding agents on the goals
+of the matching policy, asks the owner where a policy says so (approve a spec, answer a question), and delivers
+the result as a pull request. The exact behaviour is in [docs/SPEC.md](docs/SPEC.md); the words are explained in
+[docs/GLOSSARY.md](docs/GLOSSARY.md).
+
+## Install
+
+flaiwheel ships as TypeScript source and runs on [Bun](https://bun.sh) (1.3 or newer). Install Bun first.
+
+The package lives on GitHub Packages, which needs a token even for reading:
+
+1. Create a GitHub personal access token (classic) with the `read:packages` scope and export it as `GITHUB_TOKEN`.
+2. Put this in `~/.npmrc` (see [.npmrc.example](.npmrc.example)):
+
+   ```
+   @pruszynskijakub:registry=https://npm.pkg.github.com
+   //npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+   ```
+
+3. Install the CLI:
+
+   ```sh
+   bun add -g @pruszynskijakub/flaiwheel
+   flaiwheel --help
+   ```
+
+The agents run through Claude Code (`claude` on `PATH`, or the binary named by `FLAIWHEEL_CLAUDE`).
+
+## Quick start: a local home
+
+Issues and pull requests live in files inside the home; good for trying flaiwheel out.
+
+```sh
+cd my-repo
+flaiwheel init          # writes .flaiwheel/repo.yaml and .flaiwheel/policies/
+# name your test command in repo.yaml (the built-in pr-delivery needs it):
+#   checks:
+#     tests: bun test
+flaiwheel policy check  # every policy loads
+flaiwheel tick          # one pass: observe issues, run what is ready
+flaiwheel watch         # tick again and again
+flaiwheel status        # what every story is doing and what waits on you
+```
+
+## Quick start: a GitHub home
+
+Issues and pull requests live on GitHub. flaiwheel talks to GitHub through the [`gh`](https://cli.github.com) CLI with
+your own login (`gh auth login`); it handles no tokens itself. `FLAIWHEEL_GH` names another `gh` binary.
+
+```sh
+cd my-repo              # a clone whose remote `origin` is on GitHub
+flaiwheel init --github owner/name
+flaiwheel watch
+```
+
+- `owner` in `.flaiwheel/repo.yaml` is your GitHub login.
+- flaiwheel only sees open issues assigned to you. An issue assigned to you with the label `flaiwheel` starts a
+  story; an unlabelled one is triaged once. Issues nobody assigned to you are never touched.
+- Review comments on the pull request are unresolved review threads: flaiwheel reworks them, and you press
+  Resolve on GitHub. Conversation comments are ignored.
+- flaiwheel never merges: merging the pull request is yours, on GitHub. The `flaiwheel world …` commands are for
+  the local forge only.
+
+## Release
+
+Maintainers publish a new version from a clean `main`:
+
+```sh
+# 1. bump "version" in package.json (e.g. 0.2.0) and commit it
+git commit -am "Release 0.2.0"
+# 2. tag it with the same version, prefixed by v
+git tag v0.2.0
+# 3. push the commit and the tag
+git push origin main v0.2.0
+```
+
+The `release` workflow (`.github/workflows/release.yml`) checks that the tag equals `v<package.json version>`, runs
+the typecheck and `bun run test:local`, and publishes to GitHub Packages. Details: [docs/wiki/release.md](docs/wiki/release.md).
+
+## Development
+
+```sh
+bun install
+bun run test:local      # unit, integration, typecheck (before every commit)
+bun run test:e2e        # e2e and goldens (before a merge to main)
+```
+
+See [AGENTS.md](AGENTS.md) for the rules of this repo.

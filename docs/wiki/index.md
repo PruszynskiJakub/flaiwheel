@@ -6,9 +6,9 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 
 ## The contract
 
-- [../SPEC.md](../SPEC.md): the v1 specification. It wins over code, and it is ahead of main.
-- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 17 scenarios on paper. Ahead of main too: `test/golden/scenarios/` still holds the old model.
-- [../../NOTES.md](../../NOTES.md): where main's code is behind the SPEC, readings taken while building, live-run lessons, open spec questions.
+- [../SPEC.md](../SPEC.md): the v1 specification. It wins over code.
+- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 17 scenarios on paper, played by `test/golden/` ([README](../../test/golden/README.md)).
+- [../../NOTES.md](../../NOTES.md): what the code still lacks against the SPEC, readings taken while building, live-run lessons, open spec questions.
 
 ## Decisions
 
@@ -17,6 +17,11 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 - [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md): briefs by reference, skills as hints, hooks, one tool policy at the harness (never a shell parse), runs as the user.
 - [decisions/pr-body.md](decisions/pr-body.md): pr-delivery's `description` goal writes `pr.md`, the PR body.
 - [decisions/limits-rework-and-time-only.md](decisions/limits-rework-and-time-only.md): limits are rework, time and wait; no token or cost limit.
+- [decisions/rebuild-rulings.md](decisions/rebuild-rulings.md): the rulings the SPEC v1 rebuild and its first live run raised (a done goal closes on its own evidence, `init`'s output, the scripted harness's count, GOLDENS 7's script, which question an answer answers, several files' hash, back to draft when `ready` stops holding, `update-branch` over unpushed commits; GitHub tracker and forge through `gh`, issues assigned to the owner, review threads as PR comments, the release on GitHub Packages).
+
+## Operating
+
+- [release.md](release.md): how a maintainer releases flaiwheel to GitHub Packages (ruling R13).
 
 ## Explorations (open proposals, not in v1)
 
@@ -31,7 +36,7 @@ These are written in older words than SPEC §2; read them for ideas, not names.
 
 ## Evidence
 
-[../evidence/](../evidence/): the probes and live run 5 behind the brief, skill and hook rulings in [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md).
+[../evidence/](../evidence/): the probes and live run 5 behind the brief, skill and hook rulings in [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md); live run 6's findings behind R8 and R9 in [decisions/rebuild-rulings.md](decisions/rebuild-rulings.md).
 
 ## The prototype
 

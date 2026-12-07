@@ -1,16 +1,20 @@
 {
-  "description": "GOLDENS.md scenario 4, story-rework-limit-escalation: team overlay limits rework to 1; the second judge leaves F1 open; limit reached, owner rejects, abandoned.",
-  "team": "overlays:\n  - { limits: { rework: 1 } }\n",
+  "description": "GOLDENS.md scenario 4, story-rework-limit-escalation: a home story.yaml limits rework to 1; the second review leaves F1 open; limit reached, owner rejects, abandoned. The last step (policy explain story) is not in the paper's steps: it shows the paper's fact that the other limits are the built-in's.",
+  "policies": {"story.yaml": "policy: story\nextends: story\nlimits: { rework: 1 }\n"},
   "steps": [
-    { "tick": 1 },
-    { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "tick": 5 },
-    { "fact": "waiting-md", "contains": ["escalation"], "note": "waiting.md named the escalation" },
-    { "owner": ["status", "issue-1"] },
-    { "owner": ["reject", "issue-1", "escalation", "--note", "not worth it"] },
-    { "tick": 2 },
-    { "fact": "journal", "kind": "escalated", "count": 1, "note": "the escalation is written once across all ticks" },
-    { "fact": "prs", "count": 0, "note": "no PR" },
-    { "fact": "waiting-md", "empty": true, "note": "waiting.md is empty at the end" }
+    {"tick": 1},
+    {"owner": ["approve", "issue-1", "spec-approved"]},
+    {"tick": 5},
+    {"fact": "waiting-md", "contains": ["escalation"], "note": "waiting.md named the escalation"},
+    {"owner": ["status", "issue-1"]},
+    {"owner": ["reject", "issue-1", "escalation", "--note", "not worth it"]},
+    {"tick": 2},
+    {"fact": "journal", "kind": "escalated", "count": 1, "note": "the escalation is written once across all ticks"},
+    {"fact": "prs", "count": 0, "note": "no PR"},
+    {"fact": "waiting-md", "empty": true, "note": "waiting.md is empty at the end"},
+    {"fact": "journal", "kind": "finding.raised", "count": 1, "note": "F1 was raised by r3"},
+    {"fact": "journal", "kind": "finding.resolved", "count": 0, "note": "F1 was never resolved: the second review's empty file wrote no ledger entry"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r5/out/findings.json", "contains": ["{\"raised\":[],\"resolved\":[]}\n"], "note": "the second review's file is the empty one"},
+    {"owner": ["policy", "explain", "story"]}
   ]
 }

@@ -1,61 +1,70 @@
 import { z } from "zod";
-import { HARNESS_TRAITS } from "../adapters/harness.ts";
-import { CapabilityRef, Duration, Expr, Json, Name } from "./common.ts";
+import { Duration, Expr, Json, Name } from "./common.ts";
+import { KEYWORDS, Starts, type Keyword } from "./graph.ts";
 
 // .flaiwheel/repo.yaml (SPEC §3)
 
 /** The tracker and forge kinds repo.yaml accepts: the keys of the adapter registry (src/adapters/registry.ts). */
-export const TRACKER_KINDS = ["local"] as const;
+export const TRACKER_KINDS = ["local", "github"] as const;
 export type TrackerKind = (typeof TRACKER_KINDS)[number];
-export const FORGE_KINDS = ["local"] as const;
+export const FORGE_KINDS = ["local", "github"] as const;
 export type ForgeKind = (typeof FORGE_KINDS)[number];
+
+/** A GitHub repository as `gh --repo` takes it: `<owner>/<name>` (SPEC §3, ruling R10). */
+export const GITHUB_REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+export const GithubRepo = z
+  .string()
+  .regex(GITHUB_REPO_RE, "must be <owner>/<name>")
+  .refine((s) => !/\/\.\.?$/.test(s), "must be <owner>/<name>");
+
+/** repo.yaml `tracker:` (SPEC §3): the local tracker's folder, or a GitHub repository (required). */
+export const TrackerConfig = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("local"), dir: z.string().min(1).default("issues") }),
+  z.strictObject({ kind: z.literal("github"), repo: GithubRepo }),
+]);
+export type TrackerConfig = z.infer<typeof TrackerConfig>;
+
+/** repo.yaml `forge:` (SPEC §3): the local forge in the state, or a GitHub repository (required). */
+export const ForgeConfig = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("local") }),
+  z.strictObject({ kind: z.literal("github"), repo: GithubRepo }),
+]);
+export type ForgeConfig = z.infer<typeof ForgeConfig>;
+
+/** The local tracker's folder (relative to the home); throws for another kind. */
+export function localTrackerDir(tracker: TrackerConfig): string {
+  if (tracker.kind !== "local") throw new Error(`the tracker is ${tracker.kind}, not local`);
+  return tracker.dir;
+}
+
+// the unions' kinds are exactly the kind lists (a compile-time check)
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const kindsMatch: [Same<TrackerConfig["kind"], TrackerKind>, Same<ForgeConfig["kind"], ForgeKind>] = [true, true];
+void kindsMatch;
+
+/**
+ * An executor definition (SPEC §3): a harness and an optional model. The harness name is checked against the harness
+ * registry by the loader or at launch, not here, so the schema imports no adapter.
+ */
+export const ExecutorDef = z.strictObject({ harness: Name, model: z.string().min(1).optional() });
+export type ExecutorDef = z.infer<typeof ExecutorDef>;
+
+/** An entry under `executors:`: a definition, the name of another executor, or an ordered fallback list of names. */
+export const ExecutorEntry = z.union([ExecutorDef, Name, z.array(Name).min(1)]);
+export type ExecutorEntry = z.infer<typeof ExecutorEntry>;
 
 export const RepoFile = z.strictObject({
   owner: z.string().min(1),
   base: z.string().min(1).default("main"),
   remote: z.string().min(1).default("origin"),
-  tracker: z
-    .strictObject({ kind: z.literal(TRACKER_KINDS), dir: z.string().min(1).default("issues") })
-    .default({ kind: "local", dir: "issues" }),
-  forge: z.strictObject({ kind: z.literal(FORGE_KINDS) }).default({ kind: "local" }),
+  tracker: TrackerConfig.default({ kind: "local", dir: "issues" }),
+  forge: ForgeConfig.default({ kind: "local" }),
   checks: z.record(Name, z.string().min(1)).default({}),
+  executors: z.record(Name, ExecutorEntry).default({}),
 });
 export type RepoFile = z.infer<typeof RepoFile>;
 
-// .flaiwheel/crew.yaml (SPEC §3, §10.3)
-
-/** The harnesses crew.yaml accepts, in registry order: the names of `HARNESS_TRAITS` (src/adapters/harness.ts). */
-export const HARNESSES = HARNESS_TRAITS.map((t) => t.name) as HarnessNames<typeof HARNESS_TRAITS>;
-type HarnessNames<T extends readonly { name: string }[]> = { -readonly [K in keyof T]: T[K]["name"] };
-export const Harness = z.enum(HARNESSES);
-export type HarnessName = (typeof HARNESSES)[number];
-
-export const StaffLine = z.strictObject({
-  harness: Harness,
-  model: z.string().min(1).optional(),
-  runner: z.string().min(1).optional(),
-});
-export type StaffLine = z.infer<typeof StaffLine>;
-
-export const CrewFile = z.strictObject({
-  staff: z.record(CapabilityRef, StaffLine),
-  apart: z.array(z.tuple([CapabilityRef, CapabilityRef])).default([]),
-});
-export type CrewFile = z.infer<typeof CrewFile>;
-
-/** `~/.config/flaiwheel/crew.yaml`: harness and model per capability on one machine, nothing else. */
-export const CrewOverrideFile = z.strictObject({
-  staff: z.record(
-    CapabilityRef,
-    z.strictObject({ harness: Harness.optional(), model: z.string().min(1).optional() }),
-  ),
-});
-export type CrewOverrideFile = z.infer<typeof CrewOverrideFile>;
-
 // Policies (SPEC §4.1)
-
-export const PRODUCER_KEYS = ["by", "run", "approve", "door", "observe"] as const;
-export type ProducerKey = (typeof PRODUCER_KEYS)[number];
 
 export const Limits = z.strictObject({
   rework: z.number().int().min(0).optional(),
@@ -67,44 +76,41 @@ export type Limits = z.infer<typeof Limits>;
 /** `on:` names goals or `base`; one name or a list. */
 const OnRef = z.union([Name, z.array(Name).min(1)]);
 
-/** Goal level: one producer word plus `on`, `needs`, `rework`, `if`, `with`. Nothing else. */
-const goalShape = {
-  by: CapabilityRef.optional(),
-  run: Name.optional(),
-  approve: z.literal("owner").optional(),
-  door: Name.optional(),
-  observe: Name.optional(),
-  on: OnRef.optional(),
-  needs: z.array(Name).optional(),
-  rework: CapabilityRef.optional(),
-  if: Expr.optional(),
-  with: z.record(z.string().min(1), Json).optional(),
-};
-
-function producerCount(goal: Partial<Record<ProducerKey, unknown>>): number {
-  return PRODUCER_KEYS.filter((k) => goal[k] !== undefined).length;
+/** How many of the five keywords a goal entry names. */
+export function keywordsOf(goal: Partial<Record<Keyword, unknown>>): Keyword[] {
+  return KEYWORDS.filter((k) => goal[k] !== undefined);
 }
 
-/** A goal in a policy file replaces a parent's goal whole, so it names exactly one producer. */
-export const PolicyGoal = z.strictObject(goalShape).superRefine((g, ctx) => {
-  if (producerCount(g) !== 1) {
-    ctx.addIssue({ code: "custom", message: `a goal needs exactly one producer: ${PRODUCER_KEYS.join(" | ")}` });
-  }
-});
+/**
+ * A goal entry in a policy file. It replaces a parent's goal whole, so it names exactly one keyword.
+ * `commits`, `findings`, `files`, `skills` and `do` are `by:`-only; the loader refuses them elsewhere with its own
+ * message (SPEC §4.1), as it does `with:` on a `by:` goal. `files` is `unknown` so the loader can refuse
+ * "files: is not a list" in its own words (SPEC §4.2).
+ */
+export const PolicyGoal = z
+  .strictObject({
+    by: Name.optional(),
+    check: Name.optional(),
+    door: Name.optional(),
+    observe: Name.optional(),
+    approve: z.literal("owner").optional(),
+    on: OnRef.optional(),
+    needs: z.array(Name).optional(),
+    rework: Name.optional(),
+    if: Expr.optional(),
+    with: z.record(z.string().min(1), Json).optional(),
+    commits: z.boolean().optional(),
+    findings: z.boolean().optional(),
+    files: z.unknown().optional(),
+    skills: z.array(z.string().min(1)).optional(),
+    do: z.string().min(1).optional(),
+  })
+  .superRefine((g, ctx) => {
+    if (keywordsOf(g).length !== 1) {
+      ctx.addIssue({ code: "custom", message: `a goal needs exactly one of: ${KEYWORDS.join(" | ")}` });
+    }
+  });
 export type PolicyGoal = z.infer<typeof PolicyGoal>;
-
-/** A goal in an overlay merges by name: it may name no producer (it tightens an existing goal) or one. */
-export const OverlayGoal = z.strictObject(goalShape).superRefine((g, ctx) => {
-  if (producerCount(g) > 1) {
-    ctx.addIssue({ code: "custom", message: `a goal has at most one producer: ${PRODUCER_KEYS.join(" | ")}` });
-  }
-});
-export type OverlayGoal = z.infer<typeof OverlayGoal>;
-
-/** `starts:` names one trigger and its params; the trigger module checks the params. */
-const Starts = z.record(Name, z.record(z.string().min(1), Json)).refine((s) => Object.keys(s).length === 1, {
-  message: "starts names exactly one trigger",
-});
 
 export const PolicyFile = z.strictObject({
   policy: Name,
@@ -117,17 +123,3 @@ export const PolicyFile = z.strictObject({
   limits: Limits.optional(),
 });
 export type PolicyFile = z.infer<typeof PolicyFile>;
-
-// .flaiwheel/team.yaml (SPEC §4.2)
-
-export const Overlay = z.strictObject({
-  if: Expr.optional(),
-  goals: z.record(Name, OverlayGoal).optional(),
-  limits: Limits.optional(),
-});
-export type Overlay = z.infer<typeof Overlay>;
-
-export const TeamFile = z.strictObject({
-  overlays: z.array(Overlay).default([]),
-});
-export type TeamFile = z.infer<typeof TeamFile>;

@@ -1,25 +1,26 @@
 #!/usr/bin/env bun
 /**
- * The scripted harness (SPEC §10.3): plays `agents.json`, per capability a queue of scripts; the k-th run of a
- * capability (counted over every journal in the home) plays script k (a `<ref>@<subject>` queue counts only its
- * own runs); none left: `flaiwheel end ok` with nothing
- * done. Steps: `cli` (a `flaiwheel` command, through the shim on PATH), `write`, `commit`, `sh`, `sleep`, `exit`.
+ * The scripted harness (SPEC §10.3): plays `agents.json`, per goal a queue of scripts; the k-th run of a goal
+ * (counted over every journal in the state) plays script k; none left: `flaiwheel end ok` with nothing done.
+ * Steps: `cli` (a `flaiwheel` command, through the shim on PATH), `write` (a path starting `$FLAIWHEEL_OUT/` is
+ * written in the run's `out/` folder, any other in its workspace), `commit`, `sh`, `sleep`, `exit`.
  *
  * The adapter runs this same file as a child process (`bun harness-scripted.ts <agents.json> <key> <index>`) in
  * the run's cwd and env, in its own process group. It runs inside the tick, so it enforces the time limit itself:
  * at the limit the whole group is killed and the result says `timedOut`; the launcher writes `run.stopped`, or
  * `run.crashed` when the child exits without `run.ended`.
  */
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { readJournal } from "../journal/index.ts";
-import { capabilityOf, isSubjectId } from "../schema/index.ts";
-import { ensureDir, homePaths } from "../util/fs.ts";
+import { ensureDir, statePaths } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
-import { skillModeOf, type Guarantee, type Harness, type HarnessResult, type RunSpec, type SkillMode } from "./harness.ts";
+import { knownIssuesIn } from "./journals.ts";
+import type { Harness, HarnessResult, RunSpec } from "./harness.ts";
 
 const SELF = import.meta.path;
+const OUT_PREFIX = "$FLAIWHEEL_OUT/";
 
 export const ScriptStep = z.union([
   z.strictObject({ cli: z.array(z.string()).min(1) }),
@@ -31,7 +32,7 @@ export const ScriptStep = z.union([
 ]);
 export type ScriptStep = z.infer<typeof ScriptStep>;
 
-/** `{ "<capability ref>": [script, …] }`, a script being a list of steps. */
+/** `{ "<goal>": [script, …] }`, a script being a list of steps. */
 export const AgentsFile = z.record(z.string().min(1), z.array(z.array(ScriptStep)));
 export type AgentsFile = z.infer<typeof AgentsFile>;
 
@@ -40,26 +41,13 @@ export function readAgents(path: string): AgentsFile {
   return AgentsFile.parse(JSON.parse(readFileSync(path, "utf8")));
 }
 
-/**
- * The queue a run plays from: `<ref>@<subject>` if agents.json has one (fan-out tests address one child), else
- * `<ref>`, else its capability's.
- */
-export function scriptKey(agents: AgentsFile, capability: string, subject?: string): string {
-  if (subject !== undefined && agents[`${capability}@${subject}`] !== undefined) return `${capability}@${subject}`;
-  return agents[capability] !== undefined ? capability : capabilityOf(capability);
-}
-
-/** How many other runs of the same key were started in the home: the index of the script this run plays. */
-export function scriptIndex(home: string, run: string, key: string, agents: AgentsFile): number {
-  const paths = homePaths(home);
+/** How many other runs of the same goal were started in the state: the index of the script this run plays. */
+export function scriptIndex(state: string, run: string, goal: string): number {
+  const paths = statePaths(state);
   let n = 0;
-  if (!existsSync(paths.journalsDir)) return 0;
-  const files = readdirSync(paths.journalsDir);
-  for (const f of files) {
-    const id = f.endsWith(".jsonl") ? f.slice(0, -".jsonl".length) : "";
-    if (!isSubjectId(id)) continue;
-    for (const e of readJournal(paths, id)) {
-      if (e.kind === "run.started" && e.data.run !== run && scriptKey(agents, e.data.capability, id) === key) n++;
+  for (const issue of knownIssuesIn(paths)) {
+    for (const e of readJournal(paths, issue)) {
+      if (e.kind === "run.started" && e.data.run !== run && e.data.goal === goal) n++;
     }
   }
   return n;
@@ -91,24 +79,25 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string
 
 export class ScriptedHarness implements Harness {
   readonly name = "scripted";
-  /** Scripts are test fixtures: they do only what they say, and a judge's snapshot is a separate checkout. */
-  readonly guarantees: ReadonlySet<Guarantee> = new Set<Guarantee>(["read-only"]);
-
-  skills(_run: Pick<RunSpec, "capability">): SkillMode {
-    return skillModeOf(this.name);
-  }
   private readonly running = new Set<string>();
 
   constructor(readonly agentsPath: string) {}
 
-  alive(run: Pick<RunSpec, "run" | "home">): boolean {
+  available(): boolean {
+    return true;
+  }
+
+  unavailableReason(): string {
+    return "";
+  }
+
+  alive(run: Pick<RunSpec, "run" | "state">): boolean {
     return this.running.has(run.run);
   }
 
   async start(spec: RunSpec): Promise<HarnessResult> {
-    const agents = readAgents(this.agentsPath);
-    const key = scriptKey(agents, spec.capability, spec.subject);
-    const index = scriptIndex(spec.home, spec.run, key, agents);
+    const key = spec.goal;
+    const index = scriptIndex(spec.state, spec.run, key);
     const proc = Bun.spawn([process.execPath, SELF, this.agentsPath, key, String(index)], {
       cwd: spec.cwd,
       env: spec.env,
@@ -117,17 +106,17 @@ export class ScriptedHarness implements Harness {
       stderr: "pipe",
       detached: true,
     });
-    const pidFile = homePaths(spec.home).pid(spec.run);
+    const pidFile = statePaths(spec.state).run(spec.run).pid;
     ensureDir(dirname(pidFile));
     writeFileSync(pidFile, `${proc.pid}\n`);
     this.running.add(spec.run);
     let timedOut = false;
     const timer =
-      spec.timeoutMs !== undefined
+      spec.timeMs !== undefined
         ? setTimeout(() => {
             timedOut = true;
             killGroup(proc.pid);
-          }, spec.timeoutMs)
+          }, spec.timeMs)
         : undefined;
     try {
       const stderr = new Response(proc.stderr).text();
@@ -171,7 +160,9 @@ function runCli(args: string[]): void {
 async function playStep(step: ScriptStep): Promise<void> {
   if ("cli" in step) return runCli(step.cli);
   if ("write" in step) {
-    const abs = isAbsolute(step.write.path) ? step.write.path : join(process.cwd(), step.write.path);
+    const p = step.write.path;
+    const out = process.env.FLAIWHEEL_OUT;
+    const abs = p.startsWith(OUT_PREFIX) && out ? join(out, p.slice(OUT_PREFIX.length)) : isAbsolute(p) ? p : join(process.cwd(), p);
     ensureDir(dirname(abs));
     writeFileSync(abs, step.write.content);
     say(`write ${step.write.path} (${Buffer.byteLength(step.write.content)} bytes)`);

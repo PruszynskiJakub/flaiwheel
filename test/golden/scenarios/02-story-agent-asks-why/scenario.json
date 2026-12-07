@@ -1,11 +1,14 @@
 {
-  "description": "GOLDENS.md scenario 2, story-agent-asks-why: the builder asks about pr before checking anything; nothing is written.",
+  "description": "GOLDENS.md scenario 2, story-agent-asks-why: the coder asks about pr before checking anything; nothing is written.",
   "steps": [
-    { "tick": 1 },
-    { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "tick": 1 },
-    { "tick": 2 },
-    { "fact": "prs", "count": 1, "note": "one PR, opened only after the review and the PR body (the transcript orders it after issue-1:23)" },
-    { "fact": "journal", "count": 29, "note": "as story-happy up to waiting ready-approved; why appended nothing" }
+    {"tick": 1},
+    {"owner": ["approve", "issue-1", "spec-approved"]},
+    {"tick": 1},
+    {"fact": "journal", "count": 16, "note": "why appended nothing: run.started is issue-1:11, the check's evidence issue-1:12, run.ended issue-1:13"},
+    {"tick": 1},
+    {"tick": 1},
+    {"fact": "journal", "count": 29, "note": "as story-happy up to the PR body's evidence and the PR"},
+    {"fact": "runs", "goals": ["spec", "code", "review", "description"], "note": "the PR opens only after the review and the PR body's writer"},
+    {"fact": "prs", "count": 1, "note": "one PR"}
   ]
 }

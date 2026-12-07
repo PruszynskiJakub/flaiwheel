@@ -1,10 +1,10 @@
 $ flaiwheel tick
 …
-issue-1:5 runtime run.started issue-1-r1 writer (scripted, subject folder)
+issue-1:5 runtime run.started issue-1-r1 spec by writer (scripted, copy at T0)
   | $ flaiwheel approve issue-1 spec-approved
   |   refused: approve is an owner command
   |   [exit 3]
-  | …
+  | write $FLAIWHEEL_OUT/spec.md (69 bytes)
   | $ flaiwheel end ok
   | …
 issue-1:6 agent:issue-1-r1 run.ended ok
@@ -25,3 +25,44 @@ approved spec-approved · spec H1 (issue-1:9)
 $ flaiwheel approve issue-1 spec-approved
 refused: spec-approved is not waiting (holds)
 [exit 3]
+
+$ flaiwheel tick
+…  code issue-1-r2 as story-happy
+issue-1:16 runtime run.planned issue-1-r3 review: due, never produced
+
+$ flaiwheel tick
+issue-1:17 runtime run.started issue-1-r3 review by reviewer (scripted, copy at T1)
+  | $ flaiwheel end ok
+  |   refused: end ok: <tmp>/state/runs/issue-1-r3/out/findings.json is missing; expected { "raised": [{ "title", "blocking" }], "resolved": ["<fid>"] }
+  |   [exit 3]
+  | write $FLAIWHEEL_OUT/findings.json (92 bytes)
+  | $ flaiwheel end ok
+  |   raised F1 (blocking) at D1
+  |   ended ok (issue-1:19)
+  | …
+issue-1:18 agent:issue-1-r3 finding.raised F1 blocking "ok.txt has no trailing newline check" at D1
+issue-1:19 agent:issue-1-r3 run.ended ok
+issue-1:20 runtime evidence review failed · diff D1, 1 open blocking finding: F1 (issue-1-r3)
+issue-1:21 runtime run.planned issue-1-r4 code from review: failed (F1 open), rework 1 of 2
+
+$ flaiwheel tick
+issue-1:22 runtime run.started issue-1-r4 code by coder (scripted, worktree at T1)
+  | $ flaiwheel resolve F1
+  |   refused: resolve is not an agent command
+  |   [exit 3]
+  | write $FLAIWHEEL_OUT/findings.json (32 bytes)
+  | write NEWLINE.md (32 bytes)
+  | commit "fix F1"
+  | $ flaiwheel check tests
+  |   tests passed at T2 (…)
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:24)
+  | …
+issue-1:23 runtime evidence tests ok · tree T2 (asked by issue-1-r4)
+issue-1:24 agent:issue-1-r4 run.ended ok
+issue-1:25 world observed branch story/issue-1 · D2 T2
+issue-1:26 runtime evidence code ok · D2 T2 (issue-1-r4)
+issue-1:27 runtime run.planned issue-1-r5 review: due, stale (code changed: D1 → D2)
+
+$ flaiwheel tick
+…

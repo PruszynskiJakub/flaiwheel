@@ -1,7 +1,7 @@
 policy: triage
 starts: { issue: { unlabelled: true } }
 goals:
-  outcome:  { by: decider }
-  labelled: { door: label, on: outcome }
-done: [labelled]
+  answer:  { by: writer, files: [comment.md] }
+  comment: { door: comment, on: answer }
+done: [comment]
 limits: { rework: 0, time: 30m }

@@ -99,7 +99,7 @@ describe("purity of imports", () => {
   test("the kernel is pure, holds its modules, and imports only schema, vocab, loader and itself", () => {
     const files = walk(join(SRC, "kernel"));
     expect(files.map((f) => relative(join(SRC, "kernel"), f))).toEqual(
-      expect.arrayContaining(["findings.ts", "history.ts", "index.ts", "products.ts", "states.ts", "step.ts"]),
+      expect.arrayContaining(["findings.ts", "history.ts", "index.ts", "states.ts", "step.ts", "versions.ts"]),
     );
     expect(files.some((f) => f.endsWith(".io.ts"))).toBe(false);
     expect(purityProblems(files)).toEqual([]);

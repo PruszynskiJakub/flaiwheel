@@ -1,28 +1,31 @@
-/** The flattened graph `subject.started` pins (SPEC §4.2), and people last (SPEC §7.1). Pure. */
+/** The flattened graph `issue.started` pins (SPEC §4.2), and people last (SPEC §7.1). Pure. */
 import type { FlatGoal, FlatGraph } from "../schema/index.ts";
 import { parseDuration } from "../schema/index.ts";
 import type { Work } from "./work.ts";
 
-/** For an approve goal: the check and agent goals `on:` any of the same targets, in graph order. */
-export function peopleLastOf(goal: Pick<FlatGoal, "name" | "producer" | "on">, goals: readonly Pick<FlatGoal, "name" | "producer" | "on">[]): string[] {
-  if (goal.producer.kind !== "approve") return [];
+type PeopleShape = Pick<FlatGoal, "name" | "keyword" | "on">;
+
+/** For an approve goal: the check and `by:` goals `on:` any of the same targets (not `base`), in graph order. */
+export function peopleLastOf(goal: PeopleShape, goals: readonly PeopleShape[]): string[] {
+  if (goal.keyword !== "approve") return [];
   const targets = goal.on.filter((t) => t !== "base");
   return goals
-    .filter((g) => g.name !== goal.name && (g.producer.kind === "run" || g.producer.kind === "by"))
+    .filter((g) => g.name !== goal.name && (g.keyword === "check" || g.keyword === "by"))
     .filter((g) => g.on.some((t) => targets.includes(t)))
     .map((g) => g.name);
 }
 
+/** The pinned shape: goals in graph order, executor names as written, limits in milliseconds. */
 export function toFlatGraph(work: Work, order: readonly string[]): FlatGraph {
   const goals: FlatGoal[] = order.map((n) => {
     const g = work.goals.get(n)!;
-    const out: FlatGoal = {
-      name: g.name,
-      producer: { ...g.producer },
-      on: [...g.on],
-      needs: [...g.needs],
-      source: [...g.source],
-    };
+    const out: FlatGoal = { name: g.name, keyword: g.keyword, target: g.target, on: [...g.on], needs: [...g.needs], source: g.source };
+    if (g.delivers) {
+      out.delivers = { ...g.delivers };
+      if (g.delivers.files) out.delivers.files = [...g.delivers.files];
+    }
+    if (g.skills) out.skills = [...g.skills];
+    if (g.do !== undefined) out.do = g.do;
     if (g.rework !== undefined) out.rework = g.rework;
     if (g.if && g.if.length > 0) out.if = [...g.if];
     if (g.with !== undefined) out.with = g.with;
@@ -38,13 +41,12 @@ export function toFlatGraph(work: Work, order: readonly string[]): FlatGraph {
   if (work.limits.wait !== undefined) limits.wait = parseDuration(work.limits.wait);
   const graph: FlatGraph = {
     policy: work.name,
+    extends: [...work.chain],
     sources: [...work.sources],
-    overlays: work.overlays.filter((o) => o.state === "applied").map((o) => o.label),
     goals,
     done: [...work.done],
     limits,
   };
-  if (work.chain.length > 0) graph.extends = [...work.chain];
   if (work.starts) graph.starts = work.starts;
   if (work.if) graph.if = [...work.if];
   return graph;

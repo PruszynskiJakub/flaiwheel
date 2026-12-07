@@ -5,26 +5,26 @@ $ flaiwheel approve issue-1 spec-approved
 …
 
 $ flaiwheel tick
-issue-1:10 runtime run.planned issue-1-r2 builder for code: due, never produced
-issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+issue-1:10 runtime run.planned issue-1-r2 code: due, never produced
+issue-1:11 runtime run.started issue-1-r2 code by coder (scripted, worktree at T0)
   | [agent issue-1-r2 exited 1]
 issue-1:12 runtime run.crashed issue-1-r2
-issue-1:13 runtime run.planned issue-1-r3 builder for code: retry after crash of issue-1-r2
+issue-1:13 runtime run.planned issue-1-r3 code: retry after crash of issue-1-r2
 
 $ flaiwheel tick
-issue-1:14 runtime run.started issue-1-r3 builder (scripted, worktree at T0)
+issue-1:14 runtime run.started issue-1-r3 code by coder (scripted, worktree at T0)
 …  check passes at T1, code D1 T1
-issue-1:19 runtime run.planned issue-1-r4 judge for review: due, never produced
+issue-1:19 runtime run.planned issue-1-r4 review: due, never produced
 
 $ flaiwheel tick
-issue-1:20 runtime run.started issue-1-r4 judge (scripted, snapshot at T1)
+issue-1:20 runtime run.started issue-1-r4 review by reviewer (scripted, copy at T1)
   | …
 issue-1:21 agent:issue-1-r4 run.ended ok
 issue-1:22 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
-issue-1:23 runtime run.planned issue-1-r5 writer/pr for description: due, never produced
+issue-1:23 runtime run.planned issue-1-r5 description: due, never produced
 
 $ FLAIWHEEL_FAULT=open-pr.after_effect flaiwheel tick
-issue-1:24 runtime run.started issue-1-r5 writer/pr (scripted, subject folder)
+issue-1:24 runtime run.started issue-1-r5 description by writer (scripted, copy at T1)
   | …
 issue-1:25 agent:issue-1-r5 run.ended ok
 issue-1:26 runtime evidence description ok · text H2 (issue-1-r5)
@@ -37,14 +37,12 @@ issue-1:27 runtime door.requested open-pr issue-1/pr/1
 
 $ flaiwheel tick
 issue-1:28 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)
-issue-1:… world observed pr-comments #1 · 0 open
-issue-1:… runtime door.requested update-branch issue-1/up-to-date/1
-issue-1:… runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
-issue-1:… runtime waiting ready-approved for owner · diff D1
+…  comments, up-to-date, waiting ready-approved · diff D1
 
 $ flaiwheel tick
 nothing to do
 
 $ flaiwheel status issue-1
-…rework 0 of 2
+…
+  code            ✓ coder issue-1-r3 · D1 T1
 …

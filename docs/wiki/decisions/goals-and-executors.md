@@ -64,7 +64,7 @@ issue-7  worktree story/issue-7        ← code (commits: true) commits here
 |---|---|
 | **H1** one home | `flaiwheel init` runs in a **home**: the repo stories change. Its config is in **`.flaiwheel/`**. |
 | **H4** state | **Outside every repo**, per home: `~/.local/state/flaiwheel/<home-id>/` (journals, worktrees, copies, runs, logs), overridden by `FLAIWHEEL_STATE`. Never committed, never in the home folder. |
-| **H13** init | Writes config only: `.flaiwheel/repo.yaml` (owner, tracker, executors, checks), the home's `.gitignore` lines and an empty `.flaiwheel/policies/`. Built-in policies stay in flaiwheel and are customised by home policies (goal-policies X) and by the skills a goal hints by name. |
+| **H13** init | Writes config only: `.flaiwheel/repo.yaml` (owner, tracker, executors, checks) and an empty `.flaiwheel/policies/`; no `.gitignore` line ([rebuild-rulings.md](rebuild-rulings.md) R2). Built-in policies stay in flaiwheel and are customised by home policies (goal-policies X) and by the skills a goal hints by name. |
 | **H17** words | **home** is the repo `init` ran in; **state** is flaiwheel's folder outside it. |
 | **H18** executors | Set **only in the home's `repo.yaml`**. No per-machine override: it is where a person would quietly swap in an unapproved model. The reviewed file is the model allowlist. |
 

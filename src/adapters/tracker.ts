@@ -1,16 +1,26 @@
 /**
- * The tracker as the runtime and the vocabulary's IO halves use it (SPEC §3 `tracker:`): issues by number, read
- * and listed (a malformed issue is an error value, never fatal; SPEC §12), labels and comments added by the
- * `label` door. Built from repo.yaml `tracker.kind` (src/adapters/registry.ts); v1 has `local` only.
+ * The tracker as the runtime and the vocabulary's IO halves use it (SPEC §3 `tracker:`): issues by number, read and
+ * listed (a malformed issue is an error value, never fatal; SPEC §12), and comments, each with its author, posted by
+ * the `comment` door (SPEC §8). Built from repo.yaml `tracker.kind` (src/adapters/registry.ts): `local` (one JSON file
+ * per issue in the home) or `github` (through `gh`, ruling R10). The github tracker lists only open issues assigned
+ * to the owner (repo.yaml `owner`, their GitHub login), never PRs (ruling R11); `read` and `get` read any issue by
+ * number; `assignee` is the owner's login when the owner is among the assignees, else the first assignee.
  */
 import { z } from "zod";
+
+/** One comment on an issue: who wrote it and its text. */
+export const IssueComment = z.strictObject({
+  author: z.string().min(1),
+  text: z.string(),
+});
+export type IssueComment = z.infer<typeof IssueComment>;
 
 export const TrackerIssueFile = z.strictObject({
   title: z.string().min(1),
   body: z.string().default(""),
   labels: z.array(z.string().min(1)).default([]),
   assignee: z.string().min(1).nullable().default(null),
-  comments: z.array(z.string()).default([]),
+  comments: z.array(IssueComment).default([]),
 });
 export type TrackerIssueFile = z.infer<typeof TrackerIssueFile>;
 
@@ -28,7 +38,6 @@ export interface Tracker {
   read(n: number): TrackerRead | undefined;
   /** One issue, throwing when it is missing or malformed. */
   get(n: number): TrackerIssue;
-  /** Add a label unless it is there. */
-  addLabel(n: number, label: string): TrackerIssue;
-  addComment(n: number, text: string): TrackerIssue;
+  /** Post one comment on the issue as `author`; returns it. */
+  comment(n: number, text: string, author: string): IssueComment;
 }

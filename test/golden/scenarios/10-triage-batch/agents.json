@@ -1,12 +1,12 @@
 {
-  "decider": [
+  "answer": [
     [
-      { "cli": ["outcome", "accept", "--note", "Reproducible crash; clear enough to plan."] },
-      { "cli": ["end", "ok"] }
+      {"write":{"path":"$FLAIWHEEL_OUT/comment.md","content":"Thanks: I can reproduce the crash on start. A fix is welcome.\n"}},
+      {"cli":["end","ok"]}
     ],
     [
-      { "cli": ["outcome", "wont-fix", "--note", "Colour is a matter of taste; not planned."] },
-      { "cli": ["end", "ok"] }
+      {"write":{"path":"$FLAIWHEEL_OUT/comment.md","content":"Colour is a matter of taste, so this is not planned for now.\n"}},
+      {"cli":["end","ok"]}
     ]
   ]
 }

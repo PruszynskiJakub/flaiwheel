@@ -1,39 +1,50 @@
 /**
- * One pass over a subject's journal into the indexes the kernel reads. Pure.
+ * One pass over an issue's journal (SPEC §6) into the indexes the kernel reads. Pure.
  * Nothing here decides; it only says what the journal shows.
  */
-import type { CapabilityRef, Entry, EntryOf, FlatGraph } from "../schema/index.ts";
+import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
 
-/** Sensors the kernel reads besides the observe goals' own (SPEC §12: the tracker, the base, the branch head). */
-export const SENSOR = { issue: "issue", base: "base", branch: "branch" } as const;
+/** What the kernel reads of the world besides the observe goals' own values (SPEC §12: the tracker, the base, the branch). */
+export const OBSERVED = { issue: "issue", base: "base", branch: "branch" } as const;
 
 export type RunEnd =
-  | { kind: "ended"; seq: number; status: "ok" | "waiting" | "stuck"; note?: string }
-  | { kind: "crashed"; seq: number }
-  | { kind: "stopped"; seq: number };
+  | { kind: "ended"; seq: number; at: string; status: "ok" | "waiting" | "stuck"; note?: string; files?: Record<string, string> }
+  | { kind: "crashed"; seq: number; at: string }
+  | { kind: "stopped"; seq: number; at: string };
+
+/** A run as the journal shows it: planned, live, or how it ended. */
+export type RunStatus = "planned" | "live" | "ok" | "waiting" | "stuck" | "crashed" | "stopped";
 
 export interface RunInfo {
   run: string;
+  /** The goal the run works on (SPEC §6 `run.planned.goal`). */
   goal: string;
-  capability: CapabilityRef;
+  /** The goal whose failure sent it, when another (SPEC §6 `run.planned.from`). */
+  from?: string;
+  /** Whether it counts against the rework limit (SPEC §7.2). */
   rework: boolean;
   reason: string;
+  /** The goal's `by:` name as written, once started (SPEC §3). */
+  executor?: string;
+  status: RunStatus;
+  /** When it ended, crashed or was stopped. */
+  endedAt?: string;
+  /** Each delivered file's sha256, from `run.ended ok` (SPEC §6). */
+  files?: Record<string, string>;
   planned: EntryOf<"run.planned">;
   started?: EntryOf<"run.started">;
   end?: RunEnd;
   /** The last `question.asked` this run wrote. */
   question?: EntryOf<"question.asked">;
-  /** The run's `outcome.recorded` (decider). */
-  outcome?: EntryOf<"outcome.recorded">;
 }
 
 export interface History {
-  subject: string;
+  issue: string;
   entries: readonly Entry[];
   lastSeq: number;
-  started?: EntryOf<"subject.started">;
-  closed?: EntryOf<"subject.closed">;
-  /** The graph the subject runs under: the latest `policy.migrated`, else `subject.started`. */
+  started?: EntryOf<"issue.started">;
+  closed?: EntryOf<"issue.closed">;
+  /** The graph the issue runs under: the latest `policy.migrated`, else `issue.started` (SPEC §4.2). */
   pinned?: FlatGraph;
   runs: RunInfo[];
   runById: Map<string, RunInfo>;
@@ -44,6 +55,7 @@ export interface History {
   decided: Map<string, EntryOf<"decided">[]>;
   /** By goal; `escalation` included. */
   waiting: Map<string, EntryOf<"waiting">[]>;
+  /** By the `observed` entry's name. */
   observed: Map<string, EntryOf<"observed">[]>;
   escalated: EntryOf<"escalated">[];
   answered: EntryOf<"answered">[];
@@ -59,7 +71,7 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
 
 export function readHistory(entries: readonly Entry[]): History {
   const h: History = {
-    subject: entries[0]?.subject ?? "",
+    issue: entries[0]?.issue ?? "",
     entries,
     lastSeq: entries.length === 0 ? 0 : entries[entries.length - 1]!.seq,
     runs: [],
@@ -79,61 +91,66 @@ export function readHistory(entries: readonly Entry[]): History {
     const id = e.run ?? (e.author.startsWith("agent:") ? e.author.slice(6) : undefined);
     return id === undefined ? undefined : h.runById.get(id);
   };
+  const end = (r: RunInfo | undefined, how: RunEnd, status: RunStatus): void => {
+    if (!r || r.end) return;
+    r.end = how;
+    r.status = status;
+    r.endedAt = how.at;
+  };
   for (const e of entries) {
     switch (e.kind) {
-      case "subject.started":
+      case "issue.started":
         h.started = e;
         h.pinned = e.data.graph;
         break;
       case "policy.migrated":
         h.pinned = e.data.graph;
         break;
-      case "subject.closed":
+      case "issue.closed":
         h.closed = e;
         break;
       case "run.planned": {
         const r: RunInfo = {
           run: e.data.run,
           goal: e.data.goal,
-          capability: e.data.capability,
           rework: e.data.rework,
           reason: e.data.reason,
+          status: "planned",
           planned: e,
         };
+        if (e.data.from !== undefined) r.from = e.data.from;
         h.runs.push(r);
         h.runById.set(r.run, r);
         break;
       }
       case "run.started": {
         const r = h.runById.get(e.data.run);
-        if (r) r.started = e;
-        break;
-      }
-      case "run.crashed": {
-        const r = h.runById.get(e.data.run);
-        if (r && !r.end) r.end = { kind: "crashed", seq: e.seq };
-        break;
-      }
-      case "run.stopped": {
-        const r = h.runById.get(e.data.run);
-        if (r && !r.end) r.end = { kind: "stopped", seq: e.seq };
-        break;
-      }
-      case "run.ended": {
-        const r = runOf(e);
-        if (r && !r.end) {
-          r.end = { kind: "ended", seq: e.seq, status: e.data.status, ...(e.note !== undefined ? { note: e.note } : {}) };
+        if (r && !r.started) {
+          r.started = e;
+          r.executor = e.data.executor;
+          if (!r.end) r.status = "live";
         }
+        break;
+      }
+      case "run.crashed":
+        end(h.runById.get(e.data.run), { kind: "crashed", seq: e.seq, at: e.at }, "crashed");
+        break;
+      case "run.stopped":
+        end(h.runById.get(e.data.run), { kind: "stopped", seq: e.seq, at: e.at }, "stopped");
+        break;
+      case "run.ended": {
+        const how: RunEnd = { kind: "ended", seq: e.seq, at: e.at, status: e.data.status };
+        if (e.note !== undefined) how.note = e.note;
+        if (e.data.files !== undefined) how.files = e.data.files;
+        const r = runOf(e);
+        const fresh = r !== undefined && !r.end;
+        end(r, how, e.data.status);
+        if (fresh && e.data.files !== undefined) r.files = e.data.files;
         break;
       }
       case "question.asked": {
         const r = runOf(e);
         if (r) r.question = e;
-        break;
-      }
-      case "outcome.recorded": {
-        const r = runOf(e);
-        if (r) r.outcome = e;
         break;
       }
       case "evidence":
@@ -152,7 +169,7 @@ export function readHistory(entries: readonly Entry[]): History {
         push(h.waiting, e.data.goal, e);
         break;
       case "observed":
-        push(h.observed, e.data.sensor, e);
+        push(h.observed, e.data.name, e);
         break;
       case "escalated":
         h.escalated.push(e);
@@ -177,14 +194,14 @@ export function last<T>(list: readonly T[] | undefined): T | undefined {
   return list && list.length > 0 ? list[list.length - 1] : undefined;
 }
 
-/** The latest observed value of a sensor. */
-export function latestObserved(h: History, sensor: string): EntryOf<"observed"> | undefined {
-  return last(h.observed.get(sensor));
+/** The latest observed value of a name. */
+export function latestObserved(h: History, name: string): EntryOf<"observed"> | undefined {
+  return last(h.observed.get(name));
 }
 
 /**
  * A run's phase as the journal shows it: `planned` (run.planned, nothing after), `live` (run.started, no end),
- * `ended` (run.ended, run.crashed or run.stopped; how is `r.end`). What only the home knows about a run (its
+ * `ended` (run.ended, run.crashed or run.stopped; how is `r.end`). What only the state folder knows about a run (its
  * process still there after its end, a launch refused) is the runtime's, not a phase here.
  */
 export type RunPhase = "planned" | "live" | "ended";
@@ -193,14 +210,14 @@ export function runPhase(r: RunInfo): RunPhase {
   return r.end ? "ended" : r.started ? "live" : "planned";
 }
 
-/** A subject's phase: `new` (no subject.started yet), `open`, `closed`. An open escalation is `openEscalation`. */
-export type SubjectPhase = "new" | "open" | "closed";
+/** An issue's phase: `new` (no issue.started yet), `open`, `closed`. An open escalation is `openEscalation`. */
+export type IssuePhase = "new" | "open" | "closed";
 
-export function subjectPhase(h: History): SubjectPhase {
+export function issuePhase(h: History): IssuePhase {
   return h.closed ? "closed" : h.started ? "open" : "new";
 }
 
-/** The latest run, if it is planned or live (no end yet). One run per subject at a time (SPEC §7.3). */
+/** The latest run, if it is planned or live (no end yet). One run per issue at a time (SPEC §7.3). */
 export function activeRun(h: History): RunInfo | undefined {
   const r = last(h.runs);
   return r && runPhase(r) !== "ended" ? r : undefined;
@@ -218,7 +235,7 @@ export interface Question {
 
 /**
  * Every question, oldest first, each paired with its answer. `answered` names no question (SPEC §6), so each one
- * answers the latest question still open when it was written: the one `flaiwheel answer` names in its reply
+ * answers the newest question still open when it was written: the one `flaiwheel answer` names in its reply
  * (NOTES.md, Spec questions). An answer with no open question answers nothing.
  */
 export function questions(h: History): Question[] {
@@ -264,7 +281,10 @@ export function lastApprovedEscalation(h: History): EntryOf<"decided"> | undefin
   return undefined;
 }
 
-/** Runs planned with `rework: true` since the last approved escalation (SPEC §7.2). */
+/**
+ * Runs planned with `rework: true` since the last approved escalation (SPEC §7.2). A run a rejected approval sent,
+ * a crash retry and a retry after an answer are planned with `rework: false`, so they don't count.
+ */
 export function reworkCount(h: History): number {
   const from = lastApprovedEscalation(h)?.seq ?? 0;
   return h.runs.filter((r) => r.rework && r.planned.seq > from).length;

@@ -1,58 +1,49 @@
-import type { CrewFile, FlatGraph, RepoFile } from "../schema/index.ts";
+import type { FlatGraph, RepoFile } from "../schema/index.ts";
 
-/** One file's text and how it is named in reports: `built-in story`, `.flaiwheel/policies/x.yaml`, `.flaiwheel/team.yaml`. */
-export interface SourceText {
+/** One file's text and how it is named in reports: `built-in story`, `.flaiwheel/policies/story.yaml`, `.flaiwheel/repo.yaml`. */
+export interface Labelled {
   label: string;
   text: string;
 }
 
-/** A skill the repo can name (SPEC §10.6): a built-in, or a folder in `.flaiwheel/skills/`, and its SKILL.md size. */
-export interface SkillInfo {
-  name: string;
-  from: "built-in" | "repo";
-  /** Bytes of its SKILL.md. */
-  bytes: number;
-}
-
 /** Everything the loader reads, as text. The IO wrapper (src/config) fills it. */
 export interface LoadInput {
-  builtins: SourceText[];
-  policies?: SourceText[];
-  team?: SourceText;
-  repo: SourceText;
-  crew?: SourceText;
-  /** `~/.config/flaiwheel/crew.yaml` */
-  crewOverride?: SourceText;
-  /** The skills goals may name; absent: the built-ins, sizes unknown (no size refusal). */
-  skills?: SkillInfo[];
+  /** The built-in policies, in BUILTIN_ORDER. */
+  builtins: Labelled[];
+  /** The home's `.flaiwheel/policies/*.yaml`, sorted by file name. */
+  policies?: Labelled[];
+  repo: Labelled;
 }
 
 export type RefusalCode =
   | "parse"
-  | "producers"
-  | "duplicate"
+  | "keywords"
+  | "duplicate-policy"
   | "extends"
   | "without"
   | "if"
-  | "unknown-goal"
-  | "unknown-module"
-  | "unknown-check"
-  | "unknown-with"
-  | "unknown-skill"
   | "starts"
   | "done"
+  | "unknown-goal"
+  | "unknown-door"
+  | "unknown-observe"
+  | "unknown-check"
+  | "unknown-with"
+  | "with-on-by"
+  | "by-only-key"
+  | "delivers-nothing"
+  | "commits-and-findings"
+  | "files-not-list"
+  | "on-kind"
+  | "rework"
   | "cycle"
   | "dangling"
-  | "rework"
-  | "on-kind"
-  | "loosens"
-  | "producer-mismatch"
-  | "crew-staff"
-  | "crew-apart"
-  | "crew-override"
+  | "no-executor"
+  | "unknown-executor"
+  | "executor-loop"
   | "precedence";
 
-export type WarningCode = "without-third" | "on-and-needs" | "overlay-unused" | "on-conditional";
+export type WarningCode = "without-third" | "on-and-needs";
 
 export interface Problem<C extends string = string> {
   code: C;
@@ -71,40 +62,23 @@ export interface LimitsText {
   wait?: string;
 }
 
-export interface OverlayStatus {
-  /** `team.yaml#1` */
-  label: string;
-  /** `.flaiwheel/team.yaml overlay 1` */
-  header: string;
-  /** applied; skipped (a hook is missing); off (its static `if` is false for this policy) */
-  state: "applied" | "skipped" | "off";
-  missing: string[];
-  /** The `if` conditions decided at load (`policy`, `extends`), with their values. */
-  decided: { text: string; value: boolean }[];
-  /** The `if` conditions left to the subject, attached to the goals the overlay adds. */
-  dynamicIf: string[];
-}
-
 export interface LoadedPolicy {
   name: string;
-  /** The file label: `built-in story`. */
-  file: string;
-  /** A base has no `starts` and can only be extended. */
+  /** The file label of the policy's own file: `built-in story`, `.flaiwheel/policies/story.yaml`. */
+  source: string;
+  /** A base has no `starts` (after inheritance) and can only be extended. */
   base: boolean;
   refused: boolean;
   /** The flattened graph, absent when it couldn't be built. */
   graph?: FlatGraph;
   limitsText: LimitsText;
-  overlays: OverlayStatus[];
 }
 
 export interface LoadResult {
   ok: boolean;
   refusals: Refusal[];
   warnings: Warning[];
-  /** In declaration order: built-ins, then the repo's. */
+  /** Built-ins in order (a home policy of a built-in's name in the built-in's place), then the home's others. */
   policies: LoadedPolicy[];
   repo?: RepoFile;
-  /** The crew after the per-machine override. */
-  crew?: CrewFile;
 }

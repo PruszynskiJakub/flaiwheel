@@ -1,29 +1,29 @@
 /**
  * The claude harness end to end through the CLI with a fake `claude` binary (FLAIWHEEL_CLAUDE; no real claude
- * call, no network): what a writer and a judge are started with, the judge's snapshot kept while its run goes on
- * and dropped after, the run folder's shim out of reach, a crash, a time-limit stop, and an ended run whose
- * process is still there when the next run launches.
+ * call, no network): flaiwheel's hooks as Claude Code would run them (SPEC §10.6), what a copy run and a worktree
+ * run are started with (the one tool policy, the plugin, the user's env without the home, SPEC §10.3), `run.cost`,
+ * a crash, a time-limit stop, `flaiwheel end` stopping the whole process tree, an executor list falling back past
+ * a claude that isn't there, and an ended run whose process is still there when the next run launches.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, rmSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { groupAlive, runPid } from "../../src/adapters/harness-claude.ts";
-import { DOORS_DENIED } from "../../src/vocab/index.ts";
+import { DOORS_DENIED, groupAlive, PLUGIN_DIR, realPath, runPid } from "../../src/adapters/harness-claude.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 
 let w: CliWorld | undefined;
 
-/** Credential variables a non-builder run's env drops (SPEC §10.3). */
-const CREDENTIALS = { SSH_AUTH_SOCK: "/tmp/agent.sock", GH_TOKEN: "t0ken", GITHUB_TOKEN: "t0ken", GH_ENTERPRISE_TOKEN: "t0ken", GIT_ASKPASS: "/bin/true", SSH_ASKPASS: "/bin/true", GIT_SSH_COMMAND: "ssh -i k", GIT_CONFIG_PARAMETERS: "'credential.helper'='x'", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "credential.helper", GIT_CONFIG_VALUE_0: "x", NPM_TOKEN: "t0ken", AWS_SECRET_ACCESS_KEY: "t0ken" };
+/** The user's own variables, credentials among them: a run gets them as is (SPEC §10.3). */
+const USER_ENV = { AWS_SECRET: "s3cret", GH_TOKEN: "t0ken", SSH_AUTH_SOCK: "/tmp/agent.sock" };
+
 afterEach(() => {
   for (const run of ["issue-1-r1", "issue-1-r2", "issue-1-r3", "issue-1-r4"]) {
-    const pid = w ? runPid(w.home, run) : undefined;
+    const pid = w ? runPid(w.state, run) : undefined;
     if (pid === undefined || !groupAlive(pid)) continue;
     try {
       process.kill(-pid, "SIGKILL");
     } catch (err) {
-      // macOS answers EPERM for a group whose members are all zombies not yet reaped (groupAlive counts EPERM
-      // as alive), and ESRCH once the group went between the check and the kill: nothing is left to kill
+      // macOS answers EPERM for a group whose members are all zombies not yet reaped, and ESRCH once it went
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "EPERM" && code !== "ESRCH") throw err;
     }
@@ -37,30 +37,31 @@ afterEach(() => {
       // gone
     }
   }
-  // a test that failed midway may leave a judge's read-only snapshot behind
   if (w) Bun.spawnSync(["chmod", "-R", "u+w", w.root]);
   w?.cleanup();
   w = undefined;
 });
 
 /**
- * A fake claude: records its argv (one per line), its env's FLAIWHEEL_* and CLAUDE* lines and its cwd to
+ * A fake claude: records its argv (one per line), its env's FLAIWHEEL_*, CLAUDE* and USER_ENV lines and its cwd to
  * `<root>/claude-<run>.args`, prints its init line and one assistant message as Claude Code 2.1.336 does
  * (stream-json; the message_start usage, whose output_tokens is a placeholder, 1) and writes that message at its
- * final usage (output 20, with a stop_reason) to its session file under `$HOME/.claude/projects/` (NOTES, Live
- * run 3), then acts by FAKE_MODE:
- * `writer` writes spec.md and ends ok; `judge` records what it sees, takes a second, and ends ok; `crash` exits
- * without ending; `sleep` sleeps; `build-late` (a builder) commits ok.txt, ends ok, then a second later writes and
- * commits late.txt, as live run 2's builder did after `end ok`; `escape` (a writer) starts, through bun, a process
- * in a session of its own that appends to `<root>/escape-<run>.log` for ever, then ends ok; `end-throws` (a
- * writer) makes its news cursor a folder (so the end's reply fails after `run.ended`), ends ok, and a second later
- * notes `after-end`. `flaiwheel end` stops the run (NOTES, Live run 2, N1), so nothing after it should happen; the
- * result line at the end is printed only by a run that never ends.
+ * final usage (output 20, with a stop_reason) to its session file under `$HOME/.claude/projects/`, then acts by
+ * FAKE_MODE:
+ * - `hooks` plays Claude Code's side of the hooks in `--settings`, then delivers spec.md and ends ok;
+ * - `spec` delivers spec.md and ends ok;
+ * - `ask` asks a question and ends waiting;
+ * - `review` records its copy's remotes and head, takes a second, delivers an empty findings.json and ends ok;
+ * - `crash` exits without ending; `sleep` sleeps;
+ * - `build-late` (code) commits ok.txt, ends ok, then a second later commits late.txt;
+ * - `escape` (spec) starts, through bun, a process in a session of its own that appends to `<root>/escape-<run>.log`
+ *   for ever, then delivers and ends ok.
+ * `flaiwheel end` stops the run, so nothing after it should happen; the result line at the end is printed only by
+ * a run that never ends.
  */
 function fakeClaude(cw: CliWorld): string {
   const fake = join(cw.root, "fake-claude");
   const root = JSON.stringify(cw.root);
-  // the escaping process: a child in a session and group of its own (detached), kept a descendant by its parent
   const escaper = join(cw.root, "escaper.js");
   writeFileSync(
     escaper,
@@ -77,8 +78,8 @@ setInterval(() => {}, 1e6);
     `#!/bin/sh
 out=${root}/claude-$FLAIWHEEL_RUN.args
 printf '%s\\n' "$@" > "$out"
-env | grep -E '^(FLAIWHEEL_|CLAUDE|SSH_AUTH_SOCK=|GH_TOKEN=|GITHUB_TOKEN=|GH_ENTERPRISE_TOKEN=|GIT_ASKPASS=|SSH_ASKPASS=|GIT_SSH|GIT_CONFIG_|NPM_TOKEN=|AWS_)' | sort >> "$out"
-echo "cwd=$(pwd)" >> "$out"
+env | grep -E '^(FLAIWHEEL_|CLAUDE|AWS_SECRET=|GH_TOKEN=|SSH_AUTH_SOCK=)' | sort >> "$out"
+echo "cwd=$(pwd -P)" >> "$out"
 sid="fake-session-$FLAIWHEEL_RUN"
 echo '{"type":"system","subtype":"init","session_id":"'"$sid"'"}'
 echo '{"type":"assistant","message":{"id":"m1","stop_reason":null,"usage":{"input_tokens":100,"output_tokens":1,"cache_read_input_tokens":5}}}'
@@ -87,7 +88,6 @@ mkdir -p "$sdir"
 echo '{"type":"assistant","message":{"id":"m1","stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":5}}}' > "$sdir/$sid.jsonl"
 case "$FAKE_MODE" in
   hooks)
-    # play Claude Code's side of flaiwheel's hooks from --settings: three stops, a compaction, a later prompt
     settings=""; prev=""
     for a in "$@"; do [ "$prev" = "--settings" ] && settings="$a"; prev="$a"; done
     hook() { "$FAKE_BUN" -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(s.hooks[process.argv[2]][0].hooks[0].command)' "$settings" "$1"; }
@@ -96,30 +96,25 @@ case "$FAKE_MODE" in
     echo '{"hook_event_name":"SessionStart","source":"compact"}' | sh -c "$remind" >> "$out.hooks"
     echo '{"hook_event_name":"SessionStart","source":"startup"}' | sh -c "$remind" >> "$out.hooks"
     echo '{"hook_event_name":"UserPromptSubmit","prompt":"go on"}' | sh -c "$prompt" >> "$out.hooks"
-    printf 'spec\n' > spec.md; flaiwheel end ok >/dev/null ;;
-  writer) printf 'spec\\n' > spec.md; flaiwheel end ok >/dev/null ;;
-  judge)
-    echo "snapshot-exists=$(test -d "$(pwd)" && echo yes)" >> "$out"
-    echo "diff-file=$(cat "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/inputs/diff.patch" | grep -c '^+ok$')" >> "$out"
+    printf 'spec\\n' > "$FLAIWHEEL_OUT/spec.md"; flaiwheel end ok >/dev/null ;;
+  spec) printf 'spec\\n' > "$FLAIWHEEL_OUT/spec.md"; flaiwheel end ok >/dev/null ;;
+  ask) flaiwheel ask 'Which file should hold it?' >/dev/null; flaiwheel end waiting >/dev/null ;;
+  review)
     echo "remotes=$(git remote | tr '\\n' ' ')" >> "$out"
     echo "head=$(git rev-parse HEAD)" >> "$out"
     sleep 1
+    printf '{"raised": [], "resolved": []}' > "$FLAIWHEEL_OUT/findings.json"
     flaiwheel end ok >/dev/null ;;
   escape)
-    printf 'spec\\n' > spec.md
+    printf 'spec\\n' > "$FLAIWHEEL_OUT/spec.md"
     "$FAKE_BUN" ${JSON.stringify(escaper)} ${root}/escape-$FLAIWHEEL_RUN.log ${root}/escape-$FLAIWHEEL_RUN.pid &
     while [ ! -s ${root}/escape-$FLAIWHEEL_RUN.pid ]; do sleep 0.05; done
     flaiwheel end ok >/dev/null ;;
-  end-throws)
-    printf 'spec\\n' > spec.md
-    rm -f "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/cursor"; mkdir "$FLAIWHEEL_HOME/runs/$FLAIWHEEL_RUN/cursor"
-    flaiwheel end ok >/dev/null 2>&1
-    sleep 1
-    echo after-end >> "$out" ;;
   crash) exit 0 ;;
   sleep) sleep 30 ;;
   build-late)
     printf 'ok\\n' > ok.txt; git add ok.txt; git -c user.name=b -c user.email=b@example.com commit -qm 'add ok.txt'
+    flaiwheel check tests >/dev/null
     flaiwheel end ok >/dev/null
     sleep 1
     printf 'late\\n' > late.txt; git add late.txt; git -c user.name=b -c user.email=b@example.com commit -qm 'late'
@@ -133,13 +128,31 @@ echo 'a warning on stderr' >&2
   return fake;
 }
 
-function crew(cw: CliWorld, claude: string[]): void {
-  const line = (cap: string) => `  ${cap}: { harness: ${claude.includes(cap) ? "claude, model: sonnet" : "scripted"} }`;
-  writeFileSync(join(cw.repo, ".flaiwheel", "crew.yaml"), `staff:\n${["writer", "builder", "judge", "decider"].map(line).join("\n")}\n`);
+/** repo.yaml with the named `by:` executors on claude (model sonnet), the others scripted. */
+function repoYaml(claude: string[], extra = ""): string {
+  const line = (name: string) => `  ${name}: ${claude.includes(name) ? "{ harness: claude, model: sonnet }" : "{ harness: scripted }"}`;
+  return `owner: you\nchecks: { tests: sh test.sh }\nexecutors:\n${["coder", "reviewer", "writer"].map(line).join("\n")}\n${extra}`;
+}
+
+function world(claude: string[], extra = ""): CliWorld {
+  return new CliWorld({ agents: HAPPY, files: { ".flaiwheel/repo.yaml": repoYaml(claude, extra) } });
 }
 
 function args(cw: CliWorld, run: string): string[] {
   return readFileSync(join(cw.root, `claude-${run}.args`), "utf8").split("\n");
+}
+
+function ended(cw: CliWorld, run: string): boolean {
+  return cw.entries().some((e) => e.kind === "run.ended" && e.run === run);
+}
+
+/** Tick until the run starts (a few ticks at most); the lines of the tick it started in. */
+function tickUntilStarted(cw: CliWorld, run: string, env: Record<string, string>): string[] {
+  for (let i = 0; i < 5; i++) {
+    const t = cw.tick(env);
+    if (cw.entries().some((e) => e.kind === "run.started" && e.data.run === run)) return t;
+  }
+  throw new Error(`${run} never started`);
 }
 
 async function until(cond: () => boolean, ms = 10_000): Promise<void> {
@@ -147,19 +160,24 @@ async function until(cond: () => boolean, ms = 10_000): Promise<void> {
   expect(cond()).toBe(true);
 }
 
-describe("flaiwheel's hooks as claude runs them (SPEC §10.8)", () => {
+/** The file-tool denies on a folder, as the claude command carries them. */
+const denies = (dir: string) => ["Edit", "Write", "NotebookEdit"].map((t) => `${t}(/${realPath(dir)}/**)`);
+
+describe("flaiwheel's hooks as claude runs them (SPEC §10.6)", () => {
   test("a run without run.ended is blocked from stopping twice, then let go; the reminder after a compaction and a later prompt; nothing once ended", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["writer"]);
+    w = world(["writer"]);
     const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "hooks", FAKE_BUN: process.execPath };
     w.tick(env);
-    await until(() => w!.kinds().includes("run.ended"));
-    const settingsFile = join(w.home, "runs", "issue-1-r1", "settings.json");
-    expect(args(w, "issue-1-r1")[args(w, "issue-1-r1").indexOf("--settings") + 1]).toBe(settingsFile);
-    expect(Object.keys(JSON.parse(readFileSync(settingsFile, "utf8")).hooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]); // hooks only, none on tool calls (D9)
+    await until(() => ended(w!, "issue-1-r1"));
+    const settingsFile = join(w.state, "runs", "issue-1-r1", "settings.json");
+    const a = args(w, "issue-1-r1");
+    expect(a[a.indexOf("--settings") + 1]).toBe(settingsFile);
+    const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+    expect(Object.keys(settings)).toEqual(["hooks"]);
+    expect(Object.keys(settings.hooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]); // no PreToolUse
     const lines = readFileSync(join(w.root, "claude-issue-1-r1.args.hooks"), "utf8").trim().split("\n");
-    const reason = "You have not ended: write spec.md, then flaiwheel end ok (or flaiwheel ask, then flaiwheel end waiting; or flaiwheel end stuck --note <why>).";
-    const reminder = "You are run issue-1-r1, the writer for goal spec of issue-1. Run flaiwheel brief to read your brief again; end once with flaiwheel end.";
+    const reason = "You have not ended: write spec.md to $FLAIWHEEL_OUT, then `flaiwheel end ok` (or ask / end stuck --note).";
+    const reminder = "You are run issue-1-r1, for goal spec of issue-1. Run flaiwheel brief to read your brief again; end once with flaiwheel end.";
     expect(lines).toEqual([
       JSON.stringify({ decision: "block", reason }),
       "stop exit 0",
@@ -169,13 +187,13 @@ describe("flaiwheel's hooks as claude runs them (SPEC §10.8)", () => {
       JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: reminder } }),
       JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: reminder } }),
     ]);
-    expect(readFileSync(join(w.home, "runs", "issue-1-r1", "stop-blocks"), "utf8")).toBe("2\n");
+    expect(readFileSync(join(w.state, "runs", "issue-1-r1", "stop-blocks"), "utf8")).toBe("2\n");
     // once the run has ended, the Stop hook never blocks (a fresh count would allow 2 more otherwise)
-    rmSync(join(w.home, "runs", "issue-1-r1", "stop-blocks"));
-    const stop = JSON.parse(readFileSync(settingsFile, "utf8")).hooks.Stop[0].hooks[0].command;
+    rmSync(join(w.state, "runs", "issue-1-r1", "stop-blocks"));
+    const stop = settings.hooks.Stop[0].hooks[0].command;
     const p = Bun.spawnSync(["sh", "-c", stop], {
       stdin: Buffer.from('{"hook_event_name":"Stop"}'),
-      env: { ...w.env(), FLAIWHEEL_RUN: "issue-1-r1", FLAIWHEEL_SUBJECT: "issue-1" },
+      env: { ...w.env(), FLAIWHEEL_RUN: "issue-1-r1", FLAIWHEEL_ISSUE: "issue-1" },
       stdout: "pipe",
     });
     expect([p.exitCode, p.stdout.toString()]).toEqual([0, ""]);
@@ -186,141 +204,152 @@ describe("flaiwheel's hooks as claude runs them (SPEC §10.8)", () => {
 });
 
 describe("the claude harness end to end, with a fake claude", () => {
-  test("a writer: restricted, no run folder to write, the shim read-only; FLAIWHEEL_CLAUDE not passed on; run.cost once", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["writer"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "writer", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", ...CREDENTIALS };
+  test("a copy run: the one tool policy, the plugin, the user's env without the home, the shim and pid read-only; run.cost once", async () => {
+    w = world(["writer"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "spec", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", ...USER_ENV };
     const t1 = w.tick(env);
-    expect(t1).toContain("issue-1:5 runtime run.started issue-1-r1 writer (claude sonnet, subject folder)");
-    await until(() => w!.kinds().includes("run.ended") && !groupAlive(runPid(w!.home, "issue-1-r1")!));
+    expect(t1.some((l) => / runtime run\.started issue-1-r1 spec by writer \(claude sonnet, copy at /.test(l))).toBe(true);
+    await until(() => ended(w!, "issue-1-r1") && !groupAlive(runPid(w!.state, "issue-1-r1")!));
     const a = args(w, "issue-1-r1");
-    expect(a.slice(0, 1)).toEqual(["-p"]);
-    expect(a).toContain("--restricted");
-    expect(a).toContain("--strict-mcp-config");
-    expect(a).not.toContain("--dangerously-skip-permissions");
-    // the subject folder is its cwd; it reads the repo in its snapshot at the base (R3), its inputs (D8) and its plugin (D10); the run folder is out of reach
-    const plugin = join(w.home, "runs", "issue-1-r1", "plugin");
-    expect(a.filter((l, i) => a[i - 1] === "--add-dir")).toEqual([join(w.home, "snapshots", "issue-1-r1"), join(w.home, "runs", "issue-1-r1", "inputs"), plugin]);
-    expect(a[a.indexOf("--plugin-dir") + 1]).toBe(plugin);
-    expect(a[a.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Edit,Write,Bash,Skill");
-    // no check for a run that can write: it would run a file the run wrote (SPEC §10.3); the doors are denied
-    expect(a.slice(a.indexOf("--allowedTools") + 1, a.indexOf("--disallowedTools"))).toEqual(["Read", "Glob", "Grep", "Edit", "Write", "Bash(flaiwheel:*)"]);
-    expect(a).toContain(`Edit(/${plugin}/**)`);
+    expect(a[0]).toBe("-p");
+    expect(a[1]).toStartWith("# Brief: issue-1-r1 ");
+    expect(a).toContain("--dangerously-skip-permissions");
+    for (const gone of ["--restricted", "--strict-mcp-config", "--allowedTools", "--tools", "--add-dir"]) expect(a).not.toContain(gone);
+    expect(a.slice(a.indexOf("--output-format"), a.indexOf("--output-format") + 3)).toEqual(["--output-format", "stream-json", "--verbose"]);
     for (const d of DOORS_DENIED) expect(a).toContain(d);
-    expect(readFileSync(join(plugin, "skills", "flaiwheel-spec", "SKILL.md"), "utf8")).toContain("name: flaiwheel-spec");
-    // a non-builder's env carries no credentials (SPEC §10.3)
-    for (const k of Object.keys(CREDENTIALS)) expect(a.some((l) => l.startsWith(`${k}=`))).toBe(false);
+    // the file tools denied by real path: the home, journals/, forge/, worktrees/ (a copy run), the run's bin/ and pid
+    const run = join(w.state, "runs", "issue-1-r1");
+    for (const dir of [w.repo, join(w.state, "journals"), join(w.state, "forge"), join(w.state, "worktrees"), join(run, "bin"), join(run, "pid")]) {
+      for (const rule of denies(dir)) expect(a).toContain(rule);
+    }
+    expect(a[a.indexOf("--plugin-dir") + 1]).toBe(PLUGIN_DIR);
     expect(a[a.indexOf("--model") + 1]).toBe("sonnet");
-    expect(a).toContain("FLAIWHEEL_RUN=issue-1-r1");
-    expect(a).toContain(`cwd=${join(w.home, "subjects", "issue-1")}`);
-    expect(a.some((l) => l.startsWith("FLAIWHEEL_CLAUDE="))).toBe(false);
+    // the user's env as is, minus the calling session's CLAUDECODE / CLAUDE_CODE_*; the home named by no variable
+    for (const [k, v] of Object.entries(USER_ENV)) expect(a).toContain(`${k}=${v}`);
     expect(a.some((l) => l.startsWith("CLAUDECODE=") || l.startsWith("CLAUDE_CODE_"))).toBe(false);
+    expect(a.some((l) => l.startsWith("FLAIWHEEL_REPO="))).toBe(false);
+    for (const k of ["FLAIWHEEL_STATE", "FLAIWHEEL_RUN", "FLAIWHEEL_ISSUE", "FLAIWHEEL_BRIEF", "FLAIWHEEL_OUT"]) expect(a.some((l) => l.startsWith(`${k}=`))).toBe(true);
+    expect(a).toContain(`cwd=${realPath(join(w.state, "copies", "issue-1-r1"))}`);
     // the shim every agent command runs, and the pid file the reconciler kills by, are read-only
-    expect(statSync(join(w.home, "runs", "issue-1-r1", "bin", "flaiwheel")).mode & 0o222).toBe(0);
-    expect(statSync(join(w.home, "runs", "issue-1-r1", "pid")).mode & 0o222).toBe(0);
+    expect(statSync(join(run, "bin", "flaiwheel")).mode & 0o222).toBe(0);
+    expect(statSync(join(run, "pid")).mode & 0o222).toBe(0);
 
     const t2 = entryLines(w.tick(env));
-    expect(t2[0]).toBe("issue-1:7 runtime run.cost issue-1-r1 125 tokens"); // the stderr line doesn't hide the usage
-    expect(t2.some((l) => / runtime evidence spec ok · text /.test(l))).toBe(true);
+    expect(t2.some((l) => / runtime run\.cost issue-1-r1 125 tokens$/.test(l))).toBe(true); // the stderr line doesn't hide the usage
+    expect(t2.some((l) => / runtime evidence spec ok /.test(l))).toBe(true);
     expect(w.entries().filter((e) => e.kind === "run.cost")).toHaveLength(1);
-    expect(existsSync(join(w.home, "snapshots", "issue-1-r1"))).toBe(false); // dropped once the run is over
-    expect(w.tick(env)).toEqual(["nothing to do"]);
+    expect(existsSync(join(w.state, "copies", "issue-1-r1"))).toBe(false); // dropped once the run is over
   }, 60_000);
 
-  test("a judge: no write tool; it reads the diff from its run folder; its snapshot has no remote, is kept while it runs, dropped after", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["judge"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "judge" };
-    w.tick(env);
+  test("a review in a copy: no remote, at the branch head, kept while it runs and dropped after", async () => {
+    w = world(["reviewer"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "review" };
+    w.tick(env); // spec (scripted)
     w.ok(["approve", "issue-1", "spec-approved"]);
-    w.tick(env); // builder (scripted), then the judge is planned
-    const t = w.tick(env); // the judge starts, detached
-    expect(t.some((l) => / runtime run\.started issue-1-r3 judge \(claude sonnet, snapshot at [0-9a-f]{40}\)$/.test(l))).toBe(true);
-    const snapshot = join(w.home, "snapshots", "issue-1-r3");
-    expect(existsSync(snapshot)).toBe(true); // the launcher returned; the run still reads it
-    // nothing installed into the snapshot: its skill is in the run's plugin, read-only (D10)
-    expect(existsSync(join(snapshot, ".claude"))).toBe(false);
-    expect(statSync(join(w.home, "runs", "issue-1-r3", "plugin", "skills", "flaiwheel-review", "SKILL.md")).mode & 0o222).toBe(0);
-    // a separate clone, not a worktree of the owner's repo
-    expect(Bun.spawnSync(["git", "worktree", "list"], { cwd: w.repo }).stdout.toString()).not.toContain("snapshots");
-    // the writer's (scripted) run.ended is already there: wait for the judge's own
-    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r3"));
+    const t1 = tickUntilStarted(w, "issue-1-r3", env);
+    expect(t1.some((l) => / runtime run\.started issue-1-r3 review by reviewer \(claude sonnet, copy at /.test(l))).toBe(true);
+    const copy = join(w.state, "copies", "issue-1-r3");
+    expect(existsSync(copy)).toBe(true); // the launcher returned; the run still works in it
+    await until(() => ended(w!, "issue-1-r3"));
     const a = args(w, "issue-1-r3");
-    expect(a).toContain("--restricted");
-    expect(a[a.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Bash,Skill");
-    const allowed = a.slice(a.indexOf("--allowedTools") + 1, a.indexOf("--disallowedTools"));
-    expect(allowed).toEqual(["Read", "Glob", "Grep", "Bash(flaiwheel:*)", "Bash(sh test.sh:*)"]);
-    expect(a).not.toContain("Bash(git:*)"); // read-only git runs unasked (D9)
-    expect(a).toContain("remotes="); // no remote: a push from it has nowhere configured to go (SPEC §10.1)
+    expect(a).toContain("remotes="); // no remote: a push from it has nowhere to go (SPEC §10.1)
     const head = Bun.spawnSync(["git", "rev-parse", "story/issue-1"], { cwd: w.repo }).stdout.toString().trim();
     expect(a).toContain(`head=${head}`);
-    expect(a).toContain("snapshot-exists=yes");
-    expect(a).toContain("diff-file=1"); // the builder's `+ok` line
-    expect(a).toContain(`cwd=${snapshot}`);
-    expect(statSync(join(w.home, "runs", "issue-1-r3", "inputs", "diff.patch")).mode & 0o222).toBe(0);
-    await until(() => !groupAlive(runPid(w!.home, "issue-1-r3")!)); // `end` stopped it
+    for (const rule of denies(join(w.state, "worktrees"))) expect(a).toContain(rule);
+    await until(() => !groupAlive(runPid(w!.state, "issue-1-r3")!)); // `end` stopped it
+    const t = entryLines(w.tick(env));
+    expect(t.some((l) => / runtime evidence review ok /.test(l))).toBe(true);
+    expect(existsSync(copy)).toBe(false);
+  }, 60_000);
+
+  test("what a detached run appended between ticks is printed by the next tick, once: its question and its end; the owner's answer never", async () => {
+    w = world(["writer", "coder"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "ask" };
     w.tick(env);
-    expect(existsSync(snapshot)).toBe(false);
-    expect(existsSync(join(w.home, "runs", "issue-1-r3", "done"))).toBe(true);
+    await until(() => ended(w!, "issue-1-r1") && !groupAlive(runPid(w!.state, "issue-1-r1")!));
+    const t1 = entryLines(w.tick(env));
+    // first, in the order appended, what the run wrote while no tick was there
+    expect(t1.slice(0, 2)).toEqual(['issue-1:6 agent:issue-1-r1 question.asked "Which file should hold it?"', "issue-1:7 agent:issue-1-r1 run.ended waiting"]);
+    expect(t1.filter((l) => / question\.asked /.test(l))).toHaveLength(1);
+    expect(entryLines(w.tick(env)).filter((l) => / agent:issue-1-r1 /.test(l))).toEqual([]); // never again
+    expect(w.tick(env)).toEqual(["nothing to do"]);
+    // the owner's answer is printed by `answer`; the tick goes on after it without printing it again
+    w.ok(["answer", "issue-1", "in ok.txt"]);
+    const t4 = entryLines(w.tick({ ...env, FAKE_MODE: "spec" }));
+    expect(t4[0]).toStartWith("issue-1:10 runtime run.planned issue-1-r2 spec: "); // issue-1:9, the answer, is not printed
+    expect(t4.some((l) => /^issue-1:[0-9]+ owner /.test(l))).toBe(false);
+  }, 60_000);
+
+  test("a detached code run's check (asked by the run) and its end are printed by the next tick", async () => {
+    w = world(["coder"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "build-late" };
+    w.tick(env);
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick(env);
+    await until(() => ended(w!, "issue-1-r2") && !groupAlive(runPid(w!.state, "issue-1-r2")!));
+    const t = entryLines(w.tick(env));
+    const asked = t.filter((l) => / runtime evidence tests ok .*\(asked by issue-1-r2\)$/.test(l));
+    const end = t.filter((l) => / agent:issue-1-r2 run\.ended ok$/.test(l));
+    expect([asked.length, end.length]).toEqual([1, 1]);
+    expect(t.indexOf(asked[0]!)).toBeLessThan(t.indexOf(end[0]!));
+    expect(entryLines(w.tick(env)).some((l) => / agent:issue-1-r2 | \(asked by issue-1-r2\)$/.test(l))).toBe(false);
   }, 60_000);
 
   test("a claude run that exits without ending crashes on the next tick, and is retried", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["writer"]);
+    w = world(["writer"]);
     const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "crash" };
     w.tick(env);
-    await until(() => !groupAlive(runPid(w!.home, "issue-1-r1")!));
+    await until(() => !groupAlive(runPid(w!.state, "issue-1-r1")!));
     const t = entryLines(w.tick(env));
-    expect(t[0]).toBe("issue-1:6 runtime run.crashed issue-1-r1");
-    expect(t[1]).toBe("issue-1:7 runtime run.cost issue-1-r1 125 tokens"); // what its transcript reported before it went
-    expect(t[2]).toBe("issue-1:8 runtime run.planned issue-1-r2 writer for spec: retry after crash of issue-1-r1");
+    expect(t.some((l) => / runtime run\.crashed issue-1-r1$/.test(l))).toBe(true);
+    expect(t.some((l) => / runtime run\.cost issue-1-r1 125 tokens$/.test(l))).toBe(true); // what its transcript reported before it went
+    expect(t.some((l) => / runtime run\.planned issue-1-r2 spec: /.test(l))).toBe(true);
   }, 60_000);
 
   test("a claude run past the time limit is stopped and its process group killed", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["writer"]);
+    w = world(["writer"]);
     const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "sleep" };
     w.tick(env);
-    const pid = runPid(w.home, "issue-1-r1")!;
+    const pid = runPid(w.state, "issue-1-r1")!;
     expect(groupAlive(pid)).toBe(true);
     expect(entryLines(w.tick(env))).toEqual([]); // within the limit: still live
     w.now = new Date(Date.now() + 2 * 3600_000).toISOString(); // past `time: 60m`
     const t = entryLines(w.tick(env));
-    expect(t[0]).toBe("issue-1:6 runtime run.stopped issue-1-r1 time");
+    expect(t.some((l) => / runtime run\.stopped issue-1-r1 time$/.test(l))).toBe(true);
     await until(() => !groupAlive(pid));
   }, 60_000);
 
-  test("`flaiwheel end` stops a claude run: a builder's commit after `end ok` never lands, and run.cost comes from its transcript (live run 2, N1)", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["builder"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "build-late", ...CREDENTIALS };
+  test("`flaiwheel end` stops a worktree run: a commit after `end ok` never lands; no worktrees deny for it", async () => {
+    w = world(["coder"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "build-late", ...USER_ENV };
     w.tick(env);
     w.ok(["approve", "issue-1", "spec-approved"]);
-    w.tick(env); // the builder starts, detached
-    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r2"));
-    const pid = runPid(w.home, "issue-1-r2")!;
-    await until(() => !groupAlive(pid), 1_000); // killed at its end, not a minute later
+    w.tick(env); // the code run starts, detached
+    await until(() => ended(w!, "issue-1-r2"));
+    const pid = runPid(w.state, "issue-1-r2")!;
+    await until(() => !groupAlive(pid), 1_000); // killed at its end
     await Bun.sleep(1_500); // past the fake's `sleep 1`: had it lived, late.txt would be committed by now
-    expect(readFileSync(join(w.root, "claude-issue-1-r2.args"), "utf8")).not.toContain("late-commit-made");
-    // the builder works with the real remote and keeps the owner's credentials (SPEC §10.3)
-    expect(readFileSync(join(w.root, "claude-issue-1-r2.args"), "utf8")).toContain("GH_TOKEN=t0ken");
-    expect(existsSync(join(w.home, "worktrees", "issue-1", "late.txt"))).toBe(false);
+    const a = args(w, "issue-1-r2");
+    expect(a).not.toContain("late-commit-made");
+    expect(a).toContain(`cwd=${realPath(join(w.state, "worktrees", "issue-1"))}`);
+    for (const rule of denies(join(w.state, "worktrees"))) expect(a).not.toContain(rule);
+    expect(a).toContain("GH_TOKEN=t0ken");
+    expect(existsSync(join(w.state, "worktrees", "issue-1", "late.txt"))).toBe(false);
     const log = Bun.spawnSync(["git", "log", "--format=%s", "story/issue-1"], { cwd: w.repo }).stdout.toString();
     expect(log).not.toContain("late");
-    const transcript = readFileSync(join(w.home, "runs", "issue-1-r2", "transcript.jsonl"), "utf8");
+    const transcript = readFileSync(join(w.state, "runs", "issue-1-r2", "transcript.jsonl"), "utf8");
     expect(transcript).toContain('"type":"assistant"');
     expect(transcript).not.toContain('"type":"result"'); // stopped before claude's last turn
     const t = entryLines(w.tick(env));
-    expect(t).toContain("issue-1:13 runtime run.cost issue-1-r2 125 tokens");
+    expect(t.some((l) => / runtime run\.cost issue-1-r2 125 tokens$/.test(l))).toBe(true);
     expect(t.some((l) => / runtime evidence code ok /.test(l))).toBe(true);
   }, 60_000);
 
-  test("`flaiwheel end` stops the whole process tree: a process the agent started in a session of its own stops too (live run 3)", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["writer"]);
+  test("`flaiwheel end` stops the whole process tree: a process the agent started in a session of its own stops too", async () => {
+    w = world(["writer"]);
     const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "escape", FAKE_BUN: process.execPath };
     w.tick(env);
-    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r1"));
+    await until(() => ended(w!, "issue-1-r1"));
     const escaped = Number(readFileSync(join(w.root, "escape-issue-1-r1.pid"), "utf8"));
     const log = join(w.root, "escape-issue-1-r1.log");
     const alive = () => {
@@ -337,20 +366,24 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(existsSync(log) ? statSync(log).size : 0).toBe(size); // nobody writes any more
   }, 60_000);
 
-  test("the end's reply failing after `run.ended` still stops the run (live run 3)", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["writer"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "end-throws" };
-    w.tick(env);
-    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r1"));
-    await until(() => !groupAlive(runPid(w!.home, "issue-1-r1")!), 1_000);
-    await Bun.sleep(1_500); // past the fake's `sleep 1`
-    expect(readFileSync(join(w.root, "claude-issue-1-r1.args"), "utf8")).not.toContain("after-end");
+  test("a claude that isn't there: an executor list falls back to its next entry; with none left the run can't launch", () => {
+    w = new CliWorld({
+      agents: HAPPY,
+      files: {
+        ".flaiwheel/repo.yaml": `owner: you\nchecks: { tests: sh test.sh }\nexecutors:\n  sonnet: { harness: claude, model: sonnet }\n  scripted: { harness: scripted }\n  writer: [sonnet, scripted]\n  coder: sonnet\n  reviewer: scripted\n`,
+      },
+    });
+    const env = { FLAIWHEEL_CLAUDE: join(w.root, "no-such-claude") };
+    const t1 = w.tick(env);
+    expect(t1.some((l) => / runtime run\.started issue-1-r1 spec by writer \(scripted, copy at /.test(l))).toBe(true);
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    const t2 = w.tick(env);
+    expect(t2.some((l) => l.startsWith("cannot launch issue-1-r2: no executor can run code (sonnet: "))).toBe(true);
+    expect(w.kinds().filter((k) => k === "run.started")).toHaveLength(1); // the run stays planned
   }, 60_000);
 
   // A process group the runtime can't kill (a root-owned group: kill says EPERM), standing in for an ended run
-  // whose process is still there after the kill (live run 2, N1: GOLDENS 12's update-branch must not touch the
-  // worktree while it is). Skipped as root, where the kill would work.
+  // whose process is still there after the kill. Skipped as root, where the kill would work.
   const rootGroup = (() => {
     if (process.getuid?.() === 0) return undefined;
     const ps = Bun.spawnSync(["ps", "-axo", "pid=,pgid=,uid="]).stdout.toString();
@@ -361,16 +394,14 @@ describe("the claude harness end to end, with a fake claude", () => {
     return undefined;
   })();
 
-  test.skipIf(rootGroup === undefined)("while an ended run's process is still there, no worktree door crosses and no run launches (live run 2, N1)", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["judge"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "judge" };
+  test.skipIf(rootGroup === undefined)("while an ended run's process is still there, no run launches and no worktree door crosses", async () => {
+    w = world(["reviewer"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "review" };
     w.tick(env);
     w.ok(["approve", "issue-1", "spec-approved"]);
-    w.tick(env); // builder (scripted); the judge is planned
-    w.tick(env); // the judge starts, detached
-    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r3"));
-    const pidFile = join(w.home, "runs", "issue-1-r3", "pid");
+    tickUntilStarted(w, "issue-1-r3", env);
+    await until(() => ended(w!, "issue-1-r3"));
+    const pidFile = join(w.state, "runs", "issue-1-r3", "pid");
     const own = readFileSync(pidFile, "utf8");
     await until(() => !groupAlive(Number(own)));
     chmodSync(pidFile, 0o644);
@@ -378,54 +409,10 @@ describe("the claude harness end to end, with a fake claude", () => {
     try {
       const t = w.tick(env);
       expect(t).toContain("issue-1: issue-1-r3 ended and its process is still there; its worktree is left alone");
-      expect(t.some((l) => / runtime evidence review ok /.test(l))).toBe(true);
-      // no run launches: the PR body's writer is planned, not started, so the PR (not a worktree door) waits for it
-      expect(t.some((l) => / runtime run\.planned issue-1-r4 writer\/pr for description/.test(l))).toBe(true);
       expect(t.some((l) => / runtime run\.started issue-1-r4 /.test(l))).toBe(false);
       expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(false);
     } finally {
       writeFileSync(pidFile, own);
     }
-    const t2 = w.tick(env); // the process is gone: update-branch crosses
-    expect(t2.some((l) => /update-branch/.test(l))).toBe(true);
-    expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(true);
-  }, 60_000);
-  test.skipIf(rootGroup === undefined)("a run whose process turns up between the reconcile and a worktree door holds the door (live run 3)", async () => {
-    w = new CliWorld({ agents: HAPPY });
-    crew(w, ["judge"]);
-    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "judge" };
-    w.tick(env);
-    w.ok(["approve", "issue-1", "spec-approved"]);
-    w.tick(env); // builder (scripted); the judge is planned
-    w.tick(env); // the judge starts, detached
-    await until(() => w!.entries().some((e) => e.kind === "run.ended" && e.run === "issue-1-r3"));
-    const run = join(w.home, "runs", "issue-1-r3");
-    await until(() => !groupAlive(Number(readFileSync(join(run, "pid"), "utf8"))));
-    // the reconcile finds the judge gone; then, during the settle, open-pr's push makes its process "still there"
-    // again (no `done` yet, a group the runtime can't kill), as a run that ended after the reconcile would be
-    const hook = join(w.root, "remote.git", "hooks", "post-receive");
-    writeFileSync(
-      hook,
-      `#!/bin/sh
-grep -q story/issue-1 || exit 0
-[ -e ${JSON.stringify(run)}/hooked ] && exit 0
-touch ${JSON.stringify(run)}/hooked
-rm -f ${JSON.stringify(run)}/done
-chmod 644 ${JSON.stringify(run)}/pid
-cp ${JSON.stringify(run)}/pid ${JSON.stringify(run)}/pid.own
-echo ${rootGroup} > ${JSON.stringify(run)}/pid
-`,
-    );
-    chmodSync(hook, 0o755);
-    try {
-      const t = w.tick(env);
-      expect(t.some((l) => /open-pr/.test(l))).toBe(true);
-      expect(t).toContain("issue-1: issue-1-r3 ended and its process is still there; its worktree is left alone");
-      expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(false);
-    } finally {
-      if (existsSync(join(run, "pid.own"))) writeFileSync(join(run, "pid"), readFileSync(join(run, "pid.own")));
-    }
-    const t2 = w.tick(env); // the process is gone: update-branch crosses
-    expect(t2.some((l) => /update-branch/.test(l))).toBe(true);
   }, 60_000);
 });

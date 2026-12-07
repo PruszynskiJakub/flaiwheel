@@ -1,3 +1,10 @@
+$ flaiwheel tick
+…
+
+$ flaiwheel approve issue-1 spec-approved
+…
+
+$ flaiwheel tick
 …
   | commit "add ok.txt"
   | write scratch.txt (12 bytes)
@@ -6,4 +13,4 @@
   |   tests passed at T1 (…); 2 uncommitted files not checked: notes.md, scratch.txt
   | …
 issue-1:12 runtime evidence tests ok · tree T1 (asked by issue-1-r2)
-…  no second check by the policy; judge; PR #1 at T1
+…  no second check by the policy; review; the PR body; PR #1 at T1

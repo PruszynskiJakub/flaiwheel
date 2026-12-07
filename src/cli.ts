@@ -2,7 +2,7 @@
 /**
  * flaiwheel CLI (SPEC §11). Exit codes: 0 ok, 1 error, 2 usage, 3 refused.
  *
- * Authority (SPEC §10.5) comes from the entry point, never from arguments: a check's code is refused everything;
+ * Authority (SPEC §10.4) comes from the entry point, never from arguments: a check's code is refused everything;
  * `FLAIWHEEL_RUN` set (the launcher's marker in every run's env) makes the caller `agent:<run>`, which gets agent
  * commands only; otherwise the caller is the owner, which gets owner and world commands only, unless it runs inside a
  * live run or check (its process ancestry, src/runtime/confine.ts), whatever it did to its env. A refusal writes
@@ -11,33 +11,30 @@
 import { writeSync } from "node:fs";
 import { readJournal } from "./journal/index.ts";
 import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts";
-import { callerOf, checkRefusal, type Caller } from "./runtime/authority.ts";
+import { authorize, callerOf, type Caller } from "./runtime/authority.ts";
 import { readHistory } from "./kernel/index.ts";
-import { isSubjectId } from "./schema/index.ts";
+import { isIssueId } from "./schema/index.ts";
 import { explainPolicy, matchPolicy, renderCheck, renderMatch } from "./loader/index.ts";
+import { init } from "./runtime/init.ts";
 import { migrate } from "./runtime/migrate.ts";
 import { confinedIn } from "./runtime/confine.ts";
 import { answer, decide, failed, ok, refused, type CommandResult } from "./runtime/owner.ts";
-import { knownSubjects, openRuntime, type Env, type Runtime } from "./runtime/repo.ts";
-import { renderStatus, renderSubjects, statusJson } from "./runtime/status.ts";
+import { knownIssues, openRuntime, statePathsFor, type Env, type Runtime } from "./runtime/repo.ts";
+import { renderIssues, renderStatus, statusJson } from "./runtime/status.ts";
 import { entryLine } from "./runtime/summary.ts";
 import { summaryContext, tick } from "./runtime/tick.ts";
 import { worldCommand } from "./runtime/world.ts";
-import { homePaths, resolveHome } from "./util/fs.ts";
 
 export const USAGE = `usage: flaiwheel <command> [args] [--json]
 
-owner:  tick | watch [--interval <ms>] [--max-ticks <n>] | status [<subject>] | journal <subject>
-        approve <subject> <goal> [--note <text>] | reject <subject> <goal> --note <text> | answer <subject> <text>
+owner:  init [--github <owner/name>] | tick | watch [--interval <ms>] [--max-ticks <n>] | status [<issue>] | journal <issue>
+        approve <issue> <goal> [--note <text>] | reject <issue> <goal> --note <text> | answer <issue> <text>
         policy explain <policy> [--paths <p>…] [--labels <l>…] | policy match <issue> | policy check
-        policy migrate <subject>
-agent:  brief | status | news | why <goal> | check <name> | finding <title> [--blocking]
-        resolve <fid> | outcome <outcome> --note <text> | ask <question> | handoff <section> <text>
-        end ok|waiting|stuck [--note <text>]
+        policy migrate <issue>
+agent:  brief | status | why <goal> | check <name> | ask <question> | end ok|waiting|stuck [--note <text>]
 world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>
+        (local forge only)
 `;
-
-const OWNER_COMMANDS = ["tick", "watch", "status", "journal", "approve", "reject", "answer", "policy", "world"] as const;
 
 function emit(fd: 1 | 2, lines: string[]): void {
   for (const l of lines) {
@@ -53,8 +50,8 @@ interface Parsed {
   lists: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["note", "interval", "max-ticks"]);
-const BOOL_FLAGS = new Set(["blocking"]);
+const VALUE_FLAGS = new Set(["note", "interval", "max-ticks", "github"]);
+const BOOL_FLAGS = new Set<string>();
 /** Flags that take every following argument up to the next flag; commas also separate. */
 const LIST_FLAGS = new Set(["paths", "labels"]);
 
@@ -93,31 +90,28 @@ function str(p: Parsed, flag: string): string | undefined {
  * descends from a live run's or check's process group (src/runtime/confine.ts), however it changed its env.
  * Such a caller is never the owner.
  */
-function inRun(env: Env): boolean {
-  if (env.FLAIWHEEL_RUN || env.FLAIWHEEL_SUBJECT || env.FLAIWHEEL_BRIEF) return true;
-  return confinedIn(homePaths(resolveHome(env))) !== undefined;
+function inRun(env: Env, cwd: string): boolean {
+  if (env.FLAIWHEEL_RUN || env.FLAIWHEEL_ISSUE || env.FLAIWHEEL_BRIEF || env.FLAIWHEEL_OUT) return true;
+  const paths = statePathsFor(env, cwd);
+  return paths !== undefined && confinedIn(paths) !== undefined;
 }
 
 export async function main(argv: string[], env: Env, cwd: string): Promise<CommandResult> {
   const [command, ...rest] = argv;
   if (command === undefined || command === "help" || command === "--help") return ok(USAGE.trimEnd());
   const caller = callerOf(env);
-  if (caller.kind === "check") return refused(checkRefusal(command));
-
-  const isAgentCommand = (AGENT_COMMANDS as readonly string[]).includes(command);
-  const isOwnerCommand = (OWNER_COMMANDS as readonly string[]).includes(command);
-  if (caller.kind === "agent") {
-    // `status` is both: from a run it is the agent's view. Anything else from a run is refused (SPEC §10.5).
-    if (!isAgentCommand) return refused(`refused: ${command} is ${isOwnerCommand ? "an owner command" : "not an agent command"}`);
-  } else if (!isAgentCommand && !isOwnerCommand) return failed(`unknown command: ${command}\n${USAGE.trimEnd()}`, 2);
-  else {
-    if (!isOwnerCommand) return refused(`refused: ${command} is an agent command`);
-    if (inRun(env)) return refused(`refused: ${command} is an owner command`);
-  }
+  const verdict = authorize(command, caller, AGENT_COMMANDS, () => inRun(env, cwd));
+  if (!verdict.ok) return verdict.code === 2 ? failed(`${verdict.line}\n${USAGE.trimEnd()}`, 2) : refused(verdict.line);
 
   const json = rest.includes("--json");
   const p = parse(rest.filter((a) => a !== "--json"));
   if (typeof p === "string") return failed(`${p}\n${USAGE.trimEnd()}`, 2);
+  if (command === "init") {
+    if (p.positional.length > 0) return failed(USAGE.trimEnd(), 2);
+    const github = str(p, "github");
+    const r = init(env, cwd, github === undefined ? {} : { github });
+    return json ? asJson(r) : r;
+  }
   if (command === "watch") return json ? failed(`watch has no --json form (it prints as it goes)\n${USAGE.trimEnd()}`, 2) : watch(p, env, cwd);
   const rt = openRuntime(env, cwd);
   const r = await dispatch(rt, caller, command, p, json);
@@ -144,17 +138,22 @@ async function watch(p: Parsed, env: Env, cwd: string): Promise<CommandResult> {
   let notes = new Set<string>();
   for (let n = 0; n < maxTicks; n++) {
     if (n > 0) await Bun.sleep(interval);
-    // the files are read again every tick: a policy edited meanwhile starts new subjects under its new graph
-    const rt = openRuntime(env, cwd);
+    // the files are read again every tick: a policy edited meanwhile starts new issues under its new graph
     const seen = new Set<string>();
-    await tick(
-      rt,
-      (line) => emit(1, [line]),
-      (line) => {
-        seen.add(line);
-        if (!notes.has(line)) emit(1, [line]); // a note the tick repeats is said once
-      },
-    );
+    // a note the tick repeats is said once; a line that is no entry goes to stderr
+    const once = (fd: 1 | 2) => (line: string) => {
+      seen.add(line);
+      if (!notes.has(line)) emit(fd, [line]);
+    };
+    try {
+      const rt = openRuntime(env, cwd);
+      await tick(rt, (line) => emit(1, [line]), once(1), once(2));
+    } catch (err) {
+      // the first tick's failure is the command's (a home that can't run); later, a tick that fails (repo.yaml refused
+      // mid-edit, the world unreachable) ends without its rest and the loop goes on
+      if (n === 0) throw err;
+      once(2)(`tick failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
     notes = seen;
   }
   return ok();
@@ -162,8 +161,8 @@ async function watch(p: Parsed, env: Env, cwd: string): Promise<CommandResult> {
 
 async function dispatch(rt: Runtime, caller: Caller, command: string, p: Parsed, json: boolean): Promise<CommandResult> {
   if (caller.kind === "agent") {
-    // `status --json` too goes through the agent's checks (a live run, its subject) and gets the news
-    const args: AgentArgs = { positional: p.positional, blocking: p.flags.get("blocking") === true, json };
+    // `status --json` too goes through the agent's checks (a live run, its issue)
+    const args: AgentArgs = { positional: p.positional, json };
     const note = str(p, "note");
     if (note !== undefined) args.note = note;
     return agentCommand(rt, caller.run, command, args);
@@ -175,22 +174,24 @@ async function dispatch(rt: Runtime, caller: Caller, command: string, p: Parsed,
       if (p.positional.length > 0) break;
       if (json) {
         const lines: string[] = [];
-        const n = await tick(rt, (line) => lines.push(line));
+        const n = await tick(rt, (line) => lines.push(line), undefined, (line) => emit(2, [line]));
         return jsonResult({ lines: n === 0 ? [...lines, "nothing to do"] : lines });
       }
-      const n = await tick(rt, (line) => emit(1, [line]));
+      // a line that is no journal entry is a note on stderr: it never makes the tick's output new (SPEC §12)
+      const n = await tick(rt, (line) => emit(1, [line]), undefined, (line) => emit(2, [line]));
       return n === 0 ? ok("nothing to do") : ok();
     }
     case "status":
       if (b !== undefined) break;
-      if (json) return jsonResult(a === undefined ? subjectsJson(rt) : statusJson(rt, a));
-      return ok(a === undefined ? renderSubjects(rt) : renderStatus(rt, a));
+      if (json) return jsonResult(a === undefined ? issuesJson(rt) : statusJson(rt, a));
+      return ok(a === undefined ? renderIssues(rt) : renderStatus(rt, a));
     case "journal": {
       if (a === undefined || b !== undefined) break;
+      if (!isIssueId(a)) return failed(`not an issue: ${a}`, 2);
       const entries = readJournal(rt.paths, a);
-      if (entries.length === 0) return failed(`no subject ${a}`);
+      if (entries.length === 0) return failed(`no issue ${a}`);
       if (json) return jsonResult(entries);
-      const sctx = summaryContext(rt.repo);
+      const sctx = summaryContext(rt);
       return ok(...entries.map((e) => entryLine(entries, e, sctx)));
     }
     case "approve":
@@ -224,8 +225,8 @@ function policyCommand(rt: Runtime, p: Parsed): CommandResult {
     }
     case "match": {
       if (arg === undefined || more.length > 0) break;
-      // `7`, `#7`, `issue-7`, or a child `issue-7-s1` (its issue is the parent's)
-      const n = isSubjectId(arg) ? Number(/^issue-([0-9]+)/.exec(arg)![1]) : Number(arg.replace(/^#/, ""));
+      // `7`, `#7` or `issue-7`
+      const n = isIssueId(arg) ? Number(/^issue-([0-9]+)/.exec(arg)![1]) : Number(arg.replace(/^#/, ""));
       if (!Number.isInteger(n) || n < 1) return failed(`not an issue: ${arg}`, 2);
       const read = rt.tracker.read(n);
       if (!read) return failed(`no issue #${n} in the tracker`);
@@ -242,13 +243,13 @@ function policyCommand(rt: Runtime, p: Parsed): CommandResult {
       if (arg === undefined || more.length > 0) break;
       return migrate(rt, arg);
   }
-  return failed(`usage: flaiwheel policy explain <policy> [--paths …] [--labels …] | match <issue> | check | migrate <subject>`, 2);
+  return failed(`usage: flaiwheel policy explain <policy> [--paths …] [--labels …] | match <issue> | check | migrate <issue>`, 2);
 }
 
-function subjectsJson(rt: Runtime): unknown {
-  return knownSubjects(rt.paths).map((s) => {
+function issuesJson(rt: Runtime): unknown {
+  return knownIssues(rt.paths).map((s) => {
     const h = readHistory(readJournal(rt.paths, s));
-    return { subject: s, policy: h.pinned?.policy ?? null, closed: h.closed?.data.reason ?? null };
+    return { issue: s, policy: h.pinned?.policy ?? null, closed: h.closed?.data.reason ?? null };
   });
 }
 

@@ -1,9 +1,12 @@
 /**
  * World commands (SPEC §11), for tests and the local forge only: they change the forge or the remote, never a
- * journal. The runtime's sensors see the change on the next tick and write it as `world`.
+ * journal. The runtime's world reads see the change on the next tick and write it as `world`. On a home whose forge
+ * is github they are refused (exit 3, nothing done): there the world is GitHub (ruling R12).
  */
 import type { RepoContext } from "./context.ts";
-import { failed, ok, type CommandResult } from "./owner.ts";
+import { failed, ok, refused, type CommandResult } from "./owner.ts";
+
+export const WORLD_ON_GITHUB = "refused: world commands are for the local forge; on GitHub the world is GitHub";
 
 export const WORLD_USAGE = "usage: flaiwheel world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>";
 
@@ -12,6 +15,7 @@ function prNumber(arg: string | undefined): number | undefined {
 }
 
 export function worldCommand(ctx: RepoContext, args: string[]): CommandResult {
+  if (ctx.config.forge.kind !== "local") return refused(WORLD_ON_GITHUB);
   const [sub, a, ...rest] = args;
   try {
     switch (sub) {

@@ -5,7 +5,7 @@ $ flaiwheel approve issue-1 spec-approved
 …
 
 $ flaiwheel tick
-…  as story-review-rework up to the second judge, which ends without resolving F1
+…  as story-review-rework up to the second review, whose file resolves nothing
 issue-1:29 agent:issue-1-r5 run.ended ok
 issue-1:30 runtime evidence review failed · diff D2, 1 open blocking finding: F1 (issue-1-r5)
 issue-1:31 runtime escalated rework limit 1 reached: review failed (F1 open)
@@ -16,7 +16,7 @@ nothing to do
 
 $ flaiwheel status issue-1
 …
-  review          ✗ judge issue-1-r5 · D2 · F1 open (blocking) · rework 1 of 1
+  review          ✗ reviewer issue-1-r5 · D2 · F1 open (blocking) · rework 1 of 1
   description     ○ needs review
   pr              ○ needs review
 …
@@ -26,7 +26,12 @@ $ flaiwheel reject issue-1 escalation --note "not worth it"
 rejected escalation (issue-1:33)
 
 $ flaiwheel tick
-issue-1:34 runtime subject.closed abandoned
+issue-1:34 runtime issue.closed abandoned
 
 $ flaiwheel tick
 nothing to do
+
+$ flaiwheel policy explain story
+…
+done: merged · limits: rework 1, time 60m, wait 3d
+…
