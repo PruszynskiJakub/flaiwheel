@@ -1,5 +1,5 @@
 $ flaiwheel policy explain story --paths migrations/001.sql
-story (12 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml overlay 1
+story (13 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml overlay 1
 
  #  goal                producer                      on / needs                       makes      source
  1  spec                by writer                                                      text       story
@@ -7,14 +7,16 @@ story (12 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml
  3  code                by builder                    on spec-approved                 code       story
  4  tests               run tests                     on code (tree)                   decision   pr-delivery    rework builder
  5  review              by judge                      on code (diff), needs tests      decision   pr-delivery    rework builder
- 6  pr                  door open-pr                  needs review; implied: head      receipt    pr-delivery    rework builder
- 7  up-to-date          door update-branch            on base, needs pr; implied: tree receipt    pr-delivery    rework builder
- 8  comments            observe pr-comments-resolved  needs pr                         fact       pr-delivery    rework builder
- 9  ready-approved      approve owner                 on code (diff), needs pr         decision   pr-delivery    people last: after tests, review
-10  migration-approved  approve owner                 on code (diff)                   decision   team.yaml#1    people last: after tests, review
-11  ready               door mark-ready               needs ready-approved, up-to-date,  receipt  pr-delivery + team.yaml#1
+ 6  description         by writer/pr                  on code (diff), needs review     text       pr-delivery
+ 7  pr                  door open-pr                  on description (hash), needs     receipt    pr-delivery    rework builder
+                                                      review; implied: head
+ 8  up-to-date          door update-branch            on base, needs pr; implied: tree receipt    pr-delivery    rework builder
+ 9  comments            observe pr-comments-resolved  needs pr                         fact       pr-delivery    rework builder
+10  ready-approved      approve owner                 on code (diff), needs pr         decision   pr-delivery    people last: after tests, review, description
+11  migration-approved  approve owner                 on code (diff)                   decision   team.yaml#1    people last: after tests, review, description
+12  ready               door mark-ready               needs ready-approved, up-to-date,  receipt  pr-delivery + team.yaml#1
                                                       comments, migration-approved
-12  merged              observe pr-merged             needs ready                      fact       pr-delivery    wait 3d
+13  merged              observe pr-merged             needs ready                      fact       pr-delivery    wait 3d
 
 done: merged · limits: rework 2, time 60m, wait 3d
 wakes: tracker issue, base main, branch story/<subject>, forge PR comments, forge PR merged
@@ -23,11 +25,18 @@ overlays: team.yaml#1 applied (paths(migrations/**) ✓)
 $ flaiwheel tick
 …  as story-happy up to the judge
 issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
-issue-1:20 runtime door.requested open-pr issue-1/pr/1
-issue-1:21 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
-issue-1:22 runtime waiting migration-approved for owner · diff D1
-issue-1:23 world observed pr-comments #1 · 0 open
-issue-1:24 runtime door.requested update-branch issue-1/up-to-date/1
-issue-1:25 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
-issue-1:26 runtime waiting ready-approved for owner · diff D1
+issue-1:20 runtime run.planned issue-1-r4 writer/pr for description: due, never produced
+
+$ flaiwheel tick
+issue-1:21 runtime run.started issue-1-r4 writer/pr (scripted, subject folder)
+  | …
+issue-1:22 agent:issue-1-r4 run.ended ok
+issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
+issue-1:24 runtime door.requested open-pr issue-1/pr/1
+issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:26 runtime waiting migration-approved for owner · diff D1
+issue-1:27 world observed pr-comments #1 · 0 open
+issue-1:28 runtime door.requested update-branch issue-1/up-to-date/1
+issue-1:29 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:30 runtime waiting ready-approved for owner · diff D1
 …  both approved; mark-ready

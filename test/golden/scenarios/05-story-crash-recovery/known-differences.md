@@ -4,12 +4,12 @@ No output line differs from GOLDENS.md scenario 5; nothing is tolerated.
 
 ## notes
 
-The faulted tick prints the lines it appended before the kill (issue-1:20 to issue-1:22), with the judge's output
-marked `  | …` as the paper leaves it out; `door.requested` at issue-1:23 is only in the journal block (amended paper,
-NOTES.md Rulings R4).
+The faulted tick prints the lines it appended before the kill (issue-1:24 to issue-1:26: the PR body's writer, whose
+evidence makes `pr` due), with the agent's output marked `  | …` as the paper leaves it out; `door.requested` at
+issue-1:27 is only in the journal block (amended paper, NOTES.md Rulings R4).
 
 The paper's `…  comments, up-to-date, waiting ready-approved · diff D1` after the replayed line is written out as the
-four lines it names, as story-happy (GOLDENS 1, issue-1:22 to issue-1:25) prints them, with `issue-1:…` for their
+four lines it names, as story-happy (GOLDENS 1, issue-1:26 to issue-1:29) prints them, with `issue-1:…` for their
 seqs (the paper doesn't number them). A gap there would also swallow the program's replayed line, leaving it
 unchecked.
 

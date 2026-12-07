@@ -3,12 +3,12 @@
   "steps": [
     { "tick": 1 },
     { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "tick": 2 },
+    { "tick": 3 },
     { "tick": 1, "fault": "open-pr.after_effect" },
     { "owner": ["journal", "issue-1"] },
     { "tick": 2 },
     { "fact": "prs", "count": 1, "note": "exactly one forge PR" },
-    { "fact": "runs", "capabilities": ["writer", "builder", "builder", "judge"] },
+    { "fact": "runs", "capabilities": ["writer", "builder", "builder", "judge", "writer/pr"] },
     { "owner": ["status", "issue-1"] }
   ]
 }

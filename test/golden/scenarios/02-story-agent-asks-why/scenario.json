@@ -4,8 +4,8 @@
     { "tick": 1 },
     { "owner": ["approve", "issue-1", "spec-approved"] },
     { "tick": 1 },
-    { "tick": 1 },
-    { "fact": "prs", "count": 1, "note": "one PR, opened only after the review (the transcript orders it after issue-1:19)" },
-    { "fact": "journal", "count": 25, "note": "as story-happy up to waiting ready-approved; why appended nothing" }
+    { "tick": 2 },
+    { "fact": "prs", "count": 1, "note": "one PR, opened only after the review and the PR body (the transcript orders it after issue-1:23)" },
+    { "fact": "journal", "count": 29, "note": "as story-happy up to waiting ready-approved; why appended nothing" }
   ]
 }

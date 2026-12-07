@@ -3,7 +3,8 @@ goals:
   code:           { by: builder }
   tests:          { run: tests, on: code, rework: builder }
   review:         { by: judge, on: code, needs: [tests], rework: builder }
-  pr:             { door: open-pr, needs: [review], rework: builder }
+  description:    { by: writer/pr, on: code, needs: [review] }     # pr.md, the PR body (NOTES, Rulings 2026-12-06)
+  pr:             { door: open-pr, on: description, needs: [review], rework: builder }
   up-to-date:     { door: update-branch, on: base, needs: [pr], rework: builder }
   comments:       { observe: pr-comments-resolved, needs: [pr], rework: builder }
   ready-approved: { approve: owner, on: code, needs: [pr] }

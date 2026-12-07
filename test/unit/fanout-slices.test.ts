@@ -103,8 +103,9 @@ describe("slices.json text and the end-check registry", () => {
     expect(parseSlicesText(JSON.stringify({ slices: [{ id: "s1", title: "A", depends_on: [] }] }))).toEqual({ table: [{ id: "s1", title: "A", depends_on: [] }] });
   });
 
-  test("writer/slice hashes spec.md and slices.json and checks the table; any other ref hashes spec.md alone", () => {
-    expect(Object.keys(END_CHECKS)).toEqual(["writer/slice"]);
+  test("writer/slice hashes spec.md and slices.json and checks the table; writer/pr pr.md; any other ref hashes spec.md alone", () => {
+    expect(Object.keys(END_CHECKS)).toEqual(["writer/slice", "writer/pr"]);
+    expect(textFiles("writer/pr")).toEqual(["pr.md"]);
     expect(END_CHECKS["writer/slice"]).toMatchObject({ files: ["spec.md", "slices.json"], table: "slices.json", check: validateSlices });
     expect(textFiles("writer/slice")).toEqual(["spec.md", "slices.json"]);
     expect(textFiles("writer")).toEqual(["spec.md"]);

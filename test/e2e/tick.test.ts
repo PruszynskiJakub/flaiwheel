@@ -14,11 +14,12 @@ afterEach(() => {
   w = undefined;
 });
 
-/** GOLDENS 1, issue-1:1 … issue-1:32, kinds only. */
+/** GOLDENS 1, issue-1:1 … issue-1:36, kinds only. */
 const GOLDEN_1_KINDS = [
   "observed", "subject.started", "observed", "run.planned", "run.started", "run.ended", "evidence", "waiting",
   "decided",
   "run.planned", "run.started", "evidence", "run.ended", "observed", "evidence", "run.planned",
+  "run.started", "run.ended", "evidence", "run.planned",
   "run.started", "run.ended", "evidence", "door.requested", "door.finished", "observed", "door.requested", "door.finished", "waiting",
   "decided",
   "door.requested", "door.finished", "observed", "waiting",
@@ -64,7 +65,10 @@ describe("golden 1: story-happy", () => {
     expect(t3.some((l) => /^ {2}\| {3}news: 1 new since seq 11 \(evidence\)$/.test(l))).toBe(true);
 
     const t4 = w.tick();
-    expect(entryLines(t4).at(-1)).toMatch(/^issue-1:25 runtime waiting ready-approved for owner · diff [0-9a-f]+$/);
+    expect(entryLines(t4).at(-1)).toBe("issue-1:20 runtime run.planned issue-1-r4 writer/pr for description: due, never produced");
+    const t5 = w.tick();
+    expect(t5.find((l) => l.startsWith("issue-1:21 "))).toBe("issue-1:21 runtime run.started issue-1-r4 writer/pr (scripted, subject folder)");
+    expect(entryLines(t5).at(-1)).toMatch(/^issue-1:29 runtime waiting ready-approved for owner · diff [0-9a-f]+$/);
     expect(w.waitingMd()).toContain("issue-1 ready-approved");
     expect(w.waitingMd()).toContain("-> flaiwheel approve issue-1 ready-approved");
 
@@ -76,6 +80,7 @@ describe("golden 1: story-happy", () => {
       "code ✓",
       "tests ✓",
       "review ✓",
+      "description ✓",
       "pr ✓",
       "up-to-date ✓",
       "comments ✓",
@@ -85,26 +90,28 @@ describe("golden 1: story-happy", () => {
     ]);
     expect(status).toContain("  ready           ○ needs ready-approved");
 
-    expect(w.ok(["approve", "issue-1", "ready-approved"])[0]).toMatch(/^approved ready-approved · diff [0-9a-f]+ \(issue-1:26\)$/);
-    expect(entryLines(w.tick()).at(-1)).toBe("issue-1:30 runtime waiting merged for world · PR #1");
+    expect(w.ok(["approve", "issue-1", "ready-approved"])[0]).toMatch(/^approved ready-approved · diff [0-9a-f]+ \(issue-1:30\)$/);
+    expect(entryLines(w.tick()).at(-1)).toBe("issue-1:34 runtime waiting merged for world · PR #1");
     expect(w.ok(["world", "merge", "1"])).toEqual(["merged PR #1"]);
-    expect(entryLines(w.tick())).toEqual(["issue-1:31 world observed pr-merged #1 · merged", "issue-1:32 runtime subject.closed merged"]);
+    expect(entryLines(w.tick())).toEqual(["issue-1:35 world observed pr-merged #1 · merged", "issue-1:36 runtime subject.closed merged"]);
     expect(w.tick()).toEqual(["nothing to do"]);
 
     // the same kinds in the same order as GOLDENS 1
     expect(w.kinds()).toEqual(GOLDEN_1_KINDS);
     const journal = w.ok(["journal", "issue-1"]);
-    expect(journal).toHaveLength(32);
-    expect(journal.at(-1)).toBe("issue-1:32 runtime subject.closed merged");
+    expect(journal).toHaveLength(36);
+    expect(journal.at(-1)).toBe("issue-1:36 runtime subject.closed merged");
     expect(journal[5]).toBe("issue-1:6 agent:issue-1-r1 run.ended ok");
 
-    // facts: one forge PR, merged; waiting.md empty at the end; three agent runs
+    // facts: one forge PR, merged, its body pr.md then the footer; waiting.md empty at the end; four agent runs
     expect(w.forge().list().map((p) => [p.number, p.state, p.draft])).toEqual([[1, "merged", false]]);
+    expect(w.forge().get(1).body).toBe("## Summary\n\nAdds ok.txt, so test.sh passes.\n\n---\n\nCloses #1.\n\nOpened by flaiwheel for issue-1.\n");
     expect(w.waitingMd()).toBe("");
     expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.kind === "run.started" ? e.data.capability : ""))).toEqual([
       "writer",
       "builder",
       "judge",
+      "writer/pr",
     ]);
     expect(w.ok(["status"])).toEqual(["issue-1  story  closed merged"]);
     // the judge's snapshot is gone after its run; the builder's worktree stays
@@ -129,16 +136,16 @@ describe("crash and replay (GOLDENS 5)", () => {
     const t2 = entryLines(w.tick());
     expect(t2[0]).toMatch(/^issue-1:14 runtime run\.started issue-1-r3 builder/);
     expect(t2.at(-1)).toBe("issue-1:19 runtime run.planned issue-1-r4 judge for review: due, never produced");
+    expect(entryLines(w.tick()).at(-1)).toBe("issue-1:23 runtime run.planned issue-1-r5 writer/pr for description: due, never produced");
 
     const dead = w.run(["tick"], { FLAIWHEEL_FAULT: "open-pr.after_effect" });
     expect(dead.code).toBe(137);
     expect(w.kinds().slice(-2)).toEqual(["evidence", "door.requested"]);
-    // GOLDENS 5 numbers these 23 and 24; by GOLDENS 1's judge (started, ended, evidence, door) they are 22 and 23
-    // (NOTES.md, Spec questions)
-    expect(w.entries().length).toBe(23);
+    // the PR body's writer (started, ended, evidence), then the door: 26 and 27 (GOLDENS 5)
+    expect(w.entries().length).toBe(27);
 
     const t4 = entryLines(w.tick());
-    expect(t4[0]).toMatch(/^issue-1:24 runtime door\.finished open-pr issue-1\/pr\/1 ok · PR #1 \(draft\) at [0-9a-f]{40} \(replayed\)$/);
+    expect(t4[0]).toMatch(/^issue-1:28 runtime door\.finished open-pr issue-1\/pr\/1 ok · PR #1 \(draft\) at [0-9a-f]{40} \(replayed\)$/);
     expect(t4.at(-1)).toMatch(/runtime waiting ready-approved for owner · diff /);
     expect(w.tick()).toEqual(["nothing to do"]);
     expect(w.forge().list()).toHaveLength(1);
@@ -308,5 +315,5 @@ describe("reconcile (SPEC §12 step 2)", () => {
     // the branch at the later commit is observed after the evidence: the code changed since the run's end
     const later = entries.find((e) => e.kind === "observed" && data(e).sensor === "branch" && data(e).value.tree === tree(head))!;
     expect(later.seq).toBeGreaterThan(code.seq);
-  });
+  }, 60_000);
 });

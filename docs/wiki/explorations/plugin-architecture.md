@@ -1,6 +1,6 @@
 # Plugin architecture: seams, pi, and open edges
 
-Status: analysis and refactor done; proposal not built. Parts (a) and (b) describe code on branch `refactor/plugin-seams` (commits ed9e71b to 0dfa611, on top of 7ab2da6), a pure refactor: no CLI output, journal entry, brief or input file changed, goldens and brief snapshots untouched. Part (d) is a proposal only. It needs an ADR and owner rulings before any of it is built: SPEC §14 assumes vocabulary is in the tree ("a new vocabulary entry is a new file in `vocab/` and a line in its registry"). The readings taken along the way are in [NOTES.md](../../../NOTES.md) under "Refactor: plugin seams (refactor/plugin-seams)".
+Status: analysis and refactor done (branch `refactor/plugin-seams`, ed9e71b to 0dfa611, merged to main in 964456d: a pure refactor, no output changed); proposal not built. Parts (a) and (b) describe that code, which still has capability modules (history); [goals-and-executors.md](../decisions/goals-and-executors.md) removes capabilities, so seams 4 and 5 now point at goals and readers instead. Part (d) is a proposal only, rewritten in the new words. It needs an ADR and owner rulings before any of it is built: SPEC §14 assumes vocabulary is in the tree ("a new vocabulary entry is a new file in `vocab/` and a line in its registry").
 
 ## Question
 
@@ -9,9 +9,9 @@ Can someone outside this repo add a harness, a tracker, a door or an observation
 ## Short answer
 
 - **The shape was already right.** The kernel is pure and a test proves it, the journal is the only truth, the graph is pinned when a subject starts, and a vocabulary entry is a declaration, an IO half and a registry line. Fan-out went in with zero kernel branches.
-- **Five places still named entries instead of looking them up.** The tracker, forge and remote; harness names in the runtime; door names in the kernel; capability names in the kernel's evidence rule; capability names in the brief, the inputs and the hooks. Chunks c1–c5 on this branch close all five. `src/kernel` now has no door or capability name as a string literal, and two unit tests keep it that way.
-- **pi's extension model does not fit wholesale.** Its extensions are in-process code that hooks ~40 lifecycle events and can change what happens at each one. flaiwheel's step is a pure function of the journal and the pinned graph. Hooks into it would make the step depend on code that is not pinned, and authority would come from code that reads tool calls, not from the capability and its runner.
-- **What could fit: a closed core with open edges.** Packages that add vocabulary entries, harnesses, trackers, forges and skills. They would be found the way skills are found, and pinned by name, version and hash in `subject.started`. A changed package would be refused until `policy migrate`, and no package would get an event bus into the kernel. Not built. It needs an ADR and the rulings listed at the end.
+- **Five places still named entries instead of looking them up.** The tracker, forge and remote; harness names in the runtime; door names in the kernel; capability names in the kernel's evidence rule; capability names in the brief, the inputs and the hooks. Chunks c1–c5 closed all five. `src/kernel` has no door or capability name as a string literal, and two unit tests keep it that way. Under the new model the evidence rule and the brief's per-goal text come from readers.
+- **pi's extension model does not fit wholesale.** Its extensions are in-process code that hooks ~40 lifecycle events and can change what happens at each one. flaiwheel's step is a pure function of the journal and the pinned graph. Hooks into it would make the step depend on code that is not pinned, and authority would come from code that reads tool calls, not from the tool policy and the runner.
+- **What could fit: a closed core with open edges.** Packages that add vocabulary entries (readers among them), harnesses, trackers, forges and skills. They would be pinned by name, version and hash in `subject.started`. A changed package would be refused until `policy migrate`, and no package would get an event bus into the kernel. Not built. It needs an ADR and the rulings listed at the end.
 
 ## (a) What was strong
 
@@ -21,7 +21,7 @@ Can someone outside this repo add a harness, a tracker, a door or an observation
 | The journal is the truth | `src/journal/`, strict schemas (SPEC §6) | Nothing an entry does is real until it is a journal line. Kinds are closed and unknown keys are invalid, so an entry can't invent state the kernel half-reads. |
 | Pinned graph | `subject.started.data.graph`, `policy.migrated` | A policy file edited mid-subject changes nothing until the owner migrates. The same rule can pin anything else the step depends on. |
 | Vocabulary = declaration + IO half + registry line | `src/vocab/<kind>/<name>.ts`, `<name>.io.ts`, `index.ts` / `index.io.ts` | Each kind already has a fixed interface (`src/vocab/types.ts`). An entry is data the kernel reads and effects the runtime calls. |
-| Fan-out with zero kernel branches | [fanout-experiment.md](fanout-experiment.md) | A whole feature (one trigger, two doors, three observations, an end check) went in as vocabulary plus general rules. That is the strongest evidence that the vocabulary interfaces are real. |
+| Fan-out with zero kernel branches | [fanout.md](fanout.md) | A whole feature (one trigger, two doors, three observations, an end check) went in as vocabulary plus general rules. That is the strongest evidence that the vocabulary interfaces are real. |
 
 ## (b) Five seams, and how c1–c5 closed them
 
@@ -39,8 +39,8 @@ Whole branch: 76 files, +1417 −503. Kernel and loader: 4 files, +27 −33 (`sr
 
 Left as is, on purpose:
 - **The remote has no kind.** `repo.yaml` says `remote: <name>`, so `repoAdapters` builds `LocalRemote` directly. A kind would be a `repo.yaml` schema change, outside a pure refactor.
-- **The capability set is closed.** The four capabilities are SPEC §1 and §10.3 (tool policy per capability). Their behaviour now sits in their modules, but adding a fifth is a SPEC change, not a registry line.
-- **The tool policy's mapping to flags stays in each harness** (`src/adapters/harness-claude.ts`), as SPEC §10.3 says: "another harness maps it to its own or refuses to staff the capability."
+- **The capability set was closed** (four, each with its tool policy). Superseded: there are no capabilities, and readers are vocabulary.
+- **The tool policy's mapping to flags stays in each harness** (`src/adapters/harness-claude.ts`). Under Q9 there is one tool policy for every run, plus the universal door denies.
 
 ## (c) Comparison: the pi coding agent's extension model
 
@@ -57,40 +57,41 @@ pi's coding agent is extended this way (from its documentation, read for this ex
 |---|---|---|---|
 | What an extension touches | the live loop: any event, chained transforms | vocabulary entries the kernel reads as data; IO halves the runtime calls at fixed points (sensor, door effect) | A transform on the step makes the step depend on code outside the journal and the pinned graph. It stops being pure and repeatable (SPEC §7: "no IO, no clock, no environment"). |
 | When it is read | every session, from disk | the graph is pinned in `subject.started`; a change waits for `policy migrate` | An extension changed mid-subject would change a running subject's behaviour unseen, which pinning exists to stop. |
-| Authority over tools | a `tool_call` handler blocks calls by reading them | the capability's tool policy as data, mapped by the harness, and the runner (SPEC §10.3: "never by parsing shell text"; §10.8: "There is no hook on tool calls") | A blocking handler is a parse of the call's text. SPEC rejects it because a prefix rule misses `sh -c` and every allowed interpreter (the probe of 2026-12-05). |
-| What may grow | anything: tools, commands, providers, events | the vocabulary kinds in SPEC §5; journal kinds are closed; the four capabilities and the doors list are fixed | SPEC §1: fan-out, always-on policies, named approvers and the rest "must not [be decided] by accident". An open event bus would let a package decide them. |
+| Authority over tools | a `tool_call` handler blocks calls by reading them | one tool policy as data, mapped by the harness, and the runner (a copy with no remote for read goals); never by parsing shell text, no hook on tool calls | A blocking handler is a parse of the call's text. SPEC rejects it because a prefix rule misses `sh -c` and every allowed interpreter (the probe of 2026-12-05). |
+| What may grow | anything: tools, commands, providers, events | the vocabulary kinds in SPEC §5; journal kinds are closed; the doors list is fixed | SPEC §1: fan-out, always-on policies, named approvers and the rest "must not [be decided] by accident". An open event bus would let a package decide them. |
 | Record | no closed, strict schema an extension must write through was found | strict schemas, unknown keys invalid, written only by its author's entry point (SPEC §6, §10.5) | A package that needs to record something must use an existing kind or ask for a grammar change. It can't add a field. |
 | Trust | project trust, no sandbox | the same in effect (SPEC §10.5: guards are against mistakes, not a hostile agent) | No conflict. flaiwheel would need the same trust step for project-local packages. |
-| Versioning | none stated | `v: 1` on every entry; pinned hashes for skills (`run.started.skills`) | flaiwheel already pins what a run used. pi gives no model to copy here. |
+| Versioning | none stated | `v: 1` on every entry; the whole graph pinned in `subject.started` | flaiwheel already pins what a subject runs under. pi gives no model to copy here. |
 
 So pi is a good model for **distribution and discovery** (one package, several kinds of content, global and project folders). It is the wrong model for **reach**: flaiwheel's invariants say where an addition may plug in, and pi's events reach everywhere.
 
 ## (d) Proposal, not built: closed core, open edges
 
-**Closed core** (only an ADR changes it): the kernel and its fixed behaviour (SPEC §7), the goal grammar (§4.1), the journal kinds and their schemas (§6), the four capabilities and their tool policies (§10.3), the doors list (§10.3).
+**Closed core** (only an ADR changes it): the kernel and its fixed behaviour (SPEC §7), the goal grammar (§4.1), the journal kinds and their schemas (§6), the one tool policy and the doors list (§10.3), where a goal runs (worktree for `commits: true`, a copy otherwise).
 
 **Open edges**, each with the interface it already has after c1–c5:
 
 | Edge | Interface today |
 |---|---|
-| harness | `Harness` + `HarnessTraits` (`src/adapters/harness.ts`), maps the tool policy to its own flags or refuses |
+| harness | `Harness` + `HarnessTraits` (`src/adapters/harness.ts`), maps the tool policy to its own flags or is not available as an executor |
+| reader | a delivered file's shape, its validation and the journal entries it becomes (Q8); on main still capability modules and `END_CHECKS` |
 | tracker | `Tracker` (`src/adapters/tracker.ts`), by `repo.yaml` `tracker.kind` |
 | forge, remote | `Forge`, `Remote` (`src/adapters/forge.ts`, `remote.ts`) |
 | door | `DoorModule` + `DoorEffect` (`src/vocab/types.ts`, `context.io.ts`) |
 | observation | `ObservationModule` + `Sensor` |
 | trigger | `TriggerModule` |
 | predicate | pure module, args over the journal |
-| skill | a skill folder (SPEC §10.6), already found and pinned |
+| skill | a skill folder the harness loads natively; flaiwheel only hints its name (Q14) |
 
 **Packages.** One package is a folder with a manifest that lists what it adds, by edge. Entries are declarative where the edge allows it (a predicate's pure half, a door's params schema, key and receipt version). IO halves are code behind the same interfaces as the built-ins.
 
-**Discovery, like skills.** Built-in first, then `.flaiwheel/` in the repo's checkout, then `~/.config/flaiwheel/`. That is the order skills use today, plus a user folder. A name found nowhere is a load error (SPEC §4.2).
+**Discovery.** Built-in first, then the repo's config folder. A name found nowhere is a load error (SPEC §4.2). A user-level folder would reopen what [goals-and-executors.md](../decisions/goals-and-executors.md) H18 closed for executors (a per-machine swap nobody reviews).
 
-**Pinning.** `subject.started` records each package the graph uses, by name, version and hash, the way `run.started.skills` already records each skill's name and hash. A tick that finds a different hash for a pinned package refuses the subject until the owner runs `policy migrate`, as for a changed graph today. This needs a new field in `subject.started`'s schema, which is a grammar change.
+**Pinning.** `subject.started` records each package the graph uses, by name, version and hash. A tick that finds a different hash for a pinned package refuses the subject until the owner runs `policy migrate`, as for a changed graph today. This needs a new field in `subject.started`'s schema, which is a grammar change.
 
 **No event bus into the kernel.** A package adds entries the kernel reads as data. It never gets a hook in `step`, a transform on actions, or a handler on tool calls. The purity test would scan package pure halves the same way it scans `src/vocab/`.
 
-**First concrete use: a pi harness.** A harness entry that starts pi with the brief and maps each capability's tool policy (`restricted`, `mode`, `tools`, `allow`, `deny`, `reads`, `checks`) onto pi. A shipped pi extension would carry out the deny rules and the doors list inside pi. That is the harness mapping the tool policy to its own mechanism, as SPEC §10.3 allows. The policy is still flaiwheel's data, and a field pi can't carry means the harness refuses to staff that capability. One caveat: in pi that mechanism is a `tool_call` handler, so its guarantees are those of a parse. The runner (read-only snapshot, no remote, dropped credentials) is still what holds.
+**First concrete use: a pi harness,** an executor (`{ harness: pi, model: … }`) that starts pi with the brief and maps the tool policy and the doors list onto pi through a shipped pi extension. One caveat: in pi that mechanism is a `tool_call` handler, so its guarantees are those of a parse. The runner (a copy with no remote) is still what holds.
 
 ### Open questions (for an ADR and owner rulings)
 
@@ -98,7 +99,7 @@ So pi is a good model for **distribution and discovery** (one package, several k
 2. Pinning: a new `subject.started` field (name, version, hash per package), or a separate entry kind? Either is a grammar change.
 3. What is hashed: the manifest, every file, or the IO halves only? A sensor's code changing changes what is observed, but not the graph.
 4. Trust: is a `.flaiwheel/` package trusted because policies from the same checkout already are, or does it need an owner step, like pi's project trust?
-5. May a package add a capability ref's end check (`END_CHECKS`)? That is the `writer/slice` question from the fan-out ADR (F-rulings), a skill changing what its capability does (SPEC §2).
+5. May a package add a reader? Q8 made `slices` (fan-out's end check) a reader, so readers are vocabulary; a package reader would decide which journal entries a file becomes.
 6. Versioning of the edge interfaces: which of `src/vocab/types.ts` and `src/adapters/*.ts` become a stated contract, and how a package says which version it was written for.
 7. Does a package's IO half run in-process, like pi's, or behind a process boundary? In-process is simpler. A boundary would make a crashing door or sensor a door failure rather than a crashed tick.
-8. Is a pi harness worth building after v1, and does a `tool_call` handler count as "the harness maps it to its own" under SPEC §10.3, given §10.8's "no hook on tool calls" for claude?
+8. Is a pi harness worth building after v1, and does a `tool_call` handler count as the harness mapping the tool policy, given there is no hook on tool calls for claude?

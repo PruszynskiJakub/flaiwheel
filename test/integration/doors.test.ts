@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SubjectContext } from "../../src/runtime/context.ts";
 import { crossDoor, replayDoors, unfinishedDoors } from "../../src/runtime/doors.ts";
-import { openPrAt } from "../../src/vocab/doors/open-pr.io.ts";
+import { openPrAt, openPrEffect } from "../../src/vocab/doors/open-pr.io.ts";
 import type { DoorRequest } from "../../src/runtime/effects.ts";
 import { baseSensor, branchSensor, recordObservation } from "../../src/runtime/sensors.ts";
 import type { EntryOf, Json } from "../../src/schema/index.ts";
@@ -29,6 +29,12 @@ function openPr(n: number, params: Record<string, Json> = {}): DoorRequest {
 function updateBranch(n: number, base: string): DoorRequest {
   const tree = w.branchTree();
   return { door: "update-branch", goal: "up-to-date", key: `issue-1/up-to-date/${n}`, params: {}, versions: { code: tree, base, tree } };
+}
+
+/** pr-delivery's description: the text the pr door reads as the PR body. */
+function writePrMd(text: string): void {
+  mkdirSync(w.ctx.paths.subjectDir("issue-1"), { recursive: true });
+  writeFileSync(join(w.ctx.paths.subjectDir("issue-1"), "pr.md"), text);
 }
 
 function kinds(ctx: SubjectContext): string[] {
@@ -70,6 +76,38 @@ describe("open-pr (SPEC §8)", () => {
     expect(same.data.result).toEqual({ summary: `PR #1 already at ${t2}`, pr: 1, tree: t2 });
     expect(w.forge.list()).toHaveLength(1);
     expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1", "issue-1/pr/2"]);
+  });
+
+  test("the body is pr.md, the description's text, then flaiwheel's footer; without pr.md, the footer alone", () => {
+    w.build({ "ok.txt": "ok\n" });
+    crossDoor(w.ctx, openPr(1));
+    expect(w.forge.get(1).body).toBe("Closes #1.\n\nOpened by flaiwheel for issue-1.\n");
+    writePrMd("## Summary\n\nAdds ok.txt.\n");
+    w.build({ "ok.txt": "ok\n", "b.txt": "b\n" }, "rework");
+    crossDoor(w.ctx, openPr(2));
+    expect(w.forge.get(1).body).toBe("## Summary\n\nAdds ok.txt.\n\n---\n\nCloses #1.\n\nOpened by flaiwheel for issue-1.\n");
+  });
+
+  test("a rewritten pr.md at the same head: the lookup misses, the effect sets the body without a new PR", () => {
+    w.build({ "ok.txt": "ok\n" });
+    writePrMd("first\n");
+    crossDoor(w.ctx, openPr(1));
+    writePrMd("second\n");
+    expect(openPrEffect.lookup(w.ctx, openPr(2))).toBeUndefined();
+    const [, fin] = crossDoor(w.ctx, openPr(2));
+    expect(fin.data).toMatchObject({ ok: true, replayed: false });
+    expect(w.forge.list()).toHaveLength(1);
+    expect(w.forge.get(1).body.startsWith("second\n\n---\n")).toBe(true);
+    // set: the next crossing finds it as it would set it
+    expect(openPrEffect.lookup(w.ctx, openPr(3))).toBeDefined();
+  });
+
+  test("the wall scans the body", () => {
+    w.build({ "ok.txt": "ok\n" });
+    writePrMd("mentions INTERNAL-ONLY\n");
+    const [, fin] = crossDoor(w.ctx, openPr(1, { wall: ["INTERNAL-ONLY"] }));
+    expect(fin.data).toMatchObject({ ok: false, result: { error: 'wall: "INTERNAL-ONLY" in PR body' } });
+    expect(w.forge.list()).toHaveLength(0);
   });
 
   test("replay after a crash between the effect and the journal: one PR, door.finished from what is there (GOLDENS 5)", () => {

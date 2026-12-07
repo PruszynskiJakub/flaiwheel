@@ -74,7 +74,7 @@ export class CliWorld {
     const tracker = new LocalTracker(join(this.repo, "issues"));
     const issues = o.issues ?? { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body: "Please add ok.txt." } };
     for (const [n, i] of Object.entries(issues)) tracker.write(Number(n), { body: "", ...i });
-    writeFileSync(this.agentsFile, JSON.stringify(o.agents ?? {}, null, 2));
+    writeFileSync(this.agentsFile, JSON.stringify({ "writer/pr": PR_BODY, ...o.agents }, null, 2));
   }
 
   env(extra: Record<string, string> = {}): Record<string, string> {
@@ -128,6 +128,15 @@ export class CliWorld {
 export function entryLines(out: string[]): string[] {
   return out.filter((l) => /^issue-\d+(-[a-z][a-z0-9]*)?:\d+ /.test(l));
 }
+
+/**
+ * pr-delivery's `description` (NOTES, Rulings 2026-12-06): every world gets a `writer/pr` queue unless its test scripts
+ * one, so a test about something else needn't. Several, since a rework rewrites the body.
+ */
+const PR_BODY: ScriptStep[][] = Array.from({ length: 8 }, () => [
+  { write: { path: "pr.md", content: "## Summary\n\nAdds ok.txt, so test.sh passes.\n" } },
+  { cli: ["end", "ok"] },
+]);
 
 /** The scripts of GOLDENS 1: a writer writes spec.md, a builder commits ok.txt and checks, a judge ends ok. */
 export const HAPPY: Record<string, ScriptStep[][]> = {

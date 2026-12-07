@@ -35,6 +35,7 @@ export function endCheckProblems(ctx: SubjectContext, ref: string): string[] | u
   if (!entry) return undefined;
   const missing = entry.files.filter((f) => !existsSync(fileOf(ctx, f))).map((f) => `${f} not written`);
   if (missing.length > 0) return missing;
+  if (entry.table === undefined || entry.check === undefined) return [];
   const parsed = parseSlicesText(readFileSync(fileOf(ctx, entry.table), "utf8"));
   if ("problems" in parsed) return parsed.problems;
   const sealed = latestSplitTable(ctx.journal.entries) ?? [];

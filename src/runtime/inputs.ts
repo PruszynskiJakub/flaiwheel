@@ -11,7 +11,7 @@
  * | `handoff.md`  | a run whose goal has an earlier handoff (a copy of its seed)                   |
  * | `history.md`  | a run with earlier runs                                                        |
  * | `answers.md`  | a subject with questions                                                       |
- * | `diff.patch`  | a judge                                                                        |
+ * | `diff.patch`  | a judge; a writer on code (pr-delivery's description)                          |
  * | `repo.md`     | writer, builder, judge                                                         |
  * | `status.md`   | every run                                                                      |
  * | `do.md`       | a `do:` text over 600 bytes                                                    |
@@ -25,6 +25,7 @@ import { baseValue, branchValue, goalStates, openFindings, producedGoalOf, quest
 import { capabilityOf, type Capability, type Entry, type EntryOf, type FlatGoal, type FlatGraph } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
+import { producerRules } from "../loader/producers.ts";
 import { CAPABILITY_MODULES, OBSERVATIONS } from "../vocab/index.ts";
 import { baseRef, storyBranch, subjectIssue, type SubjectContext } from "./context.ts";
 import { latestHandoff, type LeftHandoff } from "./handoff.ts";
@@ -106,8 +107,10 @@ export interface RunState {
   earlier: RunInfo[];
   /** The commit the run's folder is at (worktree, snapshot). */
   start: string | undefined;
-  /** A writer's read-only snapshot of the repo at the base. */
+  /** A writer's read-only snapshot of the repo: at the base, or at the code's head when it reads code. */
   snapshot: string | undefined;
+  /** Its goal is `on:` code: it gets diff.patch, and a writer's snapshot is at the code's head (NOTES, Rulings 2026-12-06). */
+  readsCode: boolean;
   /** A decider: it reads no repo and runs no check. */
   blind: boolean;
   spec: string;
@@ -119,6 +122,15 @@ export interface RunState {
 function commitAt(dir: string): string | undefined {
   const r = gitRaw(["rev-parse", "--verify", "-q", "HEAD^{commit}"], { cwd: dir });
   return r.code === 0 ? r.stdout.trim() : undefined;
+}
+
+/** Whether a goal is `on:` a goal whose product is code (a builder's, or code read from the branch). */
+export function readsCode(graph: FlatGraph | undefined, goal: FlatGoal | undefined): boolean {
+  if (!graph || !goal) return false;
+  return goal.on.some((t) => {
+    const target = graph.goals.find((g) => g.name === t);
+    return target !== undefined && producerRules(target.producer)?.product === "code";
+  });
 }
 
 function checksOnCode(graph: FlatGraph): string[] {
@@ -314,6 +326,7 @@ export function readRunState(rt: Runtime, ctx: SubjectContext, run: RunInfo, cwd
     earlier: h.runs.slice(0, at < 0 ? h.runs.length : at),
     start: mod.runner === "subject-folder" ? undefined : commitAt(cwd),
     snapshot,
+    readsCode: readsCode(graph, goal),
     blind: mod.runner === "subject-folder" && snapshot === undefined,
     spec,
     hasSpec: existsSync(spec),
@@ -382,7 +395,7 @@ function repoFile(s: RunState): string {
   const out = [`# The repo, for ${s.run.run}`, "", `- repo: ${rt.repo}`, `- base: ${ctx.config.base} at ${s.base}`];
   if (mod.runner === "worktree") out.push(`- your worktree: ${s.cwd}, branch ${storyBranch(ctx.subject)}`);
   if (mod.runner === "snapshot") out.push(`- your snapshot: ${s.cwd}, read-only, at the diff's head`);
-  if (s.snapshot) out.push(`- the repo to read: ${s.snapshot}, a read-only snapshot at the base`);
+  if (s.snapshot) out.push(`- the repo to read: ${s.snapshot}, a read-only snapshot at ${s.readsCode ? "the diff's head" : "the base"}`);
   if (s.start) out.push(`- you start at commit ${s.start}`);
   if (b) out.push(`- the branch as last observed: diff ${b.diff ?? "none"}, tree ${b.tree}${b.head ? `, head ${b.head}` : ""}`);
   out.push("", "## Checks", "", "They run on the committed tree, in a fresh checkout: `flaiwheel check <name>`.", "");
@@ -406,7 +419,9 @@ function statusFile(s: RunState): string {
 /** The diff a judge reviews: the snapshot's head against the base, read in the repo (the snapshot has no remote refs). */
 function diffFile(s: RunState): string {
   const base = baseValue(s.h) ?? baseRef(s.ctx);
-  const r = gitRaw(["diff", "--no-color", "--no-ext-diff", `${base}...${s.start ?? "HEAD"}`], { cwd: s.start ? s.ctx.repo : s.cwd });
+  // a writer's head is its snapshot's; a judge's, its own folder's
+  const head = s.snapshot ? commitAt(s.snapshot) : s.start;
+  const r = gitRaw(["diff", "--no-color", "--no-ext-diff", `${base}...${head ?? "HEAD"}`], { cwd: head ? s.ctx.repo : s.cwd });
   return r.code === 0 ? r.stdout : `(git diff failed: ${r.stderr.trim()})\n`;
 }
 
@@ -420,7 +435,7 @@ export function inputFiles(s: RunState): Map<string, string> {
   if (s.handoff) files.set("handoff.md", s.handoff.text);
   if (s.earlier.length > 0) files.set("history.md", historyFile(s));
   if (s.answers.length > 0) files.set("answers.md", answersFile(s));
-  if (mod.runner === "snapshot") files.set("diff.patch", diffFile(s));
+  if (mod.runner === "snapshot" || (s.snapshot && s.readsCode)) files.set("diff.patch", diffFile(s));
   if (!s.blind) files.set("repo.md", repoFile(s));
   files.set("status.md", statusFile(s));
   if (s.doText !== undefined && Buffer.byteLength(s.doText) > DO_INLINE) files.set("do.md", `# The goal's do: text, for ${s.produced}\n\n${s.doText.replace(/\n+$/, "")}\n`);

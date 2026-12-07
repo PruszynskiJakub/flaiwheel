@@ -3,10 +3,10 @@
   "steps": [
     { "tick": 1 },
     { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "tick": 5 },
+    { "tick": 6 },
     { "fact": "prs", "count": 1, "note": "one PR" },
     { "fact": "journal", "kind": "finding.resolved", "count": 1, "note": "only the second judge resolved F1; the builder's resolve wrote nothing" },
-    { "fact": "runs", "capabilities": ["writer", "builder", "judge", "builder", "judge"] },
+    { "fact": "runs", "capabilities": ["writer", "builder", "judge", "builder", "judge", "writer/pr"], "note": "the PR body is written once, after the review holds" },
     { "fact": "waiting-md", "contains": ["ready-approved"] },
     { "fact": "path", "path": "<home>/runs/issue-1-r4/brief.md", "contains": ["\n## Rework\n- finding F1 (blocking, data): \"ok.txt has no trailing newline check\"\n", "/inputs/:\n1. rework.md: "], "note": "the brief of issue-1-r4 names F1 and its title under Rework and puts rework.md first in its reading order" },
     { "fact": "path", "path": "<home>/runs/issue-1-r4/inputs/rework.md", "contains": ["## Finding F1 (blocking), raised by issue-1-r3 at diff ", "\n> ok.txt has no trailing newline check\n"], "note": "its inputs/rework.md holds F1 with its whole title" },

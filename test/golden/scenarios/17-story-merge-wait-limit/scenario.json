@@ -5,7 +5,7 @@
     { "tick": 1 },
     { "owner": ["approve", "issue-1", "spec-approved"] },
     { "tick": 1 },
-    { "tick": 1 },
+    { "tick": 2 },
     { "owner": ["status", "issue-1"] },
     { "owner": ["approve", "issue-1", "ready-approved"] },
     { "tick": 1 },

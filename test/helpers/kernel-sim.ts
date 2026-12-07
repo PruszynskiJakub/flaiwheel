@@ -45,8 +45,9 @@ export class Sim {
   /** The next crossing of a goal's door fails with this result error. */
   failDoor: Record<string, string> = {};
   checkOk: (tree: string) => boolean = () => true;
-  agents: Partial<Record<Capability, Agent[]>> = {};
-  private played: Partial<Record<Capability, number>> = {};
+  /** Scripts by capability ref (`writer`, `writer/pr`, `judge/security`): a ref's k-th run plays its k-th script. */
+  agents: Partial<Record<string, Agent[]>> = {};
+  private played: Partial<Record<string, number>> = {};
   private n = { tree: 0, diff: 0, text: 0, commit: 1, head: 0 };
 
   constructor(graph: FlatGraph) {
@@ -177,9 +178,9 @@ export class Sim {
     const cap = capabilityOf(r.capability);
     const runner = cap === "builder" ? "worktree" : cap === "judge" ? "snapshot" : "subject-folder";
     this.add("run.started", "runtime", { run, capability: r.capability, harness: "scripted", model: null, runner, cwd: "/tmp/x", versions });
-    const k = this.played[cap] ?? 0;
-    this.played[cap] = k + 1;
-    const agent = this.agents[cap]?.[k] ?? DEFAULT_AGENTS[cap];
+    const k = this.played[r.capability] ?? 0;
+    this.played[r.capability] = k + 1;
+    const agent = this.agents[r.capability]?.[k] ?? DEFAULT_AGENTS[cap];
     const res = agent({ sim: this, run, capability: cap });
     if (res === "crash") this.add("run.crashed", "runtime", { run });
     else if (res === "stop") this.add("run.stopped", "runtime", { run, reason: "time" });

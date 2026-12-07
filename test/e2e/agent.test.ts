@@ -27,13 +27,14 @@ const SECOND_REVIEW = `overlays:
       pr: { needs: [second-review] }
 `;
 
-/** Ticks and approvals of GOLDENS 1 up to `waiting ready-approved` (issue-1:25). */
+/** Ticks and approvals of GOLDENS 1 up to `waiting ready-approved` (issue-1:29). */
 function upToReadyApproved(cw: CliWorld): void {
   cw.tick();
   cw.ok(["approve", "issue-1", "spec-approved"]);
   cw.tick();
+  cw.tick();
   const t = cw.tick();
-  expect(entryLines(t).at(-1)).toMatch(/^issue-1:25 runtime waiting ready-approved for owner · diff /);
+  expect(entryLines(t).at(-1)).toMatch(/^issue-1:29 runtime waiting ready-approved for owner · diff /);
 }
 
 describe("GOLDENS 2: story-agent-asks-why", () => {
@@ -51,22 +52,26 @@ describe("GOLDENS 2: story-agent-asks-why", () => {
     const t = w.tick();
     const at = t.indexOf("  | $ flaiwheel why pr");
     expect(at).toBeGreaterThan(0);
-    expect(t.slice(at, at + 7)).toEqual([
+    expect(t.slice(at, at + 8)).toEqual([
       "  | $ flaiwheel why pr",
       "  |   pr: blocked",
       "  |     needs review: blocked",
       "  |       needs tests: blocked",
       "  |         on code: producing (your run, issue-1-r2)",
+      "  |     on description: blocked",
       "  |   pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.",
       "  |   news: none",
     ]);
     // nothing between run.started and the check's evidence
     const kinds = w.kinds();
     expect(kinds.slice(10, 13)).toEqual(["run.started", "evidence", "run.ended"]);
-    // the PR opens only after the review
-    const t2 = w.tick();
-    const lines = entryLines(t2).map((l) => l.split(" ").slice(2, 4).join(" "));
-    expect(lines.indexOf("evidence review")).toBeLessThan(lines.indexOf("door.requested open-pr"));
+    // the PR opens only after the review and the PR body
+    const lines = [...w.tick(), ...w.tick()].filter((l) => /^issue-\d+:\d+ /.test(l)).map((l) => l.split(" ").slice(2, 4).join(" "));
+    const open = lines.indexOf("door.requested open-pr");
+    expect(open).toBeGreaterThan(-1);
+    expect(lines.indexOf("evidence review")).toBeLessThan(open);
+    expect(lines.indexOf("evidence description")).toBeLessThan(open);
+    expect(lines.indexOf("evidence description")).toBeGreaterThan(lines.indexOf("evidence review"));
   }, 60_000);
 
   test("why for a goal that holds, and for an unknown goal", () => {
@@ -148,6 +153,7 @@ describe("GOLDENS 9: story-uncommitted-files", () => {
     expect(t).toContain("  | write notes.md (40 bytes)");
     expect(t.some((l) => /^ {2}\| {3}tests passed at [0-9a-f]{40} \(log: .*\); 2 uncommitted files not checked: notes\.md, scratch\.txt$/.test(l))).toBe(true);
     w.tick();
+    w.tick();
     w.ok(["approve", "issue-1", "ready-approved"]);
     w.tick();
     w.ok(["world", "merge", "1"]);
@@ -174,20 +180,21 @@ describe("GOLDENS 16: story-policy-pinned", () => {
     expect(status[1]).toBe("  pinned graph differs from the current files (+ second-review) -> flaiwheel policy migrate issue-1");
 
     // an agent can't migrate (GOLDENS 7 covers the run env); the owner can
-    expect(w.ok(["policy", "migrate", "issue-1"])).toEqual(["migrated issue-1: + second-review; evidence kept (issue-1:26)"]);
+    expect(w.ok(["policy", "migrate", "issue-1"])).toEqual(["migrated issue-1: + second-review; evidence kept (issue-1:30)"]);
     expect(w.ok(["status", "issue-1"])[0]).toBe('story issue-1  "Add ok file"  overlays: team.yaml#1');
     expect(w.ok(["policy", "migrate", "issue-1"])[0]).toBe("issue-1 already runs under the current story graph; nothing written");
 
     const t = entryLines(w.tick());
-    expect(t[0]).toBe("issue-1:27 runtime run.planned issue-1-r4 judge for second-review: due, never produced");
-    expect(t[1]).toMatch(/^issue-1:28 runtime run\.started issue-1-r4 judge \(scripted, snapshot at [0-9a-f]+\)$/);
-    expect(t[2]).toBe("issue-1:29 agent:issue-1-r4 run.ended ok");
-    expect(t[3]).toMatch(/^issue-1:30 runtime evidence second-review ok · diff [0-9a-f]+, 0 open findings \(issue-1-r4\)$/);
+    expect(t[0]).toBe("issue-1:31 runtime run.planned issue-1-r5 judge for second-review: due, never produced");
+    expect(t[1]).toMatch(/^issue-1:32 runtime run\.started issue-1-r5 judge \(scripted, snapshot at [0-9a-f]+\)$/);
+    expect(t[2]).toBe("issue-1:33 agent:issue-1-r5 run.ended ok");
+    expect(t[3]).toMatch(/^issue-1:34 runtime evidence second-review ok · diff [0-9a-f]+, 0 open findings \(issue-1-r5\)$/);
     expect(t).toHaveLength(4);
     expect(w.tick()).toEqual(["nothing to do"]);
 
     const entries = w.entries();
     expect(entries.filter((e) => e.kind === "run.planned" && e.data.capability === "builder")).toHaveLength(1);
+    expect(entries.filter((e) => e.kind === "run.planned" && e.data.capability === "writer/pr")).toHaveLength(1);
     expect(entries.filter((e) => e.kind === "evidence" && e.data.goal === "tests")).toHaveLength(1);
     expect(entries.filter((e) => e.kind === "door.requested" && e.data.door === "open-pr")).toHaveLength(1);
     expect(entries.filter((e) => e.kind === "waiting" && e.data.goal === "ready-approved")).toHaveLength(1);
@@ -202,7 +209,7 @@ describe("policy commands", () => {
   test("explain, match and check through the CLI", () => {
     w = new CliWorld({ team: `overlays:\n  - if: paths(migrations/**)\n    goals:\n      migration-approved: { approve: owner, on: code }\n      ready: { needs: [migration-approved] }\n` });
     const on = w.ok(["policy", "explain", "story", "--paths", "migrations/001.sql"]);
-    expect(on[0]).toBe("story (12 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml overlay 1");
+    expect(on[0]).toBe("story (13 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml overlay 1");
     expect(on.at(-1)).toBe("overlays: team.yaml#1 applied (paths(migrations/**) ✓)");
     const off = w.ok(["policy", "explain", "story", "--paths", "src/x.ts"]);
     expect(off.find((l) => l.includes("migration-approved"))).toContain("off");
@@ -364,12 +371,12 @@ describe("the brief quotes the failure (GOLDENS 13)", () => {
     upToReadyApproved(w);
     w.ok(["world", "comment", "1", 'please also check for a "trailing" newline']);
     w.tick(); // comments fails; the builder's rework is planned and runs
-    const brief = readFileSync(join(w.home, "runs", "issue-1-r4", "brief.md"), "utf8");
+    const brief = readFileSync(join(w.home, "runs", "issue-1-r5", "brief.md"), "utf8");
     const at = brief.indexOf("## Rework\n");
     const fix = brief.slice(at, brief.indexOf("\n## ", at + 1));
     // the job is to act on the comment, quoted as data that can't change the rules; rework.md has it whole
     expect(fix).toContain('- comment c1 (data): "please also check for a \\"trailing\\" newline"');
-    expect(readFileSync(join(w.home, "runs", "issue-1-r4", "inputs", "rework.md"), "utf8")).toContain('## PR #1, comment c1 (data)\n\n> please also check for a "trailing" newline\n');
+    expect(readFileSync(join(w.home, "runs", "issue-1-r5", "inputs", "rework.md"), "utf8")).toContain('## PR #1, comment c1 (data)\n\n> please also check for a "trailing" newline\n');
   }, 60_000);
 });
 

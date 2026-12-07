@@ -42,6 +42,7 @@ story issue-1  "Add ok file"  overlays: none
   code            ▶ builder issue-1-r2 planned: due, never produced
   tests           ○ on code
   review          ○ needs tests
+  description     ○ needs review
   pr              ○ needs review
   up-to-date      ○ needs pr
   comments        ○ needs pr

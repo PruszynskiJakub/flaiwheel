@@ -54,6 +54,7 @@ story issue-1  "Add ok file"  overlays: none
   code            ✓ builder issue-1-r2 · <sha> <sha>
   tests           ✓ tests at <sha>
   review          ▶ judge issue-1-r3 planned: due, never produced
+  description     ○ needs review
   pr              ○ needs review
   up-to-date      ○ needs pr
   comments        ○ needs pr

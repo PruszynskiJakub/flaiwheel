@@ -22,7 +22,7 @@ import { ensureDir, writeFileAtomic } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
 import { dropWorktree, ensureWorktree } from "../util/worktree.ts";
 import { briefTooBig, prepareRun } from "./brief.ts";
-import { writeInputs } from "./inputs.ts";
+import { readsCode, writeInputs } from "./inputs.ts";
 import { seedHandoff } from "./handoff.ts";
 import { pruneInstalled, resolveSkills, writePlugin, type SkillSource } from "./skills.ts";
 import { stopEndedRuns } from "./ended.ts";
@@ -186,8 +186,9 @@ export async function launchSubject(rt: Runtime, ctx: SubjectContext, io: Launch
         pruneInstalled(cwd);
         break;
     }
-    // R3: a writer reads the repo in a read-only snapshot at the base (the observed sha, else the remote's ref)
-    if (cap.readsRepoAt === "base") makeSnapshot(ctx, r.run, baseValue(h) ?? baseRef(ctx));
+    // R3: a writer reads the repo in a read-only snapshot at the base (the observed sha, else the remote's ref); one on
+    // code (pr-delivery's description) at the code's head, the diff it describes (NOTES, Rulings 2026-12-06)
+    if (cap.readsRepoAt === "base") makeSnapshot(ctx, r.run, readsCode(graph, goal) ? codeHead(ctx) : (baseValue(h) ?? baseRef(ctx)));
 
     const versions = goal ? (goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {}) : {};
     writeShim(binDir);

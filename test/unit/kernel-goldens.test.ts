@@ -9,7 +9,7 @@ import { graphOf, load } from "../helpers/load.ts";
 
 const story = (team?: string) => graphOf(load(team !== undefined ? { team } : {}), "story");
 
-/** As story-happy up to `waiting ready-approved` (issue-1:25). */
+/** As story-happy up to `waiting ready-approved` (issue-1:29). */
 function upToReadyApproved(s: Sim): void {
   s.start();
   s.tick();
@@ -17,7 +17,8 @@ function upToReadyApproved(s: Sim): void {
   s.approve("spec-approved");
   s.tick();
   s.tick();
-  expect(s.log.at(-1)).toBe("25 waiting ready-approved for owner");
+  s.tick();
+  expect(s.log.at(-1)).toBe("29 waiting ready-approved for owner");
 }
 
 function expectIdempotent(s: Sim): void {
@@ -51,12 +52,18 @@ describe("golden 1: story-happy", () => {
       "17 run.started issue-1-r3",
       "18 run.ended ok",
       "19 evidence review ok {\"code\":\"D1\"}",
-      "20 door.requested issue-1/pr/1",
-      "21 door.finished issue-1/pr/1 ok",
-      "22 observed pr-comments {\"open\":[]}",
-      "23 door.requested issue-1/up-to-date/1",
-      "24 door.finished issue-1/up-to-date/1 ok",
-      "25 waiting ready-approved for owner",
+      "20 run.planned issue-1-r4 writer/pr for description: due, never produced",
+    ]);
+    expect(s.tick()).toEqual([
+      "21 run.started issue-1-r4",
+      "22 run.ended ok",
+      "23 evidence description ok {\"code\":\"D1\"}",
+      "24 door.requested issue-1/pr/1",
+      "25 door.finished issue-1/pr/1 ok",
+      "26 observed pr-comments {\"open\":[]}",
+      "27 door.requested issue-1/up-to-date/1",
+      "28 door.finished issue-1/up-to-date/1 ok",
+      "29 waiting ready-approved for owner",
     ]);
     const st = s.states();
     expect([...st].map(([g, x]) => `${g}:${x.state}`)).toEqual([
@@ -65,6 +72,7 @@ describe("golden 1: story-happy", () => {
       "code:holds",
       "tests:holds",
       "review:holds",
+      "description:holds",
       "pr:holds",
       "up-to-date:holds",
       "comments:holds",
@@ -75,15 +83,15 @@ describe("golden 1: story-happy", () => {
     expect(st.get("ready")!.blockedBy).toEqual(["ready-approved"]);
     s.approve("ready-approved");
     expect(s.tick()).toEqual([
-      "27 door.requested issue-1/ready/1",
-      "28 door.finished issue-1/ready/1 ok",
-      "29 observed pr-merged open",
-      "30 waiting merged for world",
+      "31 door.requested issue-1/ready/1",
+      "32 door.finished issue-1/ready/1 ok",
+      "33 observed pr-merged open",
+      "34 waiting merged for world",
     ]);
     s.merge();
-    expect(s.tick()).toEqual(["31 observed pr-merged merged", "32 subject.closed merged"]);
+    expect(s.tick()).toEqual(["35 observed pr-merged merged", "36 subject.closed merged"]);
     expect(s.tick()).toEqual([]);
-    expect(s.entries.filter((e) => e.kind === "run.planned").length).toBe(3);
+    expect(s.entries.filter((e) => e.kind === "run.planned").length).toBe(4);
   });
 });
 
@@ -103,8 +111,8 @@ describe("golden 3: story-review-rework", () => {
     s.start();
     s.tick();
     s.approve("spec-approved");
-    s.ticks(5);
-    expect(s.log.slice(17, 33)).toEqual([
+    s.ticks(6);
+    expect(s.log.slice(17, 32)).toEqual([
       "18 finding.raised F1",
       "19 run.ended ok",
       "20 evidence review failed {\"code\":\"D1\"}",
@@ -119,11 +127,10 @@ describe("golden 3: story-review-rework", () => {
       "29 finding.resolved F1",
       "30 run.ended ok",
       "31 evidence review ok {\"code\":\"D2\"}",
-      "32 door.requested issue-1/pr/1",
-      "33 door.finished issue-1/pr/1 ok",
+      "32 run.planned issue-1-r6 writer/pr for description: due, never produced",
     ]);
     expect(s.entries.find((e) => e.seq === 20 && e.kind === "evidence")?.data).toMatchObject({ detail: { open: ["F1"], diff: "D1" } });
-    expect(s.log.at(-1)).toBe("37 waiting ready-approved for owner");
+    expect(s.log.at(-1)).toBe("41 waiting ready-approved for owner");
   });
 });
 
@@ -208,18 +215,19 @@ describe("golden 11: story-base-moves-clean", () => {
     upToReadyApproved(s);
     s.pushBase();
     expect(s.tick()).toEqual([
-      "26 observed base C2",
-      "27 door.requested issue-1/up-to-date/2",
-      "28 door.finished issue-1/up-to-date/2 ok",
-      "29 observed branch {\"diff\":\"D1\",\"tree\":\"T2\"}",
-      "30 evidence tests ok {\"code\":\"T2\"}",
-      "31 door.requested issue-1/pr/2",
-      "32 door.finished issue-1/pr/2 ok",
+      "30 observed base C2",
+      "31 door.requested issue-1/up-to-date/2",
+      "32 door.finished issue-1/up-to-date/2 ok",
+      "33 observed branch {\"diff\":\"D1\",\"tree\":\"T2\"}",
+      "34 evidence tests ok {\"code\":\"T2\"}",
+      "35 door.requested issue-1/pr/2",
+      "36 door.finished issue-1/pr/2 ok",
     ]);
     const st = s.states();
     expect(st.get("review")!.state).toBe("holds");
-    expect(st.get("ready-approved")!.producing).toMatchObject({ kind: "wait", seq: 25 });
-    expect(s.entries.filter((e) => e.kind === "run.planned").length).toBe(3);
+    expect(st.get("description")!.state).toBe("holds"); // it reads the diff, which a clean merge keeps
+    expect(st.get("ready-approved")!.producing).toMatchObject({ kind: "wait", seq: 29 });
+    expect(s.entries.filter((e) => e.kind === "run.planned").length).toBe(4);
   });
 });
 
@@ -241,28 +249,35 @@ describe("golden 12: story-base-moves-conflict", () => {
     s.pushBase(["ok.txt"]);
     // the builder's rework starts in the tick that plans it (SPEC §12 step 4)
     expect(s.tick()).toEqual([
-      "26 observed base C2",
-      "27 door.requested issue-1/up-to-date/2",
-      "28 door.finished issue-1/up-to-date/2 failed",
-      "29 run.planned issue-1-r4 builder for up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
-      "30 run.started issue-1-r4",
-      "31 run.ended ok",
-      "32 observed branch {\"diff\":\"D2\",\"tree\":\"T1\"}",
-      "33 evidence code ok {\"spec-approved\":\"issue-1:9\"}",
-      "34 run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)",
+      "30 observed base C2",
+      "31 door.requested issue-1/up-to-date/2",
+      "32 door.finished issue-1/up-to-date/2 failed",
+      "33 run.planned issue-1-r5 builder for up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
+      "34 run.started issue-1-r5",
+      "35 run.ended ok",
+      "36 observed branch {\"diff\":\"D2\",\"tree\":\"T1\"}",
+      "37 evidence code ok {\"spec-approved\":\"issue-1:9\"}",
+      "38 run.planned issue-1-r6 judge for review: due, stale (code changed: D1 → D2)",
     ]);
     // the tests don't run again (their evidence at T1 is current); pr does, for the new head commit (R1)
     expect(bare(s.tick())).toEqual([
-      "run.started issue-1-r5",
+      "run.started issue-1-r6",
       "run.ended ok",
       "evidence review ok {\"code\":\"D2\"}",
+      "run.planned issue-1-r7 writer/pr for description: due, stale (code changed: D1 → D2)",
+    ]);
+    // the PR body reads the diff, now D2: rewritten before the push
+    expect(bare(s.tick())).toEqual([
+      "run.started issue-1-r7",
+      "run.ended ok",
+      "evidence description ok {\"code\":\"D2\"}",
       "door.requested issue-1/pr/2",
       "door.finished issue-1/pr/2 ok",
       "door.requested issue-1/up-to-date/3",
       "door.finished issue-1/up-to-date/3 ok",
       "waiting ready-approved for owner",
     ]);
-    expect(s.log.at(-1)).toMatch(/^42 /);
+    expect(s.log.at(-1)).toMatch(/^50 /);
     expect(s.entries.filter((e) => e.kind === "evidence" && e.data.goal === "tests").length).toBe(1);
     expect(s.entries.at(-1)!.data).toEqual({ goal: "ready-approved", who: "owner", versions: { code: "D2" } });
     expect(s.tick()).toEqual([]);
@@ -275,15 +290,15 @@ describe("golden 13: story-comments", () => {
     upToReadyApproved(s);
     s.comment("c1");
     expect(s.tick().slice(0, 2)).toEqual([
-      "26 observed pr-comments {\"open\":[\"c1\"]}",
-      "27 run.planned issue-1-r4 builder for comments: failed (1 open: c1), rework 1 of 2",
+      "30 observed pr-comments {\"open\":[\"c1\"]}",
+      "31 run.planned issue-1-r5 builder for comments: failed (1 open: c1), rework 1 of 2",
     ]);
-    s.ticks(2);
-    expect(s.log.slice(-2)).toEqual(["41 waiting comments for world", "42 waiting ready-approved for owner"]);
+    s.ticks(3);
+    expect(s.log.slice(-2)).toEqual(["49 waiting comments for world", "50 waiting ready-approved for owner"]);
     expect(s.tick()).toEqual([]);
     expect(s.entries.filter((e) => e.kind === "run.planned" && e.data.capability === "builder" && e.data.rework).length).toBe(1);
     s.resolveComment("c1");
-    expect(s.tick()).toEqual(["43 observed pr-comments {\"open\":[]}"]);
+    expect(s.tick()).toEqual(["51 observed pr-comments {\"open\":[]}"]);
     expect(s.state("comments")).toBe("holds");
   });
 });
@@ -322,13 +337,13 @@ describe("golden 16: story-policy-pinned", () => {
 `);
     s.migrate(next);
     expect(s.tick()).toEqual([
-      "27 run.planned issue-1-r4 judge for second-review: due, never produced",
-      "28 run.started issue-1-r4",
-      "29 run.ended ok",
-      "30 evidence second-review ok {\"code\":\"D1\"}",
+      "31 run.planned issue-1-r5 judge for second-review: due, never produced",
+      "32 run.started issue-1-r5",
+      "33 run.ended ok",
+      "34 evidence second-review ok {\"code\":\"D1\"}",
     ]);
     expect(s.tick()).toEqual([]);
-    expect(s.states().get("ready-approved")!.producing).toMatchObject({ kind: "wait", seq: 25 });
+    expect(s.states().get("ready-approved")!.producing).toMatchObject({ kind: "wait", seq: 29 });
   });
 });
 
@@ -338,15 +353,15 @@ describe("golden 17: story-merge-wait-limit", () => {
     upToReadyApproved(s);
     s.approve("ready-approved");
     s.tick();
-    expect(s.log.at(-1)).toBe("30 waiting merged for world");
+    expect(s.log.at(-1)).toBe("34 waiting merged for world");
     s.advance(4 * DAY);
-    expect(s.tick()).toEqual(["31 escalated merged waited 3d for the world (PR #1 not merged)", "32 waiting escalation for owner"]);
+    expect(s.tick()).toEqual(["35 escalated merged waited 3d for the world (PR #1 not merged)", "36 waiting escalation for owner"]);
     s.approve("escalation");
     expect(s.tick()).toEqual([]);
     s.advance(2 * DAY);
     expect(s.tick()).toEqual([]);
     s.merge();
-    expect(s.tick()).toEqual(["34 observed pr-merged merged", "35 subject.closed merged"]);
+    expect(s.tick()).toEqual(["38 observed pr-merged merged", "39 subject.closed merged"]);
   });
 
   test("after the approval, another full wait escalates again", () => {
@@ -358,6 +373,6 @@ describe("golden 17: story-merge-wait-limit", () => {
     s.tick();
     s.approve("escalation");
     s.advance(3 * DAY + 1);
-    expect(s.tick()).toEqual(["34 escalated merged waited 3d for the world (PR #1 not merged)", "35 waiting escalation for owner"]);
+    expect(s.tick()).toEqual(["38 escalated merged waited 3d for the world (PR #1 not merged)", "39 waiting escalation for owner"]);
   });
 });

@@ -18,7 +18,7 @@
       "tick": 1
     },
     {
-      "tick": 1
+      "tick": 2
     },
     {
       "fact": "waiting-md",
@@ -36,7 +36,7 @@
       "label": "push-base ok.txt"
     },
     {
-      "tick": 3
+      "tick": 4
     },
     {
       "owner": [
@@ -66,8 +66,10 @@
         "writer",
         "builder",
         "judge",
+        "writer/pr",
         "builder",
-        "judge"
+        "judge",
+        "writer/pr"
       ],
       "note": "the builder resolves the conflict, the judge reviews again"
     },

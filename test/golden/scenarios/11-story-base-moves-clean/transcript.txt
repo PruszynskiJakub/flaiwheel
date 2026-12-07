@@ -1,6 +1,6 @@
 $ flaiwheel tick
 issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
-issue-1:2 runtime subject.started story "Add ok file" (issue #1, 11 goals pinned)
+issue-1:2 runtime subject.started story "Add ok file" (issue #1, 12 goals pinned)
 issue-1:3 world observed base main C0
 issue-1:4 runtime run.planned issue-1-r1 writer for spec: due, never produced
 issue-1:5 runtime run.started issue-1-r1 writer (scripted, subject folder)
@@ -47,23 +47,34 @@ issue-1:17 runtime run.started issue-1-r3 judge (scripted, snapshot at T1)
   | [agent issue-1-r3 exited 0]
 issue-1:18 agent:issue-1-r3 run.ended ok
 issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
-issue-1:20 runtime door.requested open-pr issue-1/pr/1
-issue-1:21 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
-issue-1:22 world observed pr-comments #1 · 0 open
-issue-1:23 runtime door.requested update-branch issue-1/up-to-date/1
-issue-1:24 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
-issue-1:25 runtime waiting ready-approved for owner · diff D1
+issue-1:20 runtime run.planned issue-1-r4 writer/pr for description: due, never produced
+
+$ flaiwheel tick
+issue-1:21 runtime run.started issue-1-r4 writer/pr (scripted, subject folder)
+  | write pr.md (44 bytes)
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:22)
+  |   news: none
+  | [agent issue-1-r4 exited 0]
+issue-1:22 agent:issue-1-r4 run.ended ok
+issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
+issue-1:24 runtime door.requested open-pr issue-1/pr/1
+issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:26 world observed pr-comments #1 · 0 open
+issue-1:27 runtime door.requested update-branch issue-1/up-to-date/1
+issue-1:28 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:29 runtime waiting ready-approved for owner · diff D1
 
 $ world: push-base other.txt
 
 $ flaiwheel tick
-issue-1:26 world observed base main C1
-issue-1:27 runtime door.requested update-branch issue-1/up-to-date/2
-issue-1:28 runtime door.finished update-branch issue-1/up-to-date/2 ok · merged C1, branch at T2
-issue-1:29 world observed branch story/issue-1 · D1 T2
-issue-1:30 runtime evidence tests ok · tree T2
-issue-1:31 runtime door.requested open-pr issue-1/pr/2
-issue-1:32 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T2
+issue-1:30 world observed base main C1
+issue-1:31 runtime door.requested update-branch issue-1/up-to-date/2
+issue-1:32 runtime door.finished update-branch issue-1/up-to-date/2 ok · merged C1, branch at T2
+issue-1:33 world observed branch story/issue-1 · D1 T2
+issue-1:34 runtime evidence tests ok · tree T2
+issue-1:35 runtime door.requested open-pr issue-1/pr/2
+issue-1:36 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T2
 
 $ flaiwheel status issue-1
 story issue-1  "Add ok file"  overlays: none
@@ -73,6 +84,7 @@ story issue-1  "Add ok file"  overlays: none
   code            ✓ builder issue-1-r2 · D1 T2 (branch updated)
   tests           ✓ tests at T2
   review          ✓ judge issue-1-r3 · D1 · 0 open findings
+  description     ✓ writer issue-1-r4 · text H2
   pr              ✓ PR #1 (draft) at T2
   up-to-date      ✓ contains main C1
   comments        ✓ 0 open
