@@ -1,6 +1,6 @@
 # flaiwheel v1: golden scenarios on paper
 
-Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff; the brief as a map of input files); amended 2026-12-06 (pr-delivery's `description`: the PR body); amended 2026-12-07 to SPEC's one vision ([goals-not-capabilities.md](wiki/decisions/goals-not-capabilities.md)): `by:` names an executor, a goal's workspace follows from what it delivers (worktree for `commits: true`, else a copy), findings and outcomes arrive as delivered files read at `end ok`, skills are hint lines. Written before the code that prints it, from [SPEC.md](SPEC.md); the code is behind (NOTES.md, Code behind SPEC).
+Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff; the brief as a map of input files); amended 2026-12-06 (pr-delivery's `description`: the PR body); amended 2026-12-07 to SPEC's one vision ([goals-not-capabilities.md](wiki/decisions/goals-not-capabilities.md)): `by:` names an executor, a goal's workspace follows from what it delivers (worktree for `commits: true`, else a copy), findings arrive as delivered files read at `end ok`, skills are hint lines; amended 2026-12-07, round 2: triage answers with a comment (`answer` by `writer`, the `comment` door), `spec.md` is plain text, runs get the user's environment as is. Written before the code that prints it, from [SPEC.md](SPEC.md); the code is behind (NOTES.md, Code behind SPEC).
 
 Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
 
@@ -17,9 +17,9 @@ executors:
 
 so every `by:` name of the built-ins resolves to an entry of its own and `run.started` names it (no fallback, no `default`). There is no other file in `.flaiwheel/` unless a scenario adds `team.yaml`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0.
 
-**Scripted agents.** `agents.json` holds, per goal name, a queue of scripts; the k-th run of a goal plays script k (SPEC §10.3). A `write` step whose path starts with `$FLAIWHEEL_OUT/` writes the run's delivered file there; any other path is in the run's workspace (the worktree for `code`, a copy for every other goal). Unless a scenario says otherwise, every scenario scripts: `spec` writes `$FLAIWHEEL_OUT/spec.md` (69 bytes) and ends ok; `code` writes `ok.txt`, commits "add ok.txt", runs `flaiwheel check tests` and ends ok; `review` writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` (28 bytes) and ends ok; `description` writes `$FLAIWHEEL_OUT/pr.md` (`## Summary` and a line, 44 bytes) and ends ok. Their output is shown in scenario 1 and mostly left out after it. No scripted agent records a finding or an outcome by command: there is no such command (SPEC §11).
+**Scripted agents.** `agents.json` holds, per goal name, a queue of scripts; the k-th run of a goal plays script k (SPEC §10.3). A `write` step whose path starts with `$FLAIWHEEL_OUT/` writes the run's delivered file there; any other path is in the run's workspace (the worktree for `code`, a copy for every other goal). Unless a scenario says otherwise, every scenario scripts: `spec` writes `$FLAIWHEEL_OUT/spec.md` (69 bytes) and ends ok; `code` writes `ok.txt`, commits "add ok.txt", runs `flaiwheel check tests` and ends ok; `review` writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` (28 bytes) and ends ok; `description` writes `$FLAIWHEEL_OUT/pr.md` (`## Summary` and a line, 44 bytes) and ends ok. Their output is shown in scenario 1 and mostly left out after it. No scripted agent records a finding by command: there is no such command (SPEC §11).
 
-**Skills** appear only as hint lines in a brief: the built-ins name `flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-pr` and `flaiwheel-decide`, each written `Use the flaiwheel:<name> skill.` and nothing else about it (no path, no description, no `Done when` echo). The scripted harness loads no skill; nothing about skills is in the journal or the state.
+**Skills** appear only as hint lines in a brief: the built-ins name `flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review` and `flaiwheel-pr`, each written `Use the flaiwheel:<name> skill.` and nothing else about it (no path, no description, no `Done when` echo). The scripted harness loads no skill; nothing about skills is in the journal or the state.
 
 Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by `…`); what a brief, a run's input files (`runs/<run>/inputs/`) and its delivered files (`runs/<run>/out/`) must say is asserted as facts. In every scenario every brief is at most 4096 bytes and has its Rules and How to end whole; a brief whose goal delivers files has an Outputs section naming `$FLAIWHEEL_OUT` and one line per file with its shape; a `code` brief has none.
 
@@ -42,8 +42,8 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 | a run planned by another goal's failure | `run.planned <run> <goal> from <failed goal>: <reason>` |
 | a run launched | `run.started <run> <goal> by <executor> (<harness>, worktree at <tree>)` for a `commits: true` goal; `(<harness>, copy at <tree>)` for any other, the tree it was copied at (the base's, T0, before the issue has a branch) |
 | a run ended | `run.ended ok` (`waiting`, `stuck`) |
-| the entries a reader writes at `end ok`, before `run.ended`, author `agent:<run>` | `finding.raised F<n> blocking\|note "<title>" at <diff>`, `finding.resolved F<n> at <diff>`, `outcome.recorded <outcome>` |
-| the reply to `flaiwheel end ok` | one line per reader entry (`raised F1 (blocking) at D1`, `resolved F1 at D2`, `recorded outcome accept`), then `ended ok (<subject>:<seq of run.ended>)` |
+| the entries a reader writes at `end ok`, before `run.ended`, author `agent:<run>` | `finding.raised F<n> blocking\|note "<title>" at <diff>`, `finding.resolved F<n> at <diff>` |
+| the reply to `flaiwheel end ok` | one line per reader entry (`raised F1 (blocking) at D1`, `resolved F1 at D2`), then `ended ok (<subject>:<seq of run.ended>)` |
 | a scripted `write` | `write <path as the script wrote it> (<n> bytes)` |
 
 **Facts:** each scenario also asserts a few facts directly, so a wrong golden can't hide a broken behaviour.
@@ -61,7 +61,7 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 | 7 | `story-agent-cannot-forge` | refused commands, a refused `end ok` and a findings file the goal doesn't deliver: none writes anything | same |
 | 8 | `story-time-stop` | run killed at the time limit, escalation approved | same |
 | 9 | `story-uncommitted-files` | an agent's check ignores uncommitted files | replaces `story-dirty-worktree-check` |
-| 10 | `triage-batch` | two triage subjects, each `outcome.json` from a copy at the base; a non-matching issue ignored | same |
+| 10 | `triage-batch` | two triage subjects, each answered with `comment.md` from a copy at the base and posted as one issue comment; a non-matching issue ignored | changed: a comment, no label |
 | 11 | `story-base-moves-clean` | base moves: tests rerun, review and approval hold | new |
 | 12 | `story-base-moves-conflict` | conflict: `code` resolves it, review and approval go round again | new |
 | 13 | `story-comments` | a person's PR comment: one rework, then wait for them | new |
@@ -190,7 +190,7 @@ Facts:
 - The coder's brief says `Use the flaiwheel:flaiwheel-build skill.` and nothing else about it (no `SKILL.md` path, no `Done when` line, no line of the skill's procedure), says it works in the issue's worktree and commits there, and has no Outputs section; its worktree has no `.claude/skills/flaiwheel-build/`. The spec writer's brief names `spec.md` under Outputs and says its copy is at the base.
 - The reviewer's brief says `Use the flaiwheel:flaiwheel-review skill.`, that it works in a throwaway copy at the diff's head and commits nothing, and has an Outputs line for `findings.json` with its shape and `You pass if no blocking finding is open after it.`; it names the spec as `runs/issue-1-r1/out/spec.md`. Its `inputs/history.md` has a line for `issue-1-r1` (`spec by writer`) and `issue-1-r2` (`code by coder`), and its brief names `history.md` but carries no History section; its `inputs/diff.patch` is the diff D1.
 - The PR body's writer's brief says `Use the flaiwheel:flaiwheel-pr skill.`, that it works in a copy at the diff's head and commits nothing, has an Outputs line for `pr.md`, and reads `diff.patch` first; its `inputs/diff.patch` is the diff D1 too.
-- No run's environment names the home's path (its `flaiwheel` shim in `runs/<run>/bin/` carries it), and none has `SSH_AUTH_SOCK` or a `GH_TOKEN`; every run has `FLAIWHEEL_OUT` set to its own `runs/<run>/out/`.
+- No run's environment names the home's path (its `flaiwheel` shim in `runs/<run>/bin/` carries it); otherwise it is the runner's environment as is, nothing removed; every run has `FLAIWHEEL_OUT` set to its own `runs/<run>/out/`.
 
 ---
 
@@ -490,7 +490,7 @@ issue-1:27 runtime run.planned issue-1-r5 review: due, stale (code changed: D1 �
 Facts:
 - Every refusal appended nothing: the owner's approval is `issue-1:9` right after the waiting at `issue-1:8`, and the reviewer's refused `end ok` left no entry between `run.started` (`issue-1:17`) and `finding.raised` (`issue-1:18`); the refused end did not end the run, which went on to write its file.
 - The coder's `findings.json` was ignored: `code` delivers no file, so `end ok` read nothing from `$FLAIWHEEL_OUT` and wrote no `finding.resolved`; the journal has none, F1 is still open, and the brief of `issue-1-r5` lists F1 in `inputs/findings.md` as open. Only a goal that delivers a `findings` file resolves findings, through its own file.
-- There is no agent command that writes `finding.raised`, `finding.resolved` or `outcome.recorded`, and no generic `record` command, so an agent writing a runtime entry is impossible by construction; the unit tests cover the entry point's author rules.
+- There is no agent command that writes `finding.raised` or `finding.resolved`, and no generic `record` command, so an agent writing a runtime entry is impossible by construction; the unit tests cover the entry point's author rules.
 
 ---
 
@@ -548,7 +548,7 @@ Facts: the PR's diff has only `ok.txt`; one `evidence tests` entry in the journa
 
 ### 10. triage-batch
 
-Issues #1 "Crash on start" and #2 "Make it purple", unlabelled. Issue #3 "Not mine", labelled `flaiwheel` and assigned to `someone-else`. `agents.json` for `outcome`: run 1 writes `$FLAIWHEEL_OUT/outcome.json` as `{"outcome":"accept","note":"Reproducible crash; clear enough to plan."}`, run 2 as `{"outcome":"wont-fix","note":"Colour is a matter of taste; not planned."}`; each then ends ok.
+Issues #1 "Crash on start" and #2 "Make it purple", unlabelled, with no comments. Issue #3 "Not mine", labelled `flaiwheel` and assigned to `someone-else`. `agents.json` for `answer`: run 1 writes `$FLAIWHEEL_OUT/comment.md` as `Thanks: I can reproduce the crash on start. A fix is welcome.` and a newline (62 bytes), run 2 as `Colour is a matter of taste, so this is not planned for now.` and a newline (61 bytes); each then ends ok.
 
 Steps: tick · tick · `owner: status`
 
@@ -558,37 +558,37 @@ issue-1:1 world observed issue #1 (no labels)
 issue-1:2 runtime subject.started triage "Crash on start" (issue #1, 2 goals pinned)
 issue-2:1 world observed issue #2 (no labels)
 issue-2:2 runtime subject.started triage "Make it purple" (issue #2, 2 goals pinned)
-issue-1:3 runtime run.planned issue-1-r1 outcome: due, never produced
-issue-2:3 runtime run.planned issue-2-r1 outcome: due, never produced
-issue-1:4 runtime run.started issue-1-r1 outcome by reviewer (scripted, copy at T0)
-  | write $FLAIWHEEL_OUT/outcome.json (72 bytes)
+issue-1:3 runtime run.planned issue-1-r1 answer: due, never produced
+issue-2:3 runtime run.planned issue-2-r1 answer: due, never produced
+issue-1:4 runtime run.started issue-1-r1 answer by writer (scripted, copy at T0)
+  | write $FLAIWHEEL_OUT/comment.md (62 bytes)
   | $ flaiwheel end ok
-  |   recorded outcome accept
-  |   ended ok (issue-1:6)
-issue-1:5 agent:issue-1-r1 outcome.recorded accept
-issue-1:6 agent:issue-1-r1 run.ended ok
-issue-1:7 runtime evidence outcome ok · accept (issue-1-r1)
-issue-1:8 runtime door.requested label issue-1/labelled/1
-issue-1:9 runtime door.finished label issue-1/labelled/1 ok · triage:accept, 1 comment
-issue-1:10 runtime subject.closed labelled
-issue-2:4 runtime run.started issue-2-r1 outcome by reviewer (scripted, copy at T0)
-…  outcome wont-fix; label triage:wont-fix
-issue-2:10 runtime subject.closed labelled
+  |   ended ok (issue-1:5)
+  |   news: none
+  | [agent issue-1-r1 exited 0]
+issue-1:5 agent:issue-1-r1 run.ended ok
+issue-1:6 runtime evidence answer ok · text H1 (issue-1-r1)
+issue-1:7 runtime door.requested comment issue-1/comment/1
+issue-1:8 runtime door.finished comment issue-1/comment/1 ok · 1 comment
+issue-1:9 runtime subject.closed comment
+issue-2:4 runtime run.started issue-2-r1 answer by writer (scripted, copy at T0)
+…  answer text H2; comment issue-2/comment/1 ok · 1 comment
+issue-2:9 runtime subject.closed comment
 
 $ flaiwheel tick
 nothing to do
 
 $ flaiwheel status
-issue-1  triage  closed labelled
-issue-2  triage  closed labelled
+issue-1  triage  closed comment
+issue-2  triage  closed comment
 ```
 
-The scripts are keyed by goal, so issue #2's run is the second run of `outcome` in the scenario's queue and plays script 2.
+The scripts are keyed by goal, so issue #2's run is the second run of `answer` in the scenario's queue and plays script 2.
 
 Facts:
-- Issue #1 has `triage:accept` and one comment carrying the note, #2 `triage:wont-fix`; no journal for issue #3 (it matches no policy: the wrong assignee for story, and it has labels, so not triage).
-- Each run worked in a copy at the base (`copies/issue-1-r1/`, `copies/issue-2-r1/`, at C0), since neither issue has a branch; no `worktrees/` folder exists, and both copies are gone. `outcome.json` is kept in each `runs/<run>/out/`.
-- The triage brief says `Use the flaiwheel:flaiwheel-decide skill.`, that its copy is at the base, and has one Outputs line for `outcome.json` with the outcomes it may choose (`accept`, `needs-info`, `duplicate`, `wont-fix`).
+- Issue #1 has one comment, the text of `runs/issue-1-r1/out/comment.md`, and #2 one comment, the text of `runs/issue-2-r1/out/comment.md`; neither issue's labels changed. No journal for issue #3 (it matches no policy: the wrong assignee for story, and it has labels, so not triage).
+- Each run worked in a copy at the base (`copies/issue-1-r1/`, `copies/issue-2-r1/`, at C0), since neither issue has a branch; no `worktrees/` folder exists, and both copies are gone. `comment.md` is kept in each `runs/<run>/out/`.
+- The triage brief has no skill line, says its copy is at the base, reads `issue.md` first (the issue's body and comments, quoted as data), and has one Outputs line for `comment.md`: plain text, posted as one comment on the issue. No journal has a `finding.*` entry.
 
 ---
 
@@ -783,7 +783,7 @@ $ flaiwheel policy explain story --paths migrations/001.sql
 story (13 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml overlay 1
 
  #  goal                producer                               on / needs                         makes     source
- 1  spec                by writer: spec.md (spec)                                                 text      story          skills: flaiwheel-spec
+ 1  spec                by writer: spec.md (text)                                                 text      story          skills: flaiwheel-spec
  2  spec-approved       approve owner                          on spec (hash)                     decision  story
  3  code                by coder: commits                      on spec-approved                   code      story          skills: flaiwheel-build
  4  tests               run tests                              on code (tree)                     decision  pr-delivery    rework code
@@ -906,3 +906,4 @@ Where SPEC leaves a printed format or a test detail open, this file takes the si
 - **`explain`'s producer column** is `by <executor as written>: commits` or `: <file> (<reader>)`, files comma-separated; skills go in the notes column as `skills: <names>`, notes separated by `; `.
 - **`resolve` from an agent** is a command that is neither agent nor owner (SPEC §10.5): `refused: resolve is not an agent command`, exit 3.
 - **A file in `$FLAIWHEEL_OUT` that the goal doesn't name** is ignored silently: `end ok` prints nothing about it and the file stays in `runs/<run>/out/`.
+- **The `comment` door's receipt prints `ok · 1 comment`** (round 2), and a closed triage subject's reason is the goal `comment`, as every `done` goal's name is.

@@ -1,6 +1,8 @@
 # flaiwheel v1: specification
 
-Status: draft; rewritten 2026-12-07 to one vision (ADR goals-not-capabilities, home-repo rulings). Ahead of the code: see NOTES.md, Code behind SPEC.
+Status: draft; rewritten 2026-12-07 to one vision (ADR goals-not-capabilities, home-repo rulings); amended 2026-12-07, round 2 (triage answers with a comment, `spec.md` is plain text, runs as the user, client repos later). Ahead of the code: see NOTES.md, Code behind SPEC.
+
+flaiwheel takes an issue through a policy: a graph of goals, each of which must become true. An AI does a goal under the executor the goal names, in the issue's worktree when it commits and in a throwaway copy when it doesn't, and hands back delivered files; flaiwheel does the rest. Everything that happens is written to the issue's journal, kept in the state, outside the home. [GLOSSARY.md](GLOSSARY.md) explains these words in plain language; §2 defines them exactly.
 
 This is the contract v1 is built against. When code and this file disagree, this file wins. The rulings and their reasons are in [decisions/](wiki/decisions/): chiefly [goal-policies.md](wiki/decisions/goal-policies.md), [home-repo.md](wiki/decisions/home-repo.md) and the newest, [goals-not-capabilities.md](wiki/decisions/goals-not-capabilities.md), which wins where they differ. This file says only what to build. If something here is ambiguous, pick the simplest reading, write it down in `NOTES.md`, and carry on. The readings this rewrite took are listed at the end.
 
@@ -14,14 +16,15 @@ flaiwheel moves a piece of work from a tracker issue to a merged pull request. A
 - the goal grammar: `extends`, `without`, team overlays, goal states, graph order, pinning;
 - built-in policies: `pr-delivery` (a base), `story`, `hotfix`, `triage`;
 - executors, named per home in `repo.yaml`, each a harness and model or an ordered list of other executors (fallback); built-in policies name `coder`, `reviewer` and `writer`;
-- what an agent goal delivers: commits (`commits: true`, in the issue's worktree) and/or files (each read by a reader: `text`, `spec`, `findings`, `outcome`); every other agent run works in a throwaway copy;
+- what an agent goal delivers: commits (`commits: true`, in the issue's worktree) and/or files (each read by a reader: `text`, `findings`); every other agent run works in a throwaway copy;
 - skills: the method an agent follows, named by a goal as a hint and loaded by the harness; flaiwheel ships its own as a plugin (§10.6);
 - harnesses: `scripted` (deterministic, for tests) and `claude`;
-- a home: the repo `flaiwheel init` ran in, with optional nested repos it reads; state outside every repo;
+- a home: the repo `flaiwheel init` ran in, with optional nested repos it only reads; state outside every repo;
+- AI steps run as the user: the user's environment and harness configuration as is, plus flaiwheel's plugin, hooks and denies (§10.3);
 - a local tracker, a local forge and a local git remote, so everything runs offline;
 - `init`, `policy explain`, `policy check`, `policy match`, `policy migrate`.
 
-**Not in v1:** fan-out (epics and slices; the `slices` reader exists for it, outside the contract); always-on policies (learning, simplification); repo observations; `rerun` and `waive`; executor `presence`, `background` and `notify`; `inherit` in team files; named approvers; stories that change a nested repo (§3.2); the calls left open in the goal-policies ADR (D, I, N, P). Code must not decide these by accident.
+**Not in v1:** fan-out (epics and slices; the `slices` reader exists for it, outside the contract); always-on policies (learning, simplification); repo observations; `rerun` and `waive`; executor `presence`, `background` and `notify`; `inherit` in team files; named approvers; stories that change a nested repo (§3.2); triage as a conversation (answering again on new issue comments); the calls left open in the goal-policies ADR (D, I, N, P). Code must not decide these by accident.
 
 ## 2. Words
 
@@ -38,12 +41,12 @@ One name per thing. Code, CLI, journal and docs use these and no others.
 | **producer** | who makes a goal true: an agent (`by`), a check (`run`), a person (`approve`), a door (`door`) or the world (`observe`). |
 | **executor** | who runs an agent goal: a harness and a model, or an ordered list of other executors. Named by `by:`. |
 | **delivered file** | a file an agent goal makes, named in its `files:`, written to `$FLAIWHEEL_OUT`. Per run, never overwritten. |
-| **reader** | the module that validates a delivered file and turns it into evidence or journal entries: `text`, `spec`, `findings`, `outcome`, `slices`. |
+| **reader** | the module that validates a delivered file and turns it into evidence or journal entries: `text`, `findings` (and `slices`, for fan-out). |
 | **copy** | a throwaway repository a run works in when its goal doesn't commit: the issue's head (or the base), its own refs, no remote, no hooks, no path back to any clone of the owner's. |
 | **evidence** | a journal entry that says a goal held or failed, at which versions. |
 | **version** | the id of a goal's product: a diff id, a tree id, a commit, a text hash, a decision, a receipt, a fact. |
 | **stale** | evidence whose versions are no longer the current ones. |
-| **door** | an outward effect: push, open a PR, mark it ready, label an issue. Keyed, with a receipt. |
+| **door** | an outward effect: push, open a PR, mark it ready, comment on an issue. Keyed, with a receipt. |
 | **check** | a command from the repo's config, run on a tree. |
 | **skill** | how an agent does its work: a Claude Code skill, named by a goal's `skills:` as a hint in the brief and loaded by the harness. A skill never changes where a run works or what it delivers. |
 | **brief** | what a run is told when it starts: a short map built by code from the journal, naming the input files the run reads and the files it delivers (§10.2). |
@@ -62,7 +65,7 @@ Everything flaiwheel reads from the home lives in `.flaiwheel/`:
 
 ```
 .flaiwheel/
-  repo.yaml          owner, base, remote, tracker, forge, checks, executors, mcp, visibility, repos
+  repo.yaml          owner, base, remote, tracker, forge, checks, executors, visibility, repos
   policies/*.yaml    the home's own policies (optional; built-ins are always there)
   team.yaml          overlays (optional)
 ```
@@ -81,12 +84,11 @@ executors:
   sonnet:  { harness: claude, model: sonnet }
   default: sonnet
   coder:   [opus, sonnet]
-mcp: none
 ```
 
 **Executors.** Each entry under `executors:` is a definition `{ harness, model? }`, or the name of another executor, or an ordered list of names. `by: <name>` resolves to the entry of that name; a name the home doesn't define falls back to `default`. A list is a fallback: at launch the first entry whose harness is available runs; a run never switches executor mid-run. `run.started` records which one ran: `executor` is the goal's `by:` name as written, and `harness` and `model` are the definition's that ran, after aliases, `default` and fallback (a `coder: [opus, sonnet]` run that fell back records `coder`, `claude`, `sonnet`; a `reviewer` the home doesn't define records `reviewer` and `default`'s harness and model). Briefs, `status` and `history.md` print that name. Executors are set only here, reviewed with the home: there is no per-machine override. Choosing executors is the owner's job; flaiwheel doesn't compare model families.
 
-**`mcp`:** `none` (default: no MCP server reaches a run) or `project` (the harness loads MCP servers as it would on its own). One setting for every run.
+There is no setting for MCP servers, plugins or the harness's own settings: every run uses the user's, as is (§10.3).
 
 What a run may touch never follows from its executor: it follows from what its goal delivers (§10.1).
 
@@ -96,26 +98,21 @@ A home may declare nested repos. flaiwheel never clones them: the owner does.
 
 ```yaml
 repos:
-  client-api: { path: ./client-api, remote: origin, base: main, checks: { tests: npm test }, access: write, visibility: private }
-  reference:  { path: ./reference, access: read }
+  client-api: { path: ./client-api, remote: origin, base: main, checks: { tests: npm test }, visibility: private }
+  reference:  { path: ./reference }
 ```
 
-- `path` is relative, inside the home root, outside `.flaiwheel/` and `.git/`, and overlaps neither the tracker's folder nor another repo. `remote` defaults to `origin`, `base` to `main`, `checks` to `{}`, `visibility` to `private`. `access` is required.
+- `path` is relative, inside the home root, outside `.flaiwheel/` and `.git/`, and overlaps neither the tracker's folder nor another repo. `remote` defaults to `origin`, `base` to `main`, `checks` to `{}`, `visibility` to `private`, `access` to `read`.
+- `access: write` is reserved for the stories that change a nested repo (§3.2). In v1 it is refused at load (§4.2) and by `policy check`: `repo <name>: access: write is not in v1; stories change the home only`.
 - The home is repo `home`: `open` unless `repo.yaml` sets `visibility`, with the top-level `remote`, `base` and `checks`. `home` can't be declared under `repos:`.
 - On disk, before every tick and in `policy check`: the folder is a git repo of its own, its real path is inside the home, the declared remote and base exist, the home ignores it (`.gitignore` or `.git/info/exclude`), and it ignores `.flaiwheel/`. Any problem refuses the tick before it reads or writes anything (`refused to tick: <problem>`, one line each, exit 1).
-- Every agent run gets a read-only copy of each nested repo at its base (§10.1). That is the only way a nested repo reaches a run.
-- **Built model:** stories change the home only. The spec decides the repos (the `spec` reader, §5): no `repos:`, or `repos: [home]`, means the home; a name that isn't declared or is `access: read` is refused; a declared `access: write` nested repo is refused too, until the design below lands.
+- **v1 changes the home only.** Every story's commits, branch and PR are the home's. Every agent run gets a read-only copy of each nested repo at its base (§10.1); that is the only way a nested repo reaches a run.
 
-### 3.2 Open: decided, design pending
+### 3.2 Later, and open
 
-The owner has ruled these ([home-repo.md](wiki/decisions/home-repo.md); NOTES.md, Rulings 2026-12-06, the home repo); each needs a kernel design, and an ADR, before code. Until then a spec naming a write nested repo is refused (§3.1).
+Stories that change a client repo are not in v1; they will be designed together in one ADR ([home-repo.md](wiki/decisions/home-repo.md) lists the rulings it starts from).
 
-- **Per-repo products** (H10). One goal graph; `code` becomes a map `{ <repo>: diff+tree }`; one `commits: true` run sees every repo's worktree; `tests` runs each repo's checks; one review over every diff; `pr` crosses once per repo (keys `<subject>/pr/<repo>/<n>`); staleness per repo. A change in the kernel's version comparison: a grammar change.
-- **No landing order** (H11). Each repo's PR opens, is marked ready and is observed on its own; `merged` holds when every PR has merged.
-- **A story folder** (H14). A `commits: true` run works in `<state>/worktrees/<subject>/{home,<repo>,…}`, every repo on one branch.
-- **The spec committed in the home** (H7) on the story's home branch and accepted in the home PR (who commits it is not ruled), and the client-facing parts of H15: a branch `<N>-<slug>` in every repo, a home PR linking the client PRs, one issue comment linking every PR.
-
-**Open, not decided:** whether a `commits: true` run in the home's worktree may reach the nested clones through the home's path (H12; read goals are settled by copies); whether the derived wall leaves out the home-derived terms when the private repo is the home (H9); the config folder (`.flaiwheel/` or `.agents/`); where `<N>-<slug>`'s slug comes from; one `pr.md` per repo or one shared; `spec-approved` as an observation of the home PR's approval (H16); GitHub and GitLab adapters; the disk cost of a copy per run (measure on a live run).
+**Open for v1:** whether the derived wall leaves out the home-derived terms when the home itself is `private` (H9); GitHub and GitLab adapters; the disk cost of a copy per run (measure on a live run).
 
 ## 4. Policies
 
@@ -139,9 +136,9 @@ Goal level: one of `by` · `run` · `approve` · `door` · `observe`, plus `on`,
 | `needs` | order only. Writing both `on: x` and `needs: [x]` is a warning. |
 | `rework` | the goal planned when this one fails: `rework: code`. |
 | `if` (goal) | false: the goal is **off** (§7.1). Evaluated on every tick. |
-| `with` | params for the producer, checked against its module's schema. On a `by:` goal it holds reader params only (`outcomes:` for `outcome`); on a door, observation or trigger, that module's params. |
+| `with` | params for the producer, checked against its module's schema. On a `by:` goal it holds reader params only (no v1 reader takes any); on a door, observation or trigger, that module's params. |
 
-A `by:` goal delivers something: `commits: true`, at least one file, or both. Its product kind follows from what it delivers (§5). `commits`, `files`, `skills` and `do` on any other producer are refused.
+A `by:` goal delivers something, in one of two shapes: `commits: true`, with optional text files; or files only (text files and/or one `findings` file). Its product kind follows from what it delivers (§5). `commits`, `files`, `skills` and `do` on any other producer are refused.
 
 `if:` expressions: `atom`, `atom <cmp> number`, `not expr`, or a list (AND). There is no OR; two overlays adding the same goal give OR.
 
@@ -151,7 +148,7 @@ Loading turns files into one flat goal graph. The kernel only ever sees that gra
 
 1. Resolve `extends`: a child's goal entry replaces the parent's whole, in the parent's position; child `limits` keys replace the parent's. Then apply `without`.
 2. Apply overlays from `team.yaml`, in file order. An overlay is skipped whole for a policy when any goal it hooks into is missing there (`explain` names the missing hook). Overlays only tighten: goals merge by name, `needs`, `on`, `skills` and list params of doors and observations take the union, a `do:` text is appended as its own paragraph after the goal's, producers (the executor name included) must match (else the load fails), limits take the minimum. An overlay may not change `commits`, `files` or a reader's `with:` on an existing goal: that changes what the goal delivers, and is refused as `loosens`. A goal the overlay adds may set them freely.
-3. Refuse the graph if: a goal has zero or two producers; there is a cycle; a goal is dangling (nothing needs it and no `done` reaches it); a `by:` goal delivers nothing; a `by:` goal mixes product kinds (more than one of `commits: true`, a `findings` file, an `outcome` file); a `rework` goal neither has `commits: true` nor produces what the failed goal is `on:`; an `on:` points at a kind the producer can't consume; an overlay loosens; an unknown module, check, reader or `with:` key is named, or a reader param for a reader the goal doesn't deliver; a `by:` name resolves to no executor (not defined and no `default`), or an executor list names an unknown executor or loops; a nested repo fails its checks (§3.1).
+3. Refuse the graph if: a goal has zero or two producers; there is a cycle; a goal is dangling (nothing needs it and no `done` reaches it); a `by:` goal delivers nothing; a `by:` goal mixes product kinds (`commits: true` with a `findings` file, or two `findings` files); a `rework` goal neither has `commits: true` nor produces what the failed goal is `on:`; an `on:` points at a kind the producer can't consume; an overlay loosens; an unknown module, check, reader or `with:` key is named, or a reader param for a reader the goal doesn't deliver; a `by:` name resolves to no executor (not defined and no `default`), or an executor list names an unknown executor or loops; a nested repo fails its checks or declares `access: write` (§3.1).
 4. Warn if: `without` removes more than a third of the parent; `on: x` and `needs: [x]` are both written; an overlay applies to no policy.
 
 Skill names are not checked at load: a skill is a hint, and the harness resolves it (§10.6).
@@ -186,7 +183,7 @@ policy: story
 extends: pr-delivery
 starts: { issue: { labels: [flaiwheel], assignee: owner } }
 goals:
-  spec:          { by: writer, files: { spec.md: spec }, skills: [flaiwheel-spec] }
+  spec:          { by: writer, files: [spec.md], skills: [flaiwheel-spec] }
   spec-approved: { approve: owner, on: spec }
   code:          { by: coder, commits: true, on: spec-approved, skills: [flaiwheel-build] }
 ```
@@ -202,9 +199,9 @@ limits: { rework: 1, time: 30m }
 policy: triage
 starts: { issue: { unlabelled: true } }
 goals:
-  outcome:  { by: reviewer, files: { outcome.json: outcome }, with: { outcomes: [accept, needs-info, duplicate, wont-fix] }, skills: [flaiwheel-decide] }
-  labelled: { door: label, on: outcome }
-done: [labelled]
+  answer:  { by: writer, files: [comment.md] }
+  comment: { door: comment, on: answer }
+done: [comment]
 limits: { rework: 0, time: 30m }
 ```
 
@@ -214,7 +211,11 @@ Graph order for `story`: spec, spec-approved, code, tests, review, description, 
 
 `description` is the PR body, `pr.md`, written under the `flaiwheel-pr` skill once the review holds. It reads the code as a diff, so a clean merge of the base keeps it and a rework rewrites it. A policy that redefines `pr` keeps `on: description` or drops the goal with `without: [description]`; a `pr` on nothing leaves `description` dangling (§4.2).
 
-`spec` and `outcome` run before the issue has a branch: their copy is taken at the base (§10.1).
+`spec.md` is plain text, read by `text`: which repos a story changes is not the spec's to say in v1 (§3.1).
+
+`triage` answers a new unlabelled issue once: `answer` reads the issue and its comments (`issue.md`, §10.2) and writes `comment.md`, plain text, and the `comment` door posts it as one comment on the issue. It names no skill. Answering again when people reply is not in v1 (§1).
+
+`spec` and `answer` run before the issue has a branch: their copy is taken at the base (§10.1).
 
 ## 5. Vocabulary in v1
 
@@ -223,9 +224,9 @@ Each entry is a module with a fixed interface. Adding one changes neither the ke
 | Kind | v1 entries | A module declares |
 |---|---|---|
 | trigger | `issue` | params; the subject id; the sensor it needs |
-| reader | `text`, `spec`, `findings`, `outcome` (and `slices`, for fan-out) | the file's shape (a schema), and the Outputs text the brief gives for it (§10.2); how it validates (pure, with a view for what only IO can answer); the product kind and evidence rule; the journal entries it turns the file into; its `with:` schema |
+| reader | `text`, `findings` (and `slices`, for fan-out) | the file's shape (a schema), and the Outputs text the brief gives for it (§10.2); how it validates (pure, with a view for what only IO can answer); the product kind and evidence rule; the journal entries it turns the file into; its `with:` schema |
 | check | any name in `repo.yaml` `checks` | (the command is repo config) |
-| door | `open-pr`, `update-branch`, `mark-ready`, `label` | params schema; key; replay lookup; product; whether it touches the worktree |
+| door | `open-pr`, `update-branch`, `mark-ready`, `comment` | params schema; key; replay lookup; product; whether it touches the worktree |
 | observation | `pr-merged`, `pr-comments-resolved` | sensor; how a value maps to holds, failed or pending (`pr-merged`: pending until merged; `pr-comments-resolved`: failed while a comment is open) |
 | predicate | `paths`, `only-paths`, `labels`, `size`, `policy`, `extends` | args; pure over the journal |
 
@@ -234,12 +235,10 @@ Each entry is a module with a fixed interface. Adding one changes neither the ke
 | Reader | File shape | Validates | Becomes | Evidence |
 |---|---|---|---|---|
 | `text` | any text | it exists and is not empty | — | text: its sha256 |
-| `spec` | markdown, with optional front matter `repos: [<repo>…]` | every repo named is declared, the home or `access: write`; a write nested repo is refused until §3.2 lands | — | text: its sha256 |
 | `findings` | `{ "raised": [{ "title", "blocking" }], "resolved": ["<fid>"] }` | each resolved id is open; titles are one line | `finding.raised` (fid `F<n>`, numbered by flaiwheel), `finding.resolved`, both at the run's diff | decision: ok iff no blocking finding is open after it |
-| `outcome` | `{ "outcome", "note" }` | the outcome is one of `with: { outcomes }`; a note is there | `outcome.recorded` | decision: the outcome |
 | `slices` | the slices table (fan-out) | the fan-out table rules | — | text |
 
-A goal with several text files (`text`, `spec`, `slices`) has one text product: one sha256 over the files in order (one file: its bytes; several: `<name>\n<length>\n<bytes>` each). Beside `commits: true`, a `findings` or an `outcome` file, text files are delivered and validated, and their hashes go in the evidence's detail; the product is the goal's main kind.
+A goal with several text files (`text`, `slices`) has one text product: one sha256 over the files in order (one file: its bytes; several: `<name>\n<length>\n<bytes>` each). Beside `commits: true` or a `findings` file, text files are delivered and validated, and their hashes go in the evidence's detail; the product is the goal's main kind.
 
 **Products and views:**
 
@@ -248,12 +247,12 @@ A goal with several text files (`text`, `spec`, `slices`) has one text product: 
 | a `commits: true` goal | code | the branch's diff id and tree id | decision / text |
 | a goal delivering text | text | sha256 of its text files | **diff** (code) |
 | a goal delivering `findings` | decision | its evidence entry | **diff** |
-| a goal delivering `outcome` | decision | the recorded outcome | **diff** (code) |
 | check | decision | its evidence entry | **tree** |
 | `approve` | decision | the `decided` entry | **diff** (code), hash (text) |
 | `open-pr` | receipt | the head commit it pushed | **hash** (text: the PR body); implied: the branch **head** |
 | `update-branch` | receipt | the base it merged | **tree**, and `base` |
-| `mark-ready`, `label` | receipt | its `door.finished` | decision |
+| `mark-ready` | receipt | its `door.finished` | decision |
+| `comment` | receipt | its `door.finished` | **hash** (text: the comment) |
 | observation | fact | the observed value | — |
 
 The **code** product is read from the branch, whoever moved it: a `commits: true` run's commit and `update-branch` both change it.
@@ -294,13 +293,12 @@ Append rules, carried from the prototype: an `O_EXCL` lock file (50 retries, 20 
 | `escalated` | runtime | `{ reason, goal? }` |
 | `finding.raised` | agent | `{ fid, blocking, title, diff }` — from a delivered `findings` file |
 | `finding.resolved` | agent | `{ fid, diff }` — from a delivered `findings` file |
-| `outcome.recorded` | agent | `{ outcome, note }` — from a delivered `outcome` file |
 | `question.asked` | agent | `{ question }` |
 | `run.ended` | agent | `{ status: ok \| waiting \| stuck, handoff?, files? }` (`stuck` needs a note; `handoff`: the path of `runs/<run>/handoff.md` when the run wrote to it, §10.7; `files`: each delivered file's sha256, on `ok`) |
 | `decided` | owner | `{ goal, verdict: approve \| reject, versions }` (`goal` may be `escalation`) |
 | `answered` | owner | `{ text }` |
 
-`finding.raised`, `finding.resolved` and `outcome.recorded` are written by `flaiwheel end ok` from the run, after the reader passed and before `run.ended`, so they are attested through the run. They are valid only for a run whose goal delivers a file with that reader; no agent command writes them.
+`finding.raised` and `finding.resolved` are written by `flaiwheel end ok` from the run, after the reader passed and before `run.ended`, so they are attested through the run. They are valid only for a run whose goal delivers a `findings` file; no agent command writes them.
 
 `class` on `evidence` is `computed` (a check) or `attested` (an agent's run). Door, approval and observation evidence have their own kinds, so their class is the kind.
 
@@ -349,7 +347,7 @@ Written in no policy:
 
 | Event | Effect |
 |---|---|
-| a run ended `ok` | `record_evidence` for its goal: `commits: true` → the branch's diff and tree (nothing committed: failed, `nothing committed`); text files → their hash from `run.ended.files`; `findings` → ok if no open blocking finding at its diff; `outcome` → its outcome |
+| a run ended `ok` | `record_evidence` for its goal: `commits: true` → the branch's diff and tree (nothing committed: failed, `nothing committed`); text files → their hash from `run.ended.files`; `findings` → ok if no open blocking finding at its diff |
 | a run ended `stuck`, or `run.stopped` | escalate |
 | a run crashed | plan the same goal again; the second crash in a row for one goal escalates |
 | a run ended `waiting` after `question.asked` | wait for `answered`, then plan the same goal again |
@@ -372,7 +370,7 @@ Every crossing writes `door.requested` before the effect and `door.finished` aft
 | `open-pr` | wall scan (§8.1); push the branch head commit to `story/<subject>` (never force); open a draft PR if none, else push and set its body. The body is the text of the goal it is `on:` (`pr.md`), then `---`, `Closes #<n>.` and a line naming the subject; without that text, the footer alone; for a `private` repo, `pr.md` alone. Its receipt names the pushed commit's tree. | a PR for the subject with the body it would set, and the remote branch at the head commit | no |
 | `update-branch` | fetch base; merge it into the branch; push. Already contains base: ok, no change. Conflict: abort the merge, fail with the conflicting files. | the branch contains the base sha | yes |
 | `mark-ready` | mark the PR ready | the PR is ready | no |
-| `label` | add `triage:<outcome>` and one comment with the outcome's note | the label is there | no |
+| `comment` | post the text of the goal it is `on:` (`comment.md`) as one comment on the issue | a comment on the issue with that text | no |
 
 A door that fails writes `door.finished { ok: false, result }`; the result is in the rework brief's Rework list and its `rework.md`.
 
@@ -413,7 +411,7 @@ The brief is a short map, not a container. `runs/<run>/brief.md` is built by cod
 
 | File | Holds | Written for |
 |---|---|---|
-| `issue.md` | the issue's number and title, then its labels and body quoted with `>`, headed as data | every run |
+| `issue.md` | the issue's number and title, then its labels, body and comments (each with its author) quoted with `>`, headed as data | every run |
 | `rework.md` | what caused this round, one `##` section per cause: a failed check (its full log path and its last 100 lines, at most 16 KB), a failed door's result, the owner's note on a rejection, each open PR comment in full with its author, quoted as data, each open finding the run must fix | a rework, retry or rejection; a run reviewing a diff a rework produced: the causes of that rework (so the review sees the PR comment too) |
 | `findings.md` | every open finding of the subject: id, blocking or note, the diff it was raised at, its whole title | a goal that delivers `findings`; any run with open findings to fix |
 | `handoff.md` | a copy of this run's handoff seed: the latest handoff of this goal (§10.7) | a run whose goal has an earlier handoff |
@@ -489,7 +487,7 @@ Commands (none pushes, opens a PR or approves): flaiwheel brief | status | news 
 Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.
 ```
 
-A `commits: true` rework brief is the same shape: `Use the flaiwheel:flaiwheel-build skill.`, `You work in <state>/worktrees/issue-1, the issue's worktree on branch story/issue-1: commit your work there.`, `rework.md` first in the reading order, its causes under Rework, no Outputs section (it delivers no file), and How to end with its commit and checks. A triage brief says its copy is at the base and has one Outputs line for `outcome.json` with the outcomes it may choose.
+A `commits: true` rework brief is the same shape: `Use the flaiwheel:flaiwheel-build skill.`, `You work in <state>/worktrees/issue-1, the issue's worktree on branch story/issue-1: commit your work there.`, `rework.md` first in the reading order, its causes under Rework, no Outputs section (it delivers no file), and How to end with its commit and checks. A triage brief has no skill line, says its copy is at the base, reads `issue.md` first, and has one Outputs line for `comment.md`: plain text, posted as one comment on the issue.
 
 ### 10.3 Executors and harnesses
 
@@ -504,15 +502,19 @@ interface Harness {
 **Launch picks the executor.** `by:` resolves through `executors:` (§3) to a list of definitions, in order; the first whose harness is built and available runs. If none is, the launcher prints `cannot launch <run>: no executor can run <goal> (<entry>: <reason>; …)` and the run stays planned. `run.started` names the `by:` name and the harness and model that ran (§3).
 
 - **scripted:** plays `agents.json`: per goal, a queue of scripts; the k-th run of a goal plays script k; none left → `end ok` with nothing done, which only a goal that delivers no file survives (a goal that delivers files would be refused at `end ok` and exit without `run.ended`, a crash), so a test scripts every run of a goal that delivers files. Steps: `cli`, `write`, `commit`, `sh`, `sleep`, `exit`. A `write` path starting `$FLAIWHEEL_OUT/` is written in the run's `out/` folder, any other path in its workspace. Each step prints one line, indented `  | ` between the tick's lines: `write <path as the script wrote it, not expanded> (<n> bytes)`, `commit "<message>"`, `$ <command>` then its output indented once more, `sleep <ms> ms`; then `[agent <run> exited <n>]` or `killed at the run time limit (<ms> ms)`. Runs as a child process and inside the tick, so the launcher does the reconciler's job for it: it enforces `time` (kill, then `run.stopped`) and records `run.crashed` when the child exits without `run.ended`. It loads no skill; the brief's lines are the same.
-- **claude:** `claude -p` with the brief, `--output-format stream-json --verbose`, the tool policy below as flags, `--plugin-dir` flaiwheel's plugin (§10.6), `--model` from the executor, `--strict-mcp-config` unless `mcp: project`, the calling session's `CLAUDECODE`/`CLAUDE_CODE_*` variables removed, `--settings` with flaiwheel's hooks only (§10.8). Detached with a pid file; the reconciler enforces `time`; `flaiwheel end` kills the run's process tree. It loads the checkout's own `CLAUDE.md`, `.claude/skills` and settings and the user's skills and plugins, as Claude Code does on its own.
+- **claude:** `claude -p` with the brief, `--output-format stream-json --verbose`, the tool policy below as flags, `--plugin-dir` flaiwheel's plugin (§10.6), `--model` from the executor, the calling session's `CLAUDECODE`/`CLAUDE_CODE_*` variables removed, `--settings` with flaiwheel's hooks only (§10.8). Detached with a pid file; the reconciler enforces `time`; `flaiwheel end` kills the run's process tree. It loads the checkout's own `CLAUDE.md`, `.claude/skills` and settings and the user's skills, plugins, MCP servers and settings, as Claude Code does on its own.
+
+**AI steps run as the user.** A run gets the user's environment and harness configuration (MCP servers, plugins, settings) as is. flaiwheel adds only its plugin (§10.6), its hooks (§10.8), the doors list and the path denies below.
 
 **One tool policy for every run.** Authority over tools is set by the harness and the workspace, never by parsing shell text, and it is the same for every goal: there are no per-goal knobs. A run has any shell inside its checkout (claude: `--dangerously-skip-permissions`).
 
 - **The doors list**, denied to every run: `Bash(git push:*)`, `Bash(git remote:*)`, `Bash(gh:*)`, `Bash(curl:*)`, `Bash(wget:*)`, `Bash(ssh:*)`, `Bash(scp:*)`, `Bash(rsync:*)`, `Bash(nc:*)`, and `WebFetch`, `WebSearch` (claude: `--disallowedTools`, one argument each). Outward effects are doors' (§8); the brief's Rules say so and why (§10.2).
 - **No writes outside the checkout except `$FLAIWHEEL_OUT`.** The file tools (`Edit`, `Write`, `NotebookEdit`) are denied, by path, on the home and every nested repo's clone, the state's `journals/`, `forge/` and `worktrees/` (for a copy run) and the run folder's `bin/` and `pid`. A path rule is written `//<real path>/**` (a single slash is not honoured; a home under a symlink, `/tmp` → `/private/tmp`, would otherwise miss); an `Edit` rule also covers `Write` and shell writes Claude Code attributes to that path.
-- **The env** drops `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `NPM_TOKEN`, `NODE_AUTH_TOKEN` and `AWS_*` for every run, and doesn't name the home: the run's `flaiwheel` shim carries it.
+- **The env** is the user's, nothing removed, except that it doesn't name the home: the run's `flaiwheel` shim carries it.
 
-**A best-effort guard, as §10.5.** A deny rule matches only a command that starts with its prefix (also after `env`, `cd … &&` or `timeout`); `git -C x push`, `sh -c`, an interpreter or an alias match none, and whether deny rules hold under `--dangerously-skip-permissions` is to be confirmed by a live run. What holds whatever a run executes is its placement: a copy has no remote and no path back, so a push from it has nowhere to go and nothing it does reaches another issue or the owner's clone; only its declared files are read back, through their readers. A `commits: true` run works in the worktree, which shares the home clone's remote; its doors are the deny list, the dropped credentials and the brief.
+**A best-effort guard, as §10.5.** A deny rule matches only a command that starts with its prefix (also after `env`, `cd … &&` or `timeout`); `git -C x push`, `sh -c`, an interpreter or an alias match none, and whether deny rules hold under `--dangerously-skip-permissions` is to be confirmed by a live run. What holds whatever a run executes is its placement: a copy has no remote and no path back, so a push from it has nowhere to go and nothing it does reaches another issue or the owner's clone; only its declared files are read back, through their readers. A `commits: true` run works in the worktree, which shares the home clone's remote; its doors are the deny list and the brief.
+
+flaiwheel guarantees outside actions only through its doors and these denies. An AI with the user's MCP servers or credentials can act through them; that is the user's configuration, not flaiwheel's.
 
 The run's env: `FLAIWHEEL_STATE`, `FLAIWHEEL_RUN`, `FLAIWHEEL_SUBJECT`, `FLAIWHEEL_BRIEF`, `FLAIWHEEL_OUT`; a `flaiwheel` shim first on PATH.
 
@@ -522,7 +524,7 @@ Every reply to an agent ends with `news: N new since seq S (kind, …)` or `news
 
 ### 10.5 Authority
 
-- `FLAIWHEEL_RUN` set: the caller is `agent:<run>`, for a live run only. Agent commands only (`handoff` among them, for every run). The journal kinds a reader writes (`finding.*`, `outcome.recorded`) come only from `end ok`, and only for a goal that delivers that reader's file.
+- `FLAIWHEEL_RUN` set: the caller is `agent:<run>`, for a live run only. Agent commands only (`handoff` among them, for every run). The journal kinds a reader writes (`finding.*`) come only from `end ok`, and only for a goal that delivers that reader's file.
 - `FLAIWHEEL_RUN` unset: the caller is the owner. Owner commands only.
 - `world` and `runtime` entries are written only by the runtime.
 - Anything else: exit 3 and nothing is written. An owner command from a run prints `refused: <command> is an owner command`; an agent command from the owner `refused: <command> is an agent command`; from a run, a command that is neither `refused: <command> is not an agent command` (from the owner, an unknown command is a usage error, exit 2).
@@ -546,8 +548,9 @@ A skill is a Claude Code skill: `SKILL.md` with frontmatter `name` and `descript
 | `flaiwheel-build` | `pr-delivery`'s and `story`'s `code` |
 | `flaiwheel-review` | `pr-delivery`'s `review` |
 | `flaiwheel-pr` | `pr-delivery`'s `description` |
-| `flaiwheel-decide` | `triage`'s `outcome` |
 | `review-security` | none; an overlay adds it to `review` (`review: { skills: [review-security] }`) or to a goal of its own |
+
+`triage`'s `answer` names no skill.
 
 **Skill words, the flaiwheel way.** A skill may be written for a person at a terminal. The brief's Rules map its phrases, and say the Rules outrank any skill:
 
@@ -610,9 +613,9 @@ A hook that fails lets the call through (Claude Code's rule): the Stop hook allo
 | `flaiwheel check <name>` | run a check now on the committed head (§9) |
 | `flaiwheel ask <question>` | ask the owner; then end `waiting` |
 | `flaiwheel handoff <section> <text>` | rewrite one section of the run's handoff in place (§10.7) |
-| `flaiwheel end ok \| waiting \| stuck [--note]` | end the run, once; refused while the handoff is over 8 KB. `end ok` reads each delivered file through its reader first: any problem refuses it (exit 3, each problem listed with the file's path and shape, nothing written); else it writes the reader's entries and `run.ended`, and replies one line per reader entry (`raised F1 (blocking) at D1`, `resolved F1 at D2`, `recorded outcome accept`), then `ended ok (<subject>:<seq of run.ended>)`. The note is the run's line in later runs' `history.md` (§10.2) |
+| `flaiwheel end ok \| waiting \| stuck [--note]` | end the run, once; refused while the handoff is over 8 KB. `end ok` reads each delivered file through its reader first: any problem refuses it (exit 3, each problem listed with the file's path and shape, nothing written); else it writes the reader's entries and `run.ended`, and replies one line per reader entry (`raised F1 (blocking) at D1`, `resolved F1 at D2`), then `ended ok (<subject>:<seq of run.ended>)`. The note is the run's line in later runs' `history.md` (§10.2) |
 
-There is no command for an agent to cross a door, and none to raise or resolve a finding or record an outcome: those are delivered files (§10.1). `why` says what a door waits for:
+There is no command for an agent to cross a door, and none to raise or resolve a finding: those come from delivered files (§10.1). `why` says what a door waits for:
 
 ```
 pr: blocked
@@ -640,8 +643,7 @@ A tick with nothing new appends nothing and prints `nothing to do`. It prints on
 | `run.planned` | `<run> <goal>: <reason>`, or `<run> <goal> from <failed goal>: <reason>` when another goal's failure sent it; no executor (it is picked at launch) |
 | `run.started` | `<run> <goal> by <executor> (<harness>[ <model>], worktree at <tree>)` for a `commits: true` goal, `(…, copy at <tree>)` for any other: the tree the copy was taken at, the base's before the issue has a branch |
 | `run.ended` | its status (`ok`, `waiting`, `stuck`); no file hashes (a delivered file's hash is printed as the evidence's `text <hash>`) |
-| `finding.raised`, `finding.resolved`, `outcome.recorded` | `F<n> blocking\|note "<title>" at <diff>`, `F<n> at <diff>`, `<outcome>` |
-
+| `finding.raised`, `finding.resolved` | `F<n> blocking\|note "<title>" at <diff>`, `F<n> at <diff>` |
 ## 13. State
 
 `FLAIWHEEL_STATE` (default `~/.local/state/flaiwheel/<home-id>/`, where `<home-id>` is the home folder's name and the first 8 hex digits of the sha256 of its real path). One state per home, outside every repo. Nothing is written into a repo except through a door.
@@ -685,7 +687,7 @@ src/
 
 ## 15. Tests
 
-- **Unit:** loader (flattening, overlays, every refusal and warning, graph order, precedence, executor resolution and fallback lists, nested repos' pure checks); kernel as tables (journal → states → actions) for every rule in §7; readers (each shape, each refusal, the entries and evidence each makes, the text hash over several files); schemas; authority; brief (sections, the reading order, the Outputs section from the readers, determinism, every scenario's brief ≤ 4096 bytes with a 70-character state path, the refusal past 8 KB, Rules and How to end always present, ids cut to 12 characters, each skill as exactly one hint line, `flaiwheel:` only for the plugin's skills, with no `SKILL.md` path, description, excerpt or `Done when` echo); input files (which are written for which run, their content from the journal, a review's `rework.md` naming the PR comment that caused the rework, the check log tail cap); snapshots of a brief and input folder for each built-in goal; the plugin (`plugin.json` named `flaiwheel`, every skill under 3 KB, no `flaiwheel` command in any); the tool policy (the claude harness's flags, the doors list on every run, path rules as `//<real path>/**`, `--strict-mcp-config` unless `mcp: project`, `--plugin-dir` on every run, the env without credentials or the home); handoff (seed, section rewrite, the 8 KB refusal); claude command construction and its hook settings (the Stop hook's two blocks, the reminder, no `PreToolUse` hook); purity of imports.
+- **Unit:** loader (flattening, overlays, every refusal and warning, graph order, precedence, executor resolution and fallback lists, nested repos' pure checks); kernel as tables (journal → states → actions) for every rule in §7; readers (each shape, each refusal, the entries and evidence each makes, the text hash over several files); schemas; authority; brief (sections, the reading order, the Outputs section from the readers, determinism, every scenario's brief ≤ 4096 bytes with a 70-character state path, the refusal past 8 KB, Rules and How to end always present, ids cut to 12 characters, each skill as exactly one hint line, `flaiwheel:` only for the plugin's skills, with no `SKILL.md` path, description, excerpt or `Done when` echo); input files (which are written for which run, their content from the journal, a review's `rework.md` naming the PR comment that caused the rework, the check log tail cap); snapshots of a brief and input folder for each built-in goal; the plugin (`plugin.json` named `flaiwheel`, every skill under 3 KB, no `flaiwheel` command in any); the tool policy (the claude harness's flags, the doors list on every run, path rules as `//<real path>/**`, no `--strict-mcp-config`, `--plugin-dir` on every run, the env as the user's without the home); handoff (seed, section rewrite, the 8 KB refusal); claude command construction and its hook settings (the Stop hook's two blocks, the reminder, no `PreToolUse` hook); purity of imports.
 - **Integration:** journal locking under two writers; each door over real git with a bare remote, and its replay; the wall and the derived wall; diff ids across clean and conflicting base merges; a copy has no remote, alternates, hooks or ref of the owner's, and only its declared files come back; nested repos' disk checks and read-only copies; `end ok` refusing a missing or invalid delivered file; local tracker and forge.
 - **Golden:** black-box scenarios through the CLI only, as subprocesses. [GOLDENS.md](GOLDENS.md) lists them with the expected output on paper. A golden file is accepted only after a person has read it. The runtime reads its clock from `FLAIWHEEL_NOW` (an ISO time) when set, so the runner can move time forward for wait limits. Normalisation: drop `at`; trees become `T1, T2, …`, diffs `D1, …`, text hashes `H1, …`, commits `C1, …`, in order of first appearance in the printed output (an id never printed gets no number); temp paths become `<tmp>`.
 
@@ -705,7 +707,7 @@ Every rule of `docs/prototype/SPEC.md`, `FANOUT.md` and `NOTES.md`, marked **kee
 | `want.publish` and its refusal | gone: agents never cross doors; `flaiwheel why` | changed |
 | `want.seal` | gone: a run that ends ok with its text files read is its evidence (text hash) | changed |
 | `want.ask`, `answer` | `question.asked`, `answered` | changed |
-| `want.outcome` | an `outcome.json` delivered file → `outcome.recorded` | changed |
+| `want.outcome` | gone: triage's `answer` writes `comment.md`, posted by the `comment` door | changed |
 | `gate.waiting`, `gate.decided`, gates `spec`/`ready`/`escalation` | `waiting`, `decided`, approve goals; `escalation` reserved | changed |
 | gate approval valid at any tree | `decided` bound to versions | changed |
 | findings resolved by the implementer, bound to nothing | resolved only through a `findings.json` of a goal with the `findings` reader, at a diff | changed |
@@ -714,7 +716,7 @@ Every rule of `docs/prototype/SPEC.md`, `FANOUT.md` and `NOTES.md`, marked **kee
 | `notify` entries, `NOTIFY.md` | derived `waiting.md` | changed |
 | `fact` entries | — | drop |
 | workspace door (`ws:`, `snap:` receipts) | workspace preparation (worktree or copy), no receipts (not outward) | changed |
-| publish door: pr, ready, label | doors `open-pr`, `mark-ready`, `label` | changed |
+| publish door: pr, ready, label | doors `open-pr`, `mark-ready`; no label door: triage comments (`comment`) | changed |
 | keyed doors, receipts before and after, replay | §8 | keep |
 | fault injection `FLAIWHEEL_FAULT=<door>.after_effect` | same, with v1 door names | keep |
 | wall scan rules (paths, added lines, title, body, once per term and file) | §8.1, configured by overlay; derived for `private` repos, commit messages too | changed |
@@ -735,7 +737,7 @@ Every rule of `docs/prototype/SPEC.md`, `FANOUT.md` and `NOTES.md`, marked **kee
 | `run.cost` information only | §6 | keep |
 | golden runner, normalisation by `<hN>` | names by kind (`T1`, `D1`, …) | changed |
 | fan-out: split, merge door, slices, `slice.*` entries, `FANOUT.md` §6 | — | drop for v1 |
-| roles `planner`, `implementer`, `reviewer`, `triager` | goals that deliver: `spec` (`writer`), `code` (`coder`), `review` (`reviewer`), `outcome` (`reviewer`); the names are executors, and what a run may touch follows from what it delivers | changed |
+| roles `planner`, `implementer`, `reviewer`, `triager` | goals that deliver: `spec` (`writer`), `code` (`coder`), `review` (`reviewer`), `answer` (`writer`); the names are executors, and what a run may touch follows from what it delivers | changed |
 | subject id `is-<n>` | `issue-<n>` | changed |
 
 Live run lessons not taken into v1: the `watch` log showing agent entries (3), a browser smoke check (4), non-blocking findings carried after merge (5), commit trailers in client repos (7, partly: the brief's rule stays, and the derived wall scans trailers in a `private` repo).
@@ -747,9 +749,9 @@ Live run lessons not taken into v1: the `watch` log showing agent entries (3), a
 | capabilities `writer`, `builder`, `judge`, `decider` | `by:` names an executor; workspace from `commits`; product from `files` and readers | §3, §4.1, §5, §10.1 |
 | capability refs `writer/pr`, `writer/slice`, `judge/<area>` | a goal's `files` and `skills` | §4.3, §10.6 |
 | `crew.yaml`, `staff`, `apart`, per-machine crew override | `executors:` in the home's `repo.yaml`, with fallback lists; no `apart`; no override | §3 |
-| tool policy per capability (`restricted`, `mode`, `tools`, `allow`, `deny`, `reads`, `checks`) | one policy for every run; restricted mode gone; `mcp` per home | §10.3 |
+| tool policy per capability (`restricted`, `mode`, `tools`, `allow`, `deny`, `reads`, `checks`) | one policy for every run; restricted mode gone; no `mcp` setting: the user's harness configuration as is | §10.3 |
 | snapshots; the subject folder `subjects/<s>/` | copies; `runs/<run>/out/` | §10.1, §13 |
-| `flaiwheel finding`, `resolve`, `outcome` | `findings.json`, `outcome.json`, read at `end ok` | §5, §11 |
+| `flaiwheel finding`, `resolve`, `outcome` | `findings.json`, read at `end ok`; outcomes gone (triage answers with a comment) | §5, §11 |
 | default skills; `.flaiwheel/skills/`; per-run plugin; skill hashes in `run.started` | skills as hints, loaded natively; one shipped plugin | §10.6 |
 | end checks keyed by capability ref; validators | readers | §5 |
 | `FLAIWHEEL_HOME`, "home" for the state folder | `FLAIWHEEL_STATE`, state per home; "home" is the repo `init` ran in | §2, §13 |
@@ -770,27 +772,23 @@ Things the exploration didn't state, needed to build it:
 
 Where the sources left a detail open, this rewrite took the simplest reading. Each needs the owner's check. GOLDENS.md ends with the printed-format and test readings it took; the two lists don't repeat each other.
 
-- **Handoff stays the run's notes.** The ADR's first sketch put `files: [handoff.md]` on `code` (now one open bullet there); this spec keeps §10.7's handoff (every run, `flaiwheel handoff`) and gives `code` no delivered file, so a missing handoff never refuses a commit and code's product stays the branch.
 - **`run.started.executor` is the `by:` name as written**, with the harness and model of the definition that ran (after aliases, `default` and fallback), so briefs, `status` and `history.md` print the name the policy uses and Q13's "which one ran" is the harness and model (§3).
 - **Printed formats from GOLDENS** are taken into this spec: the run summaries (§12), the `end ok` reply (§11), the refusal of a missing or invalid delivered file (§10.1), the authority refusals (§10.5), the scripted harness's lines and its `$FLAIWHEEL_OUT/` paths (§10.3), and `history.md`'s `<how it ended>` (§10.2).
 - **The scripted harness's "none left" stays `end ok` with nothing done**; a test scripts every run of a goal that delivers files instead of the harness inventing a file.
 - **The derived wall scans no PR comments** (home-repo H9 lists them): flaiwheel writes none on a PR in v1, and a person's comment is theirs.
-- **Triage uses `reviewer`.** The ADR names only `coder`, `reviewer` and `writer`; `triage`'s `outcome` is a decision, so it is `by: reviewer` (GOLDENS 10 prints `outcome by reviewer`).
-- **A `spec` reader.** The capability-axes `repos` validator becomes a reader `spec` (text hash plus the front matter `repos:` check), so `story`'s `spec` is `files: { spec.md: spec }` and the refusal of write nested repos has one home.
 - **`default` is needed only when used.** "No `default` is refused" is read as: a `by:` name that is undefined, with no `default`, is refused at load. A home that defines every name it uses needs no `default`.
-- **One product kind per goal.** A goal may not mix `commits: true`, a `findings` file and an `outcome` file; text files may sit beside any one of them and are validated, with their hashes in the evidence's detail.
+- **One product kind per goal.** A goal is `commits: true` or delivers files; it may not mix `commits: true` with a `findings` file, nor deliver two `findings` files. Text files may sit beside either and are validated, with their hashes in the evidence's detail.
 - **Findings shape.** `findings.json` is `{ raised: [{ title, blocking }], resolved: [fid] }`; flaiwheel numbers new findings `F<n>` and stamps the run's diff (from `run.started.versions`), so the agent never writes a diff id.
-- **`outcome.json` is `{ outcome, note }`**, the note required as before; `with: { outcomes }` lists the allowed values.
 - **Reader entries are written by `end ok`** with author `agent:<run>`, before `run.ended`; `run.ended.files` carries each delivered file's sha256, so the kernel needs no fill step and reads the hash from the journal.
 - **`run.planned.goal` is the goal the run produces**, with `from` naming the goal whose failure sent it (GOLDENS' `writer for spec-approved` becomes a run of `spec` from `spec-approved`).
 - **Skill hint prefix.** A name that is one of the plugin's skills is hinted `flaiwheel:<name>`; any other name bare.
 - **A copy is a fresh `git init`** fetching the head (and base) commit by sha, no alternates, not a `git clone --shared` (whose alternates point back into the home's `.git`); it holds the head's history only.
-- **Every run drops credentials from its env**, the `commits: true` run too (one tool policy), and its env doesn't name the home: the shim in `runs/<run>/bin/` carries it.
 - **File-tool denials by path** on the home, nested clones, the state's `journals/`, `forge/`, `worktrees/` (copy runs) and the run's `bin/` and `pid`, since deny rules can't carve `out/` out of a denied state folder.
 - **Every agent run sees every nested repo** as a read-only copy at its base (the experiment varied it by capability).
-- **`mcp` takes `none` (default) or `project`.**
 - **The subject folder is gone.** Delivered files live in `runs/<run>/out/`; later runs are pointed at the current one (e.g. the spec) by path.
-- **H7 (spec committed in the home) and the client-facing parts of H15** join H10, H11 and H14 in §3.2: they need per-repo PRs or a commit by a goal that doesn't commit.
 - **Calls G and H are dropped** from §1's open list: G (independent harness) by Q10 (no `apart`), H (crew per team or repo) by H18 (executors per home).
 - **Fan-out stays out of v1**, as before; its `slices` reader is listed for the built-in `epic`, outside the contract.
-- **`flaiwheel init`** writes no spec folder (specs live in run outputs until H7 is designed).
+- **`flaiwheel init`** writes no spec folder (specs live in run outputs; committing them, H7, is for the client-repo ADR, §3.2).
+- **`issue.md` carries the issue's comments** for every run (round 2), so triage's `answer` reads them with no input file of its own.
+- **The `comment` door's replay finds a comment on the issue with the text it would post**; its product is its receipt, and it reads `answer` as a hash, as `open-pr` reads `description`.
+- **`access` defaults to `read`** (round 2): `write` stays declarable for the client-repo ADR and is refused at load in v1, so no v1 home declares what nothing writes.

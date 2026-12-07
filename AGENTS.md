@@ -4,6 +4,8 @@ flaiwheel v1, built from scratch against `docs/SPEC.md`. Expected behaviour: `do
 
 All knowledge about flaiwheel lives here: start at `docs/wiki/index.md` (decisions, explorations, and the prototype's history in `docs/prototype/`). A new owner ruling goes in `NOTES.md` and, once settled, in an ADR under `docs/wiki/decisions/`.
 
+Words: `docs/GLOSSARY.md` explains them in plain language; SPEC §2 is exact.
+
 The SPEC is ahead of the code: main still has the capability model. The gaps are listed in `NOTES.md`, "Code behind SPEC".
 
 ## Rules

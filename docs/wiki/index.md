@@ -2,16 +2,18 @@
 
 Everything known about flaiwheel lives in this repo. Read in this order.
 
+New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the five kinds of goal, and every other word SPEC uses, in plain language.
+
 ## The contract
 
-- [../SPEC.md](../SPEC.md): the v1 specification, rewritten 2026-12-07 to one vision (goals-not-capabilities, home-repo). It wins over code, and it is ahead of main.
-- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 17 scenarios on paper, amended 2026-12-07 to goals-not-capabilities. Ahead of main too: `test/golden/scenarios/` still holds the old model.
+- [../SPEC.md](../SPEC.md): the v1 specification, rewritten 2026-12-07 to one vision (goals-not-capabilities, home-repo), amended the same day in a second round (triage answers with a comment, runs as the user, client repos later). It wins over code, and it is ahead of main.
+- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 17 scenarios on paper, amended 2026-12-07 to goals-not-capabilities (round 2: triage's comment). Ahead of main too: `test/golden/scenarios/` still holds the old model.
 - [../../NOTES.md](../../NOTES.md): where main's code is behind the SPEC, readings taken while building, live-run lessons, open spec questions.
 
 ## Decisions
 
-- [decisions/goals-not-capabilities.md](decisions/goals-not-capabilities.md): Q4–Q17. `by:` names an executor; a goal delivers `commits: true` and/or files, each with a reader; read goals run in a throwaway copy; `rework:` names a goal; no knobs, no `apart`, no crew file. Decided, SPEC amended; not built.
-- [decisions/home-repo.md](decisions/home-repo.md): H1–H18. flaiwheel runs from a home repo with optional nested client repos; the spec decides the repos; state outside every repo; a derived wall. Decided, SPEC amended; not built; per-repo products (H10, H11, H14) need a kernel design.
+- [decisions/goals-not-capabilities.md](decisions/goals-not-capabilities.md): Q4–Q17. `by:` names an executor; a goal delivers `commits: true` and/or files, each with a reader; read goals run in a throwaway copy; `rework:` names a goal; no knobs, no `apart`, no crew file. Round 2 (2026-12-07): handoff, triage, no spec reader, runs as the user, `.flaiwheel/`, client repos later. Decided, SPEC amended; not built.
+- [decisions/home-repo.md](decisions/home-repo.md): H1–H18. flaiwheel runs from a home repo with optional nested client repos, read-only in v1; state outside every repo; a derived wall. Decided, SPEC amended; not built. Stories that change client repos (H5–H7, H10, H11, H14, H15's client part, H16) are later, in one future ADR.
 - [decisions/goal-policies.md](decisions/goal-policies.md): the goal-policy model and calls A–O. Built. Open on purpose: D, I, N, P and the items listed there.
 - [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md): R1–R4, D1–D10. Briefs by reference, handoffs, hooks, authority at the harness, never a shell parse. Built; several calls superseded by goals-not-capabilities.
 - [decisions/pr-body.md](decisions/pr-body.md): P1–P5. pr-delivery's `description` goal writes `pr.md`, the PR body. Built (as `writer/pr`); the new shape is not.

@@ -91,7 +91,7 @@ So pi is a good model for **distribution and discovery** (one package, several k
 
 **No event bus into the kernel.** A package adds entries the kernel reads as data. It never gets a hook in `step`, a transform on actions, or a handler on tool calls. The purity test would scan package pure halves the same way it scans `src/vocab/`.
 
-**First concrete use: a pi harness,** an executor (`{ harness: pi, model: … }`) that starts pi with the brief and maps the tool policy and the doors list onto pi through a shipped pi extension. One caveat: in pi that mechanism is a `tool_call` handler, so its guarantees are those of a parse. The runner (a copy with no remote, dropped credentials) is still what holds.
+**First concrete use: a pi harness,** an executor (`{ harness: pi, model: … }`) that starts pi with the brief and maps the tool policy and the doors list onto pi through a shipped pi extension. One caveat: in pi that mechanism is a `tool_call` handler, so its guarantees are those of a parse. The runner (a copy with no remote) is still what holds.
 
 ### Open questions (for an ADR and owner rulings)
 
