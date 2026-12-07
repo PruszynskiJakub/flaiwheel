@@ -51,7 +51,8 @@ describe("harness registry", () => {
   });
 
   test("each line builds its harness, available; FLAIWHEEL_AGENTS and the default agents path", () => {
-    const site = { repo: "/nowhere/repo", env: {} };
+    // claude may not be installed (CI): name a binary that exists, so `available()` doesn't depend on the machine.
+    const site = { repo: "/nowhere/repo", env: { FLAIWHEEL_CLAUDE: process.execPath } };
     for (const e of HARNESS_REGISTRY) {
       const h = e.build(site, "sonnet");
       expect(h.name).toBe(e.name);
