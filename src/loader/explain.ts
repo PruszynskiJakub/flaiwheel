@@ -63,7 +63,7 @@ function madeBy(g: FlatGoal): string {
   return `by ${g.target}: ${what.join(", ")}`;
 }
 
-function onNeedsText(g: FlatGoal, goals: readonly FlatGoal[], off: ReadonlySet<string>): string {
+function onNeedsText(g: FlatGoal, goals: readonly FlatGoal[]): string {
   const byName = new Map(goals.map((x) => [x.name, x]));
   const on = g.on.map((t) => {
     if (t === "base") return "base";
@@ -71,7 +71,8 @@ function onNeedsText(g: FlatGoal, goals: readonly FlatGoal[], off: ReadonlySet<s
     const at = target ? recordedAt(g, target) : null;
     return at === "diff" || at === "tree" || at === "hash" ? `${t} (${at})` : t;
   });
-  const needs = g.needs.filter((n) => !off.has(n));
+  // an off goal stays in needs: it counts as holding (GOLDENS 15)
+  const needs = g.needs;
   const parts: string[] = [];
   if (on.length > 0) parts.push(`on ${on.join(", ")}`);
   if (needs.length > 0) parts.push(`needs ${needs.join(", ")}`);
@@ -97,13 +98,11 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
   if (opts.labels) inputs.labels = opts.labels;
 
   const ifState = new Map<string, { conds: ReturnType<typeof parsePinnedIf>; values: (boolean | undefined)[] }>();
-  const off = new Set<string>();
   for (const goal of g.goals) {
     if (!goal.if) continue;
     const conds = parsePinnedIf(goal.if);
     const values = conds.map((c) => evalCond(c, inputs));
     ifState.set(goal.name, { conds, values });
-    if (values.includes(false)) off.add(goal.name);
   }
 
   const out: string[] = [];
@@ -117,14 +116,14 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
     const st = ifState.get(goal.name);
     if (st) {
       const shown = st.conds.map((c, k) => `${condText(c)} ${mark(st.values[k])}`).join(", ");
-      notes.push(off.has(goal.name) ? `off (${shown})` : `if ${shown}`);
+      notes.push(`if ${shown}`);
     }
     if (goal.rework) notes.push(`rework ${goal.rework}`);
     if (goal.peopleLast) notes.push(`people last: after ${goal.peopleLast.join(", ")}`);
     if (!goal.rework && goal.keyword === "observe" && p.limitsText.wait) notes.push(`wait ${p.limitsText.wait}`);
     if (goal.skills && goal.skills.length > 0) notes.push(`skills: ${goal.skills.join(", ")}`);
 
-    const lines = wrap(onNeedsText(goal, g.goals, off), ON_WIDTH);
+    const lines = wrap(onNeedsText(goal, g.goals), ON_WIDTH);
     out.push(layout([String(i + 1).padStart(2), goal.name, madeBy(goal), lines[0]!, makesOf(goal) ?? "?", goal.source, notes.join("; ")]));
     for (const more of lines.slice(1)) out.push(layout(["", "", "", more]));
   });

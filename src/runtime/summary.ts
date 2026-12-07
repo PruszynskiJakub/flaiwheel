@@ -9,6 +9,8 @@ import { deliveredOf } from "../vocab/index.ts";
 export interface SummaryContext {
   /** The tree of a commit (immutable), for `worktree at <tree>` before the branch was ever observed. */
   treeOfCommit?: (sha: string) => string | undefined;
+  /** The tree the base ref names now, for a copy whose issue never observed `base` nor its branch (a triage run). */
+  baseTree?: () => string | undefined;
 }
 
 /** The graph in force at an entry: the latest `policy.migrated` or `issue.started` before it. */
@@ -124,7 +126,8 @@ function runStartedText(entries: readonly Entry[], e: EntryOf<"run.started">, ct
     if (typeof t === "string") return t;
     const base = latestObservedBefore(entries, "base", e.seq);
     const sha = typeof base?.data.value === "string" ? base.data.value : undefined;
-    return (sha && ctx.treeOfCommit?.(sha)) ?? sha ?? "?";
+    if (sha) return ctx.treeOfCommit?.(sha) ?? sha;
+    return ctx.baseTree?.() ?? "?";
   };
   return `${d.run} ${d.goal} by ${d.executor} (${who}, ${d.workspace} at ${tree()})`;
 }

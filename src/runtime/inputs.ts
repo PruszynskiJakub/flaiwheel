@@ -453,7 +453,8 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
     return { run: r.run, goal: r.goal, executor: r.executor ?? graph?.goals.find((g) => g.name === r.goal)?.target ?? "?", ended: endedText(r), ...(note ? { note } : {}) };
   });
   const workspace = goal ? workspaceOf(goal) : "copy";
-  const baseSha = baseValue(h) ?? baseRef(ctx);
+  // no observed base (a policy without `on: base`): the base as the home's clone has it, as a commit (SPEC §10.2 repo.md)
+  const baseSha = baseValue(h) ?? commitOf(ctx.repo, baseRef(ctx)) ?? baseRef(ctx);
   const start = commitAt(cwd);
   const code = readsCode(graph, goal);
   const branch = branchValue(h);

@@ -65,7 +65,9 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       // the code as the branch has it now, when a door moved it since the run (GOLDENS 11: a clean base merge)
       const branch = g.delivers?.commits ? branchValue(h) : undefined;
       if (ev?.data.ok && branch && branch.tree !== ev.data.version.tree) what = `${branch.diff ?? "?"} ${branch.tree} (branch updated)`;
-      return `${executorOf(h, run) ?? g.target} ${run} · ${what}`;
+      // a rework run says so (SPEC §10.2: `· rework 1 of 2`); a crash retry or a run a rejection sent does not
+      const rework = h.runById.get(run)?.rework ? ` · ${reworkText(h, graph)}` : "";
+      return `${executorOf(h, run) ?? g.target} ${run} · ${what}${rework}`;
     }
     case "check":
       return `${g.target} at ${Object.values(s.versions)[0] ?? "?"}`;

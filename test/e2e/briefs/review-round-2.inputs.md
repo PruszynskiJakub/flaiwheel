@@ -81,7 +81,7 @@ story issue-1  "Add ok file"  rework 1 of 2
 
   spec            ✓ writer issue-1-r1 · text <hash>
   spec-approved   ✓ owner · spec <hash>
-  code            ✓ coder issue-1-r5 · <sha> <sha>
+  code            ✓ coder issue-1-r5 · <sha> <sha> · rework 1 of 2
   tests           ✓ tests at <sha>
   review          ▶ reviewer issue-1-r6 planned: due, stale (code changed: <sha> → <sha>)
   description     ○ needs review

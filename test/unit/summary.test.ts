@@ -3,13 +3,16 @@
  * Journals are built by hand from the GOLDENS lines, with the goldens' normalised ids written in raw.
  */
 import { describe, expect, test } from "bun:test";
-import { entryLine } from "../../src/runtime/summary.ts";
+import { entryLine, type SummaryContext } from "../../src/runtime/summary.ts";
 import { validateEntry, type Author, type Entry, type EntryKind, type FlatGraph } from "../../src/schema/index.ts";
 import { storyGraph, triageGraph } from "../helpers/kernel-sim.ts";
 
 class J {
   entries: Entry[] = [];
-  constructor(readonly issue = "issue-1") {}
+  constructor(
+    readonly issue = "issue-1",
+    readonly ctx: SummaryContext = { treeOfCommit: (sha) => (sha === "C0" ? "T0" : undefined) },
+  ) {}
   add(kind: EntryKind, author: Author, data: unknown, opts: { note?: string; run?: string; cause?: number } = {}): string {
     const seq = this.entries.length + 1;
     const raw: Record<string, unknown> = { v: 1, seq, id: `${this.issue}:${seq}`, at: "2026-12-04T10:00:00.000Z", issue: this.issue, author, kind, data };
@@ -19,7 +22,7 @@ class J {
     const r = validateEntry(raw);
     if (!r.ok) throw new Error(`invalid ${kind}: ${r.error}`);
     this.entries.push(r.entry);
-    return entryLine(this.entries, r.entry, { treeOfCommit: (sha) => (sha === "C0" ? "T0" : undefined) });
+    return entryLine(this.entries, r.entry, this.ctx);
   }
   started(graph: FlatGraph, title: string, number = 1): string {
     return this.add("issue.started", "runtime", { policy: graph.policy, graph, number, title, owner: "you" });
@@ -146,10 +149,13 @@ describe("story-happy (GOLDENS 1)", () => {
 
 describe("triage (GOLDENS 10)", () => {
   test("a triage issue answered from a copy at the base and posted as one comment", () => {
-    const j = new J("issue-2");
+    // no `on: base` goal: no base is observed and there is no branch, so the copy's tree is the base ref's now
+    const j = new J("issue-2", { treeOfCommit: () => undefined, baseTree: () => "T0" });
     expect(j.add("observed", "world", { name: "issue", key: "2", value: { labels: [], assignee: null } })).toBe("issue-2:1 world observed issue #2 (no labels)");
     expect(j.started(triageGraph(), "Make it purple", 2)).toBe('issue-2:2 runtime issue.started triage "Make it purple" (issue #2, 2 goals pinned)');
-    j.add("observed", "world", { name: "base", key: "main", value: "C0" });
+    expect(
+      j.add("run.planned", "runtime", { run: "issue-2-r1", goal: "answer", reason: "due, never produced", rework: false }),
+    ).toBe("issue-2:3 runtime run.planned issue-2-r1 answer: due, never produced");
     expect(
       j.add("run.started", "runtime", { run: "issue-2-r1", goal: "answer", executor: "writer", harness: "scripted", model: null, workspace: "copy", cwd: "/c", versions: {} }),
     ).toBe("issue-2:4 runtime run.started issue-2-r1 answer by writer (scripted, copy at T0)");
@@ -157,6 +163,23 @@ describe("triage (GOLDENS 10)", () => {
       j.add("door.finished", "runtime", { door: "comment", goal: "comment", key: "issue-2/comment/1", ok: true, result: { summary: "1 comment" }, replayed: false, versions: {} }),
     ).toBe("issue-2:5 runtime door.finished comment issue-2/comment/1 ok · 1 comment");
     expect(j.add("issue.closed", "runtime", { reason: "comment" })).toBe("issue-2:6 runtime issue.closed comment");
+  });
+
+  test("an observed base wins over the base ref's tree now", () => {
+    const j = new J("issue-1", { treeOfCommit: (sha) => (sha === "C0" ? "T0" : undefined), baseTree: () => "T9" });
+    j.started(triageGraph(), "Crash on start");
+    j.add("observed", "world", { name: "base", key: "main", value: "C0" });
+    expect(
+      j.add("run.started", "runtime", { run: "issue-1-r1", goal: "answer", executor: "writer", harness: "scripted", model: null, workspace: "copy", cwd: "/c", versions: {} }),
+    ).toBe("issue-1:3 runtime run.started issue-1-r1 answer by writer (scripted, copy at T0)");
+  });
+
+  test("no base, no branch and no base tree prints ?", () => {
+    const j = new J("issue-1", {});
+    j.started(triageGraph(), "Crash on start");
+    expect(
+      j.add("run.started", "runtime", { run: "issue-1-r1", goal: "answer", executor: "writer", harness: "scripted", model: null, workspace: "copy", cwd: "/c", versions: {} }),
+    ).toBe("issue-1:2 runtime run.started issue-1-r1 answer by writer (scripted, copy at ?)");
   });
 
   test("a model follows the harness", () => {

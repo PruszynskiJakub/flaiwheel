@@ -183,7 +183,7 @@ async function dispatch(rt: Runtime, caller: Caller, command: string, p: Parsed,
       const entries = readJournal(rt.paths, a);
       if (entries.length === 0) return failed(`no issue ${a}`);
       if (json) return jsonResult(entries);
-      const sctx = summaryContext(rt.repo);
+      const sctx = summaryContext(rt);
       return ok(...entries.map((e) => entryLine(entries, e, sctx)));
     }
     case "approve":

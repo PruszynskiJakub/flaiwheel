@@ -23,7 +23,7 @@ import { issueSensor, listIssues, type IssueListing } from "../vocab/starts/issu
 import { gitRaw } from "../util/git.ts";
 import type { StatePaths } from "../util/fs.ts";
 import { killTree } from "../util/proctree.ts";
-import { storyBranch, type IssueContext } from "./context.ts";
+import { baseRef, storyBranch, type IssueContext, type RepoContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
 import { branchHead, evidenceHead, stopEndedRuns } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
@@ -47,13 +47,19 @@ function groupAlive(pid: number): boolean {
   return Number.isInteger(pid) && pid > 1 && pidAlive(-pid);
 }
 
-/** The tree of a commit, for summaries (`worktree at <tree>`). */
-export function summaryContext(repo: string): SummaryContext {
+/**
+ * Trees for summaries (`worktree at <tree>`): a commit's, and, given the repo's context, the base ref's (a copy
+ * made before its issue observed `base` or had a branch). A bare path gives only the first.
+ */
+export function summaryContext(home: string | RepoContext): SummaryContext {
+  const repo = typeof home === "string" ? home : home.repo;
+  const treeOf = (rev: string): string | undefined => {
+    const r = gitRaw(["rev-parse", "--verify", "-q", `${rev}^{tree}`], { cwd: repo });
+    return r.code === 0 ? r.stdout.trim() : undefined;
+  };
   return {
-    treeOfCommit: (sha) => {
-      const r = gitRaw(["rev-parse", "--verify", "-q", `${sha}^{tree}`], { cwd: repo });
-      return r.code === 0 ? r.stdout.trim() : undefined;
-    },
+    treeOfCommit: treeOf,
+    ...(typeof home === "string" ? {} : { baseTree: () => treeOf(baseRef(home)) }),
   };
 }
 
@@ -103,7 +109,7 @@ export class Tick {
     write: (line: string) => void,
     note?: (line: string) => void,
   ) {
-    this.out = new Printer(write, summaryContext(rt.repo), note);
+    this.out = new Printer(write, summaryContext(rt), note);
   }
 
   /** The issue's context, under the issue lock for the rest of the tick; undefined while another tick holds it. */

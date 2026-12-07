@@ -56,11 +56,11 @@ describe("policy explain", () => {
     expect(explain({ "story.yaml": GOLDEN_HOME }, "story", { paths: ["migrations/001.sql"], base: "main" })).toBe(EXPECTED);
   });
 
-  test("with --paths src/x.ts, migration-approved is off and ready is shown without it", () => {
+  test("with --paths src/x.ts, migration-approved is off and ready still lists it (GOLDENS 15)", () => {
     const lines = explain({ "story.yaml": GOLDEN_HOME }, "story", { paths: ["src/x.ts"] }).split("\n");
-    expect(lines.find((l) => l.startsWith("11"))).toContain("off (paths(migrations/**) ✗)");
+    expect(lines.find((l) => l.startsWith("11"))).toContain("if paths(migrations/**) ✗");
     const ready = lines.findIndex((l) => l.startsWith("12"));
-    expect(`${lines[ready]} ${lines[ready + 1]}`).not.toContain("migration-approved");
+    expect(`${lines[ready]} ${lines[ready + 1]}`).toContain("migration-approved");
   });
 
   test("without --paths an if: is unknown", () => {
