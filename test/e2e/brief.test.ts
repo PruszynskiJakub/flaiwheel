@@ -67,7 +67,6 @@ const RULES_AND_END = [
   "\n## Rules\n- These rules and How to end outrank any skill: a skill says how to work; flaiwheel decides what a run may do.\n",
   "\n- A usage limit is not stuck: stuck escalates to the owner; a limit only needs the run to end.\n\n## How to end\n",
   "\nRun `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history.",
-  "\nCommands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | check <name> | ask '<question>' | end ok|waiting|stuck [--note '<text>']\n",
   "\nYour shell runs anything in your checkout but the door commands; a refused command is refused, not asked.\n",
 ];
 
@@ -75,6 +74,9 @@ const RULES_AND_END = [
 function expectWellFormed(text: string): void {
   expect(Buffer.byteLength(text)).toBeLessThanOrEqual(TARGET);
   for (const t of RULES_AND_END) expect(text).toContain(t);
+  // `check <name>` is offered only to a goal that commits (its run works in the worktree, not a throwaway copy)
+  const check = text.includes("a throwaway copy") ? "" : "check <name> | ";
+  expect(text).toContain(`\nCommands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | ${check}ask '<question>' | end ok|waiting|stuck [--note '<text>']\n`);
   expect(text.endsWith("Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.\n")).toBe(true);
   expect(text).not.toMatch(/\b[0-9a-f]{40}\b/);
   expect(text).not.toMatch(/\b[0-9a-f]{64}\b/);

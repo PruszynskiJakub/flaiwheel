@@ -190,4 +190,22 @@ describe("triage (GOLDENS 10)", () => {
       j.add("run.started", "runtime", { run: "issue-1-r1", goal: "answer", executor: "writer", harness: "claude", model: "opus", workspace: "copy", cwd: "/c", versions: {} }),
     ).toBe("issue-1:3 runtime run.started issue-1-r1 answer by writer (claude opus, copy at T0)");
   });
+  test("a findings evidence with only notes open says so; with none open, 0 open findings", () => {
+    const j = new J();
+    j.started(storyGraph(), "Add ok file");
+    j.add("finding.raised", "agent:issue-1-r3", { fid: "F1", blocking: false, title: "a note", diff: "D1" });
+    j.add("finding.raised", "agent:issue-1-r3", { fid: "F2", blocking: false, title: "another note", diff: "D1" });
+    j.add("finding.raised", "agent:issue-1-r3", { fid: "F3", blocking: true, title: "a blocker", diff: "D1" });
+    j.add("finding.resolved", "agent:issue-1-r3", { fid: "F3", diff: "D1" });
+    const review = (open: string[]) => ({ goal: "review", ok: open.length === 0, versions: { code: "D1" }, version: {}, detail: { diff: "D1", open }, run: "issue-1-r3" });
+    expect(j.add("evidence", "runtime", review([]))).toBe("issue-1:6 runtime evidence review ok · diff D1, 0 open blocking findings, 2 notes (issue-1-r3)");
+    j.add("finding.resolved", "agent:issue-1-r4", { fid: "F1", diff: "D2" });
+    expect(j.add("evidence", "runtime", review([]))).toBe("issue-1:8 runtime evidence review ok · diff D1, 0 open blocking findings, 1 note (issue-1-r3)");
+    j.add("finding.raised", "agent:issue-1-r4", { fid: "F4", blocking: true, title: "a blocker", diff: "D2" });
+    // a blocking finding open: the text is the module's, notes or not
+    expect(j.add("evidence", "runtime", review(["F4"]))).toBe("issue-1:10 runtime evidence review failed · diff D1, 1 open blocking finding: F4 (issue-1-r3)");
+    j.add("finding.resolved", "agent:issue-1-r5", { fid: "F2", diff: "D3" });
+    j.add("finding.resolved", "agent:issue-1-r5", { fid: "F4", diff: "D3" });
+    expect(j.add("evidence", "runtime", review([]))).toBe("issue-1:13 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)");
+  });
 });

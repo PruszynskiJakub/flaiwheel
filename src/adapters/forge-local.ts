@@ -1,8 +1,8 @@
 /**
  * The local forge (SPEC §13 `forge/prs/<n>.json` in the state). A PR records its issue and branch, title and body,
  * its state (`open | merged | closed`), whether it is still a draft, labels, comments (each with its author and a
- * resolved flag), and the door keys that acted on it (for replay, SPEC §8). Doors open PRs, set their body and mark
- * them ready; merging, closing, commenting and resolving are the world's side.
+ * resolved flag), and the door keys that acted on it (for replay, SPEC §8). Doors open PRs, set their body, mark
+ * them ready and return them to draft; merging, closing, commenting and resolving are the world's side.
  */
 import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -103,6 +103,10 @@ export class LocalForge implements Forge {
 
   markReady(n: number, key?: string): ForgePr {
     return this.update(n, (p) => ({ ...p, draft: false, keys: key && !p.keys.includes(key) ? [...p.keys, key] : p.keys }));
+  }
+
+  markDraft(n: number, key?: string): ForgePr {
+    return this.update(n, (p) => ({ ...p, draft: true, keys: key && !p.keys.includes(key) ? [...p.keys, key] : p.keys }));
   }
 
   addLabel(n: number, label: string): ForgePr {

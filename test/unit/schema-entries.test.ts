@@ -215,6 +215,17 @@ describe("cross-field rules", () => {
     expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/0" } })).ok).toBe(false);
     expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/2" } })).ok).toBe(true);
   });
+  test("an undo's door key is <issue>/<goal>/undo-<n> (SPEC §6, §8)", () => {
+    const base = VALID["door.requested"].data as Record<string, unknown>;
+    const fin = VALID["door.finished"].data as Record<string, unknown>;
+    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/undo-1" } })).ok).toBe(true);
+    expect(validateEntry(envelope("door.finished", { data: { ...fin, key: "issue-1/pr/undo-12" } })).ok).toBe(true);
+    for (const key of ["issue-1/pr/undo-0", "issue-1/pr/undo-", "issue-1/pr/undo1", "issue-1/pr/redo-1", "issue-1/review/undo-1"]) {
+      expect(validateEntry(envelope("door.requested", { data: { ...base, key } })).ok).toBe(false);
+    }
+    // no other field: the key alone tells an undo, and the schemas stay strict
+    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/undo-1", undo: true } })).ok).toBe(false);
+  });
   test("an escalation waits for the owner", () => {
     const data = { goal: "escalation", who: "world", versions: {} };
     expect(validateEntry(envelope("waiting", { data })).ok).toBe(false);

@@ -114,7 +114,27 @@ function evidenceText(entries: readonly Entry[], e: EntryOf<"evidence">): string
   const tail = d.run ? ` (${d.run})` : "";
   const failed = typeof d.detail.summary === "string" ? d.detail.summary : "failed";
   const body = mod ? mod.evidenceText(d) : d.ok ? "ok" : failed;
-  return `${head} · ${body}${tail}`;
+  return `${head} · ${goal.delivers?.findings ? withOpenNotes(body, openNotesAt(entries, e.seq)) : body}${tail}`;
+}
+
+/** The fids of the notes (non-blocking findings) open on the issue before entry `seq`, in the order raised. */
+export function openNotesAt(entries: readonly Entry[], seq: number): string[] {
+  const open = new Map<string, boolean>();
+  for (const e of entries) {
+    if (e.seq >= seq) break;
+    if (e.kind === "finding.raised") open.set(e.data.fid, e.data.blocking);
+    else if (e.kind === "finding.resolved") open.delete(e.data.fid);
+  }
+  return [...open].filter(([, blocking]) => !blocking).map(([fid]) => fid);
+}
+
+/**
+ * A findings evidence's `0 open findings` when notes are open: `0 open blocking findings, 2 notes` (a note never
+ * fails the goal, but `0 open findings` would say there is none). Any other text is left as it is.
+ */
+export function withOpenNotes(text: string, notes: readonly string[]): string {
+  if (notes.length === 0 || !text.endsWith("0 open findings")) return text;
+  return `${text.slice(0, -"0 open findings".length)}0 open blocking findings, ${notes.length} note${notes.length === 1 ? "" : "s"}`;
 }
 
 function runStartedText(entries: readonly Entry[], e: EntryOf<"run.started">, ctx: SummaryContext): string {

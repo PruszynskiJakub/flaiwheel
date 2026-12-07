@@ -5,7 +5,7 @@
  */
 import type { Entry, FlatGoal, FlatGraph, Json, Versions } from "../schema/index.ts";
 import { codeEvidence, findingsEvidence, textEvidence } from "../vocab/delivered/index.ts";
-import type { EvidenceRule } from "../vocab/index.ts";
+import { doorKey, undoKey, type EvidenceRule } from "../vocab/index.ts";
 import { openBlocking } from "./findings.ts";
 import {
   activeRun,
@@ -24,6 +24,7 @@ import {
   type RunInfo,
 } from "./history.ts";
 import { analyze, ownEvidenceHolds, skippedAtStart, type Analysis, type GoalState } from "./states.ts";
+import { pendingUndo, requested } from "./undo.ts";
 import { branchValue, doorOf, observationOf, rulesOf, valueText } from "./versions.ts";
 
 export type Action =
@@ -35,6 +36,10 @@ export type Action =
   /** Writes `waiting { goal, who: world, versions }` for an observe goal; `versions` is `{ <observed name>: <value> }`. */
   | { kind: "wait"; goal: string; versions: Versions }
   | { kind: "run_check"; goal: string; check: string; versions: Versions }
+  /**
+   * Writes `door.requested`, does the effect, writes `door.finished` (SPEC §8). `undo`: the door's undo (SPEC §7.4),
+   * keyed `<issue>/<goal>/undo-<n>`; the key alone tells the door's IO half to take its effect back.
+   */
   | {
       kind: "cross_door";
       goal: string;
@@ -43,6 +48,7 @@ export type Action =
       params: Record<string, Json>;
       versions: Versions;
       touchesWorktree: boolean;
+      undo?: true;
     }
   /**
    * Writes `run.planned { run, goal, reason, rework, from? }` (with `cause`): `goal` is the goal the run works on,
@@ -223,6 +229,17 @@ function fixedEscalation(a: Analysis, now: number): Action | undefined {
     }
   }
 
+  // an undo that failed while its goal still doesn't hold (SPEC §7.4): the owner decides; approved, it is tried again
+  for (const g of a.graph.goals) {
+    const s = a.states.get(g.name)!;
+    if (s.state === "holds" || s.state === "off") continue;
+    const u = pendingUndo(h, g);
+    if (u?.kind !== "failed" || escalatedFor(h, u.finished.seq)) continue;
+    const r = u.finished.data.result as Record<string, unknown> | null;
+    const text = r && typeof r === "object" && typeof r.error === "string" ? r.error : "failed";
+    return { kind: "escalate", reason: `${g.name}: ${doorOf(g).undo!.effect} failed (${text})`, goal: g.name, cause: u.finished.seq };
+  }
+
   for (const g of a.graph.goals) {
     const s = a.states.get(g.name)!;
     if (s.state === "failed" && s.failure && s.failure.rework === undefined) {
@@ -315,12 +332,11 @@ function nonAgentActions(a: Analysis): Action[] {
         const d = doorOf(g);
         if (doorTaken || (d.touchesWorktree && live)) break;
         doorTaken = true;
-        const n = (h.doorRequested.get(g.name)?.length ?? 0) + 1;
         out.push({
           kind: "cross_door",
           goal: g.name,
           door: g.target,
-          key: `${h.issue}/${g.name}/${n}`,
+          key: doorKey(h.issue, g.name, requested(h, g.name, false) + 1),
           params: (g.with ?? {}) as Record<string, Json>,
           versions: s.versions,
           touchesWorktree: d.touchesWorktree,
@@ -343,6 +359,35 @@ function nonAgentActions(a: Analysis): Action[] {
     }
   }
   return out;
+}
+
+/**
+ * Fixed behaviour (SPEC §7.4): a door goal whose last crossing went through and was not undone, and which no longer
+ * holds (a goal it needs stopped holding, or its versions went stale), has its effect taken back by its module's
+ * undo. One per step, in graph order. It goes before an open escalation: it takes an effect back, it doesn't go on.
+ */
+function undoAction(a: Analysis): Action | undefined {
+  const h = a.history;
+  const r = activeRun(h);
+  const live = r !== undefined && runPhase(r) === "live";
+  for (const g of a.graph.goals) {
+    const s = a.states.get(g.name)!;
+    if (s.state === "holds" || s.state === "producing" || s.state === "off") continue;
+    if (pendingUndo(h, g)?.kind !== "owed") continue;
+    const d = doorOf(g);
+    if (d.touchesWorktree && live) continue;
+    return {
+      kind: "cross_door",
+      goal: g.name,
+      door: g.target,
+      key: undoKey(h.issue, g.name, requested(h, g.name, true) + 1),
+      params: (g.with ?? {}) as Record<string, Json>,
+      versions: s.versions,
+      touchesWorktree: d.touchesWorktree,
+      undo: true,
+    };
+  }
+  return undefined;
 }
 
 /** Step 4: plan one run, if none is planned or live (SPEC §7.3). */
@@ -403,6 +448,8 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Act
   // 2. fixed behaviour
   const records = recordActions(a);
   if (records.length > 0) return records;
+  const undo = undoAction(a);
+  if (undo) return [undo];
   const open = openEscalation(h);
   if (open) {
     // while one is open nothing else is planned or crossed; its wait is written once

@@ -89,6 +89,13 @@ export interface DoorModule extends VersionRules {
    * `update-branch` the base it merged. Absent: the `door.finished` entry itself.
    */
   receiptVersion?: "head" | "base";
+  /**
+   * What takes its effect back (SPEC §5, §7.4): declared by a door whose effect must not stand once its goal stops
+   * holding (mark-ready: the PR back to draft). The kernel crosses it under its own key, `<issue>/<goal>/undo-<n>`,
+   * when the door's last crossing was ok and not undone and its goal is no longer holding; the IO half's `undo` does
+   * it. Absent: the effect stands.
+   */
+  undo?: { effect: string; replay: string };
   /** How `why` says flaiwheel crosses it (`opens it`); absent: `crosses it`. */
   verb?: string;
   /**

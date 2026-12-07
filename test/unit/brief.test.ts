@@ -5,7 +5,7 @@
  * reproduced byte for byte.
  */
 import { describe, expect, test } from "bun:test";
-import { BRIEF_LIMIT, buildBrief, briefText, PLUGIN_SKILLS, refusalText, reworkLines, RULES, skillLines } from "../../src/runtime/brief.ts";
+import { ALLOWED_COMMANDS, BRIEF_LIMIT, buildBrief, briefText, COPY_COMMANDS, PLUGIN_SKILLS, refusalText, reworkLines, RULES, skillLines } from "../../src/runtime/brief.ts";
 import { checksOnCode, commentCause, findingCause, readsCode, type Cause, type RunState } from "../../src/runtime/inputs.ts";
 import type { FlatGraph } from "../../src/schema/index.ts";
 import { graphOf, load } from "../helpers/load.ts";
@@ -126,7 +126,8 @@ const SPEC_EXAMPLE = [
   "When findings.json is written: `flaiwheel end ok --note '<what you checked>'`.",
   "Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.",
   "Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.",
-  "Commands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | check <name> | ask '<question>' | end ok|waiting|stuck [--note '<text>']",
+  // SPEC §10.2's example still offers `check <name>` here: a review doesn't commit, so it isn't offered (NOTES.md, Spec questions)
+  "Commands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | ask '<question>' | end ok|waiting|stuck [--note '<text>']",
   "Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.",
 ].join("\n");
 
@@ -190,8 +191,14 @@ describe("brief: sections", () => {
     expect(sectionsOf(live)).toEqual(SECTIONS);
     for (const t of [spec, code, live]) {
       for (const r of RULES) expect(t).toContain(r);
-      expect(t).toContain("Commands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | check <name> | ask '<question>' | end ok|waiting|stuck [--note '<text>']");
       expect(t.startsWith("# Brief: ")).toBe(true);
+    }
+    // `check <name>` is offered only to a goal that commits: a check runs on the committed head (SPEC §9)
+    expect(code).toContain(`Commands (none pushes, opens a PR or approves): ${ALLOWED_COMMANDS}`);
+    expect(code).toContain("check <name>");
+    for (const t of [spec, live]) {
+      expect(t).toContain(`Commands (none pushes, opens a PR or approves): ${COPY_COMMANDS}`);
+      expect(t).not.toContain("check <name>");
     }
   });
 

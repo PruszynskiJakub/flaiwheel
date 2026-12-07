@@ -1,6 +1,6 @@
 /**
  * The forge as the runtime and the vocabulary's IO halves use it (SPEC §13): PRs by number and by issue, opened as
- * drafts and marked ready by doors, with the door keys that acted on them (for replay, SPEC §8); merged, commented
+ * drafts, marked ready and returned to draft by doors, with the door keys that acted on them (for replay, SPEC §8); merged, commented
  * and resolved by the world. Built from repo.yaml `forge.kind` (src/adapters/registry.ts); v1 has `local` only.
  */
 import { z } from "zod";
@@ -50,6 +50,8 @@ export interface Forge {
   /** Replace the PR's body (open-pr, each time it pushes: the body follows the branch). */
   setBody(n: number, body: string): ForgePr;
   markReady(n: number, key?: string): ForgePr;
+  /** Return the PR to draft (mark-ready's undo, SPEC §8). */
+  markDraft(n: number, key?: string): ForgePr;
   /** Mark the PR merged (the world's side). */
   merge(n: number): ForgePr;
   /** Add a comment (the world's side); returns it with its id. */

@@ -17,7 +17,7 @@ import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
 import { deliveredOf, DOORS, OBSERVATIONS } from "../vocab/index.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
-import { versionsText } from "./summary.ts";
+import { openNotesAt, versionsText, withOpenNotes } from "./summary.ts";
 import { openQuestion } from "./waiting.ts";
 
 export function renderIssues(rt: Runtime): string {
@@ -61,7 +61,7 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       const run = ev?.data.run ?? "?";
       const mod = deliveredOf(g)[0];
       // the summary's `diff D1, 0 open findings` is a row's `D1 · 0 open findings` (GOLDENS 1)
-      let what = ev && mod ? mod.evidenceText(ev.data).replace(/^diff (\S+), /, "$1 · ") : "ok";
+      let what = ev && mod ? withOpenNotes(mod.evidenceText(ev.data), openNotesAt(entries, ev.seq)).replace(/^diff (\S+), /, "$1 · ") : "ok";
       // the code as the branch has it now, when a door moved it since the run (GOLDENS 11: a clean base merge)
       const branch = g.delivers?.commits ? branchValue(h) : undefined;
       if (ev?.data.ok && branch && branch.tree !== ev.data.version.tree) what = `${branch.diff ?? "?"} ${branch.tree} (branch updated)`;

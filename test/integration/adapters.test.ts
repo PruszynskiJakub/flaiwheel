@@ -85,6 +85,10 @@ describe("local forge (SPEC §13)", () => {
     const f = new LocalForge(tmp.dir);
     f.open(pr("issue-1", "issue-1/pr/1"));
     expect(f.markReady(1, "issue-1/ready/1")).toMatchObject({ draft: false, keys: ["issue-1/pr/1", "issue-1/ready/1"] });
+    // mark-ready's undo: back to draft, under its own key; and ready again
+    expect(f.markDraft(1, "issue-1/ready/undo-1")).toMatchObject({ draft: true, keys: ["issue-1/pr/1", "issue-1/ready/1", "issue-1/ready/undo-1"] });
+    expect(f.markDraft(1, "issue-1/ready/undo-1").keys).toHaveLength(3);
+    expect(f.markReady(1, "issue-1/ready/2")).toMatchObject({ draft: false });
     f.addLabel(1, "flaiwheel");
     f.addLabel(1, "flaiwheel");
     expect(f.get(1).labels).toEqual(["flaiwheel"]);

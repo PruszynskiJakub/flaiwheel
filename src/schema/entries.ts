@@ -32,7 +32,8 @@ const FindingId = z.string().regex(/^F[1-9][0-9]*$/, "must be F<n>");
 const FindingDiff = z.string();
 const OneLine = z.string().min(1).regex(/^[^\r\n]*$/, "must be one line");
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "must be a sha256 in lower-case hex");
-const DoorKey = z.string().regex(new RegExp(`^${ISSUE_SRC}/[a-z][a-z0-9-]*/[1-9][0-9]*$`), "must be <issue>/<goal>/<n>");
+/** `<issue>/<goal>/<n>` for a crossing, `<issue>/<goal>/undo-<n>` for an undo (SPEC §6, §8). */
+const DoorKey = z.string().regex(new RegExp(`^${ISSUE_SRC}/[a-z][a-z0-9-]*/(undo-)?[1-9][0-9]*$`), "must be <issue>/<goal>/<n> or <issue>/<goal>/undo-<n>");
 
 export const ENTRY_DATA = {
   observed: z.strictObject({ name: Name, key: z.string().min(1), value: Json }),
@@ -204,7 +205,7 @@ function crossFieldError(e: Entry): string | null {
     case "door.requested":
     case "door.finished":
       if (!e.data.key.startsWith(`${e.issue}/${e.data.goal}/`)) {
-        return `key must be ${e.issue}/${e.data.goal}/<n>`;
+        return `key must be ${e.issue}/${e.data.goal}/<n> or ${e.issue}/${e.data.goal}/undo-<n>`;
       }
       break;
     case "waiting":

@@ -50,6 +50,7 @@ afterEach(() => {
  * FAKE_MODE:
  * - `hooks` plays Claude Code's side of the hooks in `--settings`, then delivers spec.md and ends ok;
  * - `spec` delivers spec.md and ends ok;
+ * - `ask` asks a question and ends waiting;
  * - `review` records its copy's remotes and head, takes a second, delivers an empty findings.json and ends ok;
  * - `crash` exits without ending; `sleep` sleeps;
  * - `build-late` (code) commits ok.txt, ends ok, then a second later commits late.txt;
@@ -97,6 +98,7 @@ case "$FAKE_MODE" in
     echo '{"hook_event_name":"UserPromptSubmit","prompt":"go on"}' | sh -c "$prompt" >> "$out.hooks"
     printf 'spec\\n' > "$FLAIWHEEL_OUT/spec.md"; flaiwheel end ok >/dev/null ;;
   spec) printf 'spec\\n' > "$FLAIWHEEL_OUT/spec.md"; flaiwheel end ok >/dev/null ;;
+  ask) flaiwheel ask 'Which file should hold it?' >/dev/null; flaiwheel end waiting >/dev/null ;;
   review)
     echo "remotes=$(git remote | tr '\\n' ' ')" >> "$out"
     echo "head=$(git rev-parse HEAD)" >> "$out"
@@ -258,6 +260,39 @@ describe("the claude harness end to end, with a fake claude", () => {
     const t = entryLines(w.tick(env));
     expect(t.some((l) => / runtime evidence review ok /.test(l))).toBe(true);
     expect(existsSync(copy)).toBe(false);
+  }, 60_000);
+
+  test("what a detached run appended between ticks is printed by the next tick, once: its question and its end; the owner's answer never", async () => {
+    w = world(["writer", "coder"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "ask" };
+    w.tick(env);
+    await until(() => ended(w!, "issue-1-r1") && !groupAlive(runPid(w!.state, "issue-1-r1")!));
+    const t1 = entryLines(w.tick(env));
+    // first, in the order appended, what the run wrote while no tick was there
+    expect(t1.slice(0, 2)).toEqual(['issue-1:6 agent:issue-1-r1 question.asked "Which file should hold it?"', "issue-1:7 agent:issue-1-r1 run.ended waiting"]);
+    expect(t1.filter((l) => / question\.asked /.test(l))).toHaveLength(1);
+    expect(entryLines(w.tick(env)).filter((l) => / agent:issue-1-r1 /.test(l))).toEqual([]); // never again
+    expect(w.tick(env)).toEqual(["nothing to do"]);
+    // the owner's answer is printed by `answer`; the tick goes on after it without printing it again
+    w.ok(["answer", "issue-1", "in ok.txt"]);
+    const t4 = entryLines(w.tick({ ...env, FAKE_MODE: "spec" }));
+    expect(t4[0]).toStartWith("issue-1:10 runtime run.planned issue-1-r2 spec: "); // issue-1:9, the answer, is not printed
+    expect(t4.some((l) => /^issue-1:[0-9]+ owner /.test(l))).toBe(false);
+  }, 60_000);
+
+  test("a detached code run's check (asked by the run) and its end are printed by the next tick", async () => {
+    w = world(["coder"]);
+    const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "build-late" };
+    w.tick(env);
+    w.ok(["approve", "issue-1", "spec-approved"]);
+    w.tick(env);
+    await until(() => ended(w!, "issue-1-r2") && !groupAlive(runPid(w!.state, "issue-1-r2")!));
+    const t = entryLines(w.tick(env));
+    const asked = t.filter((l) => / runtime evidence tests ok .*\(asked by issue-1-r2\)$/.test(l));
+    const end = t.filter((l) => / agent:issue-1-r2 run\.ended ok$/.test(l));
+    expect([asked.length, end.length]).toEqual([1, 1]);
+    expect(t.indexOf(asked[0]!)).toBeLessThan(t.indexOf(end[0]!));
+    expect(entryLines(w.tick(env)).some((l) => / agent:issue-1-r2 | \(asked by issue-1-r2\)$/.test(l))).toBe(false);
   }, 60_000);
 
   test("a claude run that exits without ending crashes on the next tick, and is retried", async () => {

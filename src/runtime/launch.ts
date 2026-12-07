@@ -20,7 +20,7 @@ import { workspaceOf } from "../vocab/index.ts";
 import { ensureDir, removePath, writeFileAtomic } from "../util/fs.ts";
 import { BRIEF_LIMIT, buildBrief } from "./brief.ts";
 import { readRunState, writeInputs } from "./inputs.ts";
-import { stopEndedRuns } from "./ended.ts";
+import { stopEndedRunsGently } from "./ended.ts";
 import { baseRef, type IssueContext } from "./context.ts";
 import { CLI_PATH, type Env, type Runtime } from "./repo.ts";
 import { dropCopy, ensureIssueWorktree, makeCopy } from "./workspace.ts";
@@ -122,8 +122,8 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     return "none";
   }
   const { def, harness } = picked;
-  // two runs never share a workspace: an ended run's group is killed first
-  const lingering = stopEndedRuns(ctx, h);
+  // two runs never share a workspace: an ended run's tree gets a short grace to go, then is killed
+  const lingering = await stopEndedRunsGently(ctx, h);
   if (lingering.length > 0) {
     io.note(`cannot launch ${r.run}: ${lingering[0]} ended and its process is still there`);
     return "none";

@@ -50,7 +50,7 @@ One name per thing. Code, CLI, journal and docs use these and no others.
 | **evidence** | a journal entry that says a goal held or failed, at which versions. |
 | **stale** | evidence whose versions are no longer the current ones. |
 | **check** | a command from `repo.yaml` `checks:`, run on a tree. |
-| **door** | an outward effect: push, open a PR, mark it ready, comment on an issue. Keyed, with a receipt. |
+| **door** | an outward effect: push, open a PR, mark it ready, comment on an issue. Keyed, with a receipt. A door may declare an undo that takes its effect back once its goal stops holding (§7.4). |
 | **receipt** | what a door leaves to show its effect happened: the pushed commit, the PR, the comment. |
 | **rework** | the goal planned when another fails: `rework: code`. |
 | **skill** | how an agent does its work: a Claude Code skill, named by a goal's `skills:` as a hint in the brief and loaded by the harness. A skill never changes where a run works or what it delivers. |
@@ -211,7 +211,7 @@ Each entry is a module with a fixed interface. Adding one changes neither the de
 |---|---|---|
 | `starts` | `issue` | params; the issue id; what it watches |
 | check | any name in `repo.yaml` `checks` | (the command is repo config) |
-| door | `open-pr`, `update-branch`, `mark-ready`, `comment` | params schema; key; replay lookup; its version; whether it touches the worktree |
+| door | `open-pr`, `update-branch`, `mark-ready`, `comment` | params schema; key; replay lookup; its version; whether it touches the worktree; optionally an undo: the effect that takes its own back, with its replay lookup (§7.4; in v1 only `mark-ready`'s) |
 | `observe` | `pr-merged`, `pr-comments-resolved` | what it watches; how a value maps to holds, failed or pending (`pr-merged`: pending until merged; `pr-comments-resolved`: failed while a comment is open) |
 | `if` condition | `paths`, `only-paths`, `labels`, `size`, `policy`, `extends` | args; pure over the journal |
 
@@ -271,8 +271,8 @@ Append rules: an `O_EXCL` lock file (50 retries, 20 ms apart, then fail; a left-
 | `run.crashed` | runtime | `{ run }` |
 | `run.stopped` | runtime | `{ run, reason: "time" }` |
 | `run.cost` | runtime | `{ run, tokens }` (information only) |
-| `door.requested` | runtime | `{ door, goal, key, params }` |
-| `door.finished` | runtime | `{ door, goal, key, ok, result, replayed, versions }` |
+| `door.requested` | runtime | `{ door, goal, key, params }` (`key`: `<issue>/<goal>/<n>` for a crossing, `<issue>/<goal>/undo-<n>` for an undo, §8; the key alone tells them apart) |
+| `door.finished` | runtime | `{ door, goal, key, ok, result, replayed, versions }` (`key` as in its `door.requested`) |
 | `evidence` | runtime | `{ goal, ok, versions, version, detail, run? }` (`run`: the agent run that vouched for it; absent for a check) |
 | `waiting` | runtime | `{ goal, who: owner \| world, versions }` — the owner is asked (`approve`, or `goal: escalation`), or the world is awaited (an observe goal pending) |
 | `escalated` | runtime | `{ reason, goal? }` |
@@ -285,7 +285,7 @@ Append rules: an `O_EXCL` lock file (50 retries, 20 ms apart, then fail; a left-
 
 `finding.raised` and `finding.resolved` are written by `flaiwheel end ok` from the run, after the file passed its checks and before `run.ended`, so they are vouched for by the run. They are valid only for a run whose goal has `findings: true`; no agent command writes them.
 
-**What counts as evidence for a goal:** `evidence` entries (`by:` and `check:` goals), `door.finished` (door goals), `decided` (approve goals), its latest `observed` value (observe goals).
+**What counts as evidence for a goal:** `evidence` entries (`by:` and `check:` goals), `door.finished` (door goals: its crossings since its last undo that went through; an undo's `door.finished` is never evidence, §7.4), `decided` (approve goals), its latest `observed` value (observe goals).
 
 Every evidence carries `versions`: for each goal in its `on:` (and a door's own, §5), the version it was made at. Runs record provenance: `run.started` has the executor, harness and model; agent evidence names its run.
 
@@ -302,7 +302,7 @@ Derived on every call, for each goal:
 | **off** | its `if:` is false now. Counts as holding for `needs:`; never satisfies `done:`. |
 | **blocked** | a goal it needs or is `on:` doesn't hold. |
 | **due** | not off, not blocked, and no evidence at the current versions. For `approve`: also every check and agent goal `on:` the same target holds (people last). |
-| **producing** | a run is planned or live for it, a door is requested and not finished, or a wait is open (`waiting` written and not answered by a `decided` or a new value). |
+| **producing** | a run is planned or live for it, a door (or its undo) is requested and not finished, or a wait is open (`waiting` written and not answered by a `decided` or a new value, and no goal it needs or is `on:`, directly or through others, undone since, §7.4). |
 | **failed** | its latest evidence at the current versions is a failure. |
 | **holds** | its evidence at the current versions is ok, and every goal it needs holds (a `done` goal closes the issue on its own evidence, §7.3). |
 
@@ -339,20 +339,24 @@ Written in no policy:
 | a failed goal has no `rework:` | escalate |
 | escalation approved | rework count and wait clocks reset; states are derived again |
 | escalation rejected | `close abandoned` |
+| a door goal whose module declares an undo no longer holds (blocked, due or failed: a goal it needs stopped holding, or its versions went stale), and its last crossing went through and was not undone | `cross_door` its undo, alone in the step, keyed `<issue>/<goal>/undo-<n>`, journaled and replayed like any crossing (§8); also while an escalation is open. The goal then has no evidence: once it is due again it is crossed again, a new crossing with the next `<n>` |
+| an undo failed while its goal still doesn't hold | escalate (`<goal>: <the undo's effect> failed (<result>)`); approved, the undo is tried again |
 
-An escalation writes `escalated { reason }` and `waiting { goal: escalation }`. While one is open, nothing else is planned or crossed for that issue.
+An escalation writes `escalated { reason }` and `waiting { goal: escalation }`. While one is open, nothing else is planned or crossed for that issue, except an undo: it takes an effect back, it doesn't go on.
+
+**Undo.** `mark-ready`'s undo returns the PR to draft. After `ready` is crossed, a base move whose merge conflicts fails `up-to-date`, and the code is reworked; the PR goes back to draft meanwhile, so the world can't merge a stale or conflicting PR (which `merged`, a `done` goal judged on its own evidence, would then close the issue on). Waits behind the undone goal close with it: `merged`'s `waiting` before the undo no longer counts, and `merged` is blocked until `ready` holds again, then waits anew (its wait clock from then). An undo never counts against the rework limit; it plans no run.
 
 **Findings.** Open blocking findings are those raised and not resolved on this issue, by any goal with `findings: true`. Only such a goal resolves them, through its own `findings.json` at its diff; a file another goal writes is never read. So a review at a new diff starts from the open list, which the brief points at (`findings.md`, §10.2).
 
 ## 8. Doors
 
-Every crossing writes `door.requested` before the effect and `door.finished` after. Keys are `<issue>/<goal>/<n>`, n counting attempts for that goal. A `door.requested` without `door.finished` is replayed on the next tick: the door first checks whether its effect happened, and if so records `door.finished { replayed: true }`.
+Every crossing writes `door.requested` before the effect and `door.finished` after. Keys are `<issue>/<goal>/<n>`, n counting crossings for that goal. An undo (§7.4) is written the same way under `<issue>/<goal>/undo-<n>`, n counting undos for that goal. A `door.requested` without `door.finished` is replayed on the next tick: the door first checks whether its effect happened (for an undo: whether it was taken back), and if so records `door.finished { replayed: true }`.
 
 | Door | Effect | Replay finds | Touches worktree |
 |---|---|---|---|
 | `open-pr` | forbid scan (§8.1); push the branch head commit to `story/<issue>` (never force); open a draft PR if none, else push and set its body. The body is the text of the goal it is `on:` (`pr.md`), then `---`, `Closes #<n>.` and a line naming the issue; without that text, the footer alone. Its receipt names the pushed commit's tree. | a PR for the issue with the body it would set, and the remote branch at the head commit | no |
-| `update-branch` | fetch base; merge it into the branch; push. Already contains base: ok, no change. Conflict: abort the merge, fail with the conflicting files. | the branch contains the base sha | yes |
-| `mark-ready` | mark the PR ready | the PR is ready | no |
+| `update-branch` | fetch base; merge it into the branch; push. Already contains base: ok, no change. Conflict: abort the merge, fail with the conflicting files (`merge conflict: <files>`). The branch has local commits the remote lacks (not yet pushed by `open-pr`): fail with `story/<issue> has commits open-pr has not pushed`, nothing merged, since pushing the merge would carry them past the forbid scan (§8.1). | the branch contains the base sha | yes |
+| `mark-ready` | mark the PR ready. Undo (§7.4): return the PR to draft. | the PR is ready; undo: the PR is a draft | no |
 | `comment` | post the text of the goal it is `on:` (`comment.md`) as one comment on the issue | a comment on the issue with that text | no |
 
 A door that fails writes `door.finished { ok: false, result }`; the result is in the rework brief's Rework list and its `rework.md`.
@@ -647,8 +651,8 @@ src/
 
 ## 15. Tests
 
-- **Unit:** loader (flattening, a home policy replacing and extending a built-in, every refusal and warning, graph order, precedence, executor resolution and fallback lists); §7 as tables (journal → states → actions) for every rule; delivered files (each shape, each refusal, the entries and evidence each makes, the hash over several files); schemas; authority; brief (sections, the reading order, the Outputs section, determinism, every scenario's brief ≤ 4096 bytes with a 70-character state path, the refusal past 8 KB, Rules and How to end always present, ids cut to 12 characters, each skill as exactly one hint line, `flaiwheel:` only for the plugin's skills, with no `SKILL.md` path, description, excerpt or `Done when` echo); input files (which are written for which run, their content from the journal, a review's `rework.md` naming the PR comment that caused the rework, the check log tail cap); snapshots of a brief and input folder for each built-in goal; the plugin (`plugin.json` named `flaiwheel`, every skill under 3 KB, no `flaiwheel` command in any); the tool policy (the claude harness's flags, the doors list on every run, path rules as `//<real path>/**`, no `--strict-mcp-config`, `--plugin-dir` on every run, the env as the user's without the home); claude command construction and its hook settings (the Stop hook's two blocks, the reminder, no `PreToolUse` hook); purity of imports.
-- **Integration:** journal locking under two writers; each door over real git with a bare remote, and its replay; the forbid scan; diff ids across clean and conflicting base merges; a copy has no remote, alternates, hooks or ref of the owner's, and only its declared files come back; `end ok` refusing a missing or invalid delivered file; local tracker and forge.
+- **Unit:** loader (flattening, a home policy replacing and extending a built-in, every refusal and warning, graph order, precedence, executor resolution and fallback lists); §7 as tables (journal → states → actions) for every rule, the undo among them; delivered files (each shape, each refusal, the entries and evidence each makes, the hash over several files); schemas; authority; brief (sections, the reading order, the Outputs section, determinism, every scenario's brief ≤ 4096 bytes with a 70-character state path, the refusal past 8 KB, Rules and How to end always present, ids cut to 12 characters, each skill as exactly one hint line, `flaiwheel:` only for the plugin's skills, with no `SKILL.md` path, description, excerpt or `Done when` echo); input files (which are written for which run, their content from the journal, a review's `rework.md` naming the PR comment that caused the rework, the check log tail cap); snapshots of a brief and input folder for each built-in goal; the plugin (`plugin.json` named `flaiwheel`, every skill under 3 KB, no `flaiwheel` command in any); the tool policy (the claude harness's flags, the doors list on every run, path rules as `//<real path>/**`, no `--strict-mcp-config`, `--plugin-dir` on every run, the env as the user's without the home); claude command construction and its hook settings (the Stop hook's two blocks, the reminder, no `PreToolUse` hook); purity of imports.
+- **Integration:** journal locking under two writers; each door over real git with a bare remote, and its replay; `mark-ready`'s undo and its replay; the forbid scan; diff ids across clean and conflicting base merges; a copy has no remote, alternates, hooks or ref of the owner's, and only its declared files come back; `end ok` refusing a missing or invalid delivered file; local tracker and forge.
 - **Golden:** black-box scenarios through the CLI only, as subprocesses. [GOLDENS.md](GOLDENS.md) lists them with the expected output on paper. A golden file is accepted only after a person has read it. The runtime reads its clock from `FLAIWHEEL_NOW` (an ISO time) when set, so the runner can move time forward for wait limits. Normalisation: drop `at`; trees become `T1, T2, …`, diffs `D1, …`, text hashes `H1, …`, commits `C1, …`, in order of first appearance in the printed output (an id never printed gets no number); temp paths become `<tmp>`.
 
 ## Readings taken
@@ -669,4 +673,5 @@ Where the sources left a detail open, this spec took the simplest reading. Each 
 - **`issue.md` carries the issue's comments** for every run, so triage's `answer` reads them with no input file of its own.
 - **The `comment` door's replay finds a comment on the issue with the text it would post**; its version is its receipt, and it is recorded at `answer`'s hash, as `open-pr` is at `description`'s.
 - **A home policy's goal entry replaces the built-in's whole**, as `extends` does everywhere: to add a skill to `review`, the home policy writes the whole `review` goal (§10.5).
+- **Owner rulings of 2026-12-07, after the live run** ([rebuild-rulings.md](wiki/decisions/rebuild-rulings.md) R8, R9), taken into §2, §5, §6, §7.1, §7.4 and §8: a door may declare an undo, and `mark-ready`'s returns the PR to draft once `ready` stops holding; `update-branch` fails over local commits the remote lacks.
 - **Owner rulings of 2026-12-07** ([rebuild-rulings.md](wiki/decisions/rebuild-rulings.md)), taken into §6, §5, §7.3, §10.3 and §11: an `answered` answers the newest open question; several files' combined hash is the runtime's; a done goal closes on its own evidence; the scripted harness counts runs over the whole state; `init` writes `executors: { default: { harness: claude } }` and no `.gitignore` line.

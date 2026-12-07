@@ -35,5 +35,5 @@ Write to $FLAIWHEEL_OUT (<state>/runs/issue-1-r4/out/); `end ok` refuses a missi
 When pr.md is written: `flaiwheel end ok --note '<what you wrote>'`.
 Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.
 Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.
-Commands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | check <name> | ask '<question>' | end ok|waiting|stuck [--note '<text>']
+Commands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | ask '<question>' | end ok|waiting|stuck [--note '<text>']
 Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.

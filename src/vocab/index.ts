@@ -5,7 +5,7 @@
 export * from "./types.ts";
 export { globMatch, globToRegExp } from "./glob.ts";
 export { STARTS } from "./starts/index.ts";
-export { DOORS, doorKey, describeForbidden, forbidTerms, scanForbidden } from "./doors/index.ts";
+export { DOORS, doorKey, undoKey, isUndoKey, describeForbidden, forbidTerms, scanForbidden } from "./doors/index.ts";
 export { COMMENT_AUTHOR } from "./doors/comment.ts";
 export { OBSERVATIONS } from "./observe/index.ts";
 export { PREDICATES } from "./conditions/index.ts";

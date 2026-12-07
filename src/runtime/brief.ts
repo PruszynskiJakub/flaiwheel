@@ -32,6 +32,12 @@ export const PLUGIN_SKILLS: readonly string[] = pluginSkills();
 
 /** The commands a run may use (SPEC §11), on one line. */
 export const ALLOWED_COMMANDS = "flaiwheel brief | status | why <goal> | check <name> | ask '<question>' | end ok|waiting|stuck [--note '<text>']";
+/**
+ * The same without `check <name>`, for a goal without `commits: true`: a check runs on the committed head (SPEC §9),
+ * which such a run never changes, so it would only spend the run's time. The command stays allowed; it just isn't
+ * offered (live run findings, 6).
+ */
+export const COPY_COMMANDS = "flaiwheel brief | status | why <goal> | ask '<question>' | end ok|waiting|stuck [--note '<text>']";
 
 /** The rules, each with its reason (SPEC §10.2 section 5, the example's ten bullets). Never cut. */
 export const RULES: readonly string[] = [
@@ -47,13 +53,15 @@ export const RULES: readonly string[] = [
   "- A usage limit is not stuck: stuck escalates to the owner; a limit only needs the run to end.",
 ];
 
-/** How to end, after the goal's own first line (SPEC §10.2 section 6). */
-const END_LINES: readonly string[] = [
-  "Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.",
-  "Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.",
-  `Commands (none pushes, opens a PR or approves): ${ALLOWED_COMMANDS}`,
-  "Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.",
-];
+/** How to end, after the goal's own first line (SPEC §10.2 section 6); `check` is offered only to a goal that commits. */
+function endLines(commits: boolean): string[] {
+  return [
+    "Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.",
+    "Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.",
+    `Commands (none pushes, opens a PR or approves): ${commits ? ALLOWED_COMMANDS : COPY_COMMANDS}`,
+    "Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.",
+  ];
+}
 
 /** The refusal line for a brief over 8 KB (SPEC §10.2). */
 export function refusalText(run: string, bytes: number): string {
@@ -187,7 +195,7 @@ export function briefText(s: RunState): string {
     "",
     "## How to end",
     s.goal ? howToEndOf(s.goal, s.checksOnCode) : "`flaiwheel end ok --note '<what you did>'`.",
-    ...END_LINES,
+    ...endLines(s.goal?.delivers?.commits === true),
     "",
   ].join("\n");
 }

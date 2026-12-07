@@ -5,12 +5,15 @@ import {
   DELIVERED,
   DOORS,
   doorKey,
+  isUndoKey,
+  undoKey,
   globMatch,
   OBSERVATIONS,
   PREDICATES,
   STARTS,
 } from "../../src/vocab/index.ts";
 import { recordedAt } from "../../src/loader/index.ts";
+import { DOOR_EFFECTS } from "../../src/vocab/doors/index.io.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
 const issue = (labels: string[], assignee: string | null = "you") => ({ number: 1, title: "t", labels, assignee });
@@ -73,8 +76,27 @@ describe("mark-ready records its on: at each goal's version (SPEC §5)", () => {
 });
 
 describe("doors (SPEC §8)", () => {
-  test("key is <issue>/<goal>/<n>", () => {
+  test("key is <issue>/<goal>/<n>; an undo's <issue>/<goal>/undo-<n>", () => {
     expect(doorKey("issue-1", "pr", 2)).toBe("issue-1/pr/2");
+    expect(undoKey("issue-1", "ready", 1)).toBe("issue-1/ready/undo-1");
+    expect(isUndoKey("issue-1/ready/undo-1")).toBe(true);
+    expect(isUndoKey("issue-1/ready/1")).toBe(false);
+    expect(isUndoKey("issue-1/undo/1")).toBe(false);
+    expect(isUndoKey("issue-1/foo-undo/1")).toBe(false);
+  });
+
+  test("only mark-ready declares an undo: the PR back to draft (SPEC §5, §8)", () => {
+    expect(Object.entries(DOORS).filter(([, d]) => d.undo).map(([k]) => k)).toEqual(["mark-ready"]);
+    expect(DOORS["mark-ready"]!.undo).toEqual({ effect: "return the PR to draft", replay: "the PR is a draft" });
+  });
+
+  test("every door's effect is routed: an undo key goes to the door's undo, or fails a door without one", async () => {
+    expect(Object.keys(DOOR_EFFECTS)).toEqual(Object.keys(DOORS));
+    for (const [name, eff] of Object.entries(DOOR_EFFECTS)) expect(eff.undo !== undefined).toBe(DOORS[name]!.undo !== undefined);
+    const req = { door: "comment", goal: "comment", key: "issue-1/comment/undo-1", params: {}, versions: {} };
+    const ctx = {} as never; // never read: neither call reaches the world
+    expect(await DOOR_EFFECTS.comment!.lookup(ctx, req)).toBeUndefined();
+    expect(await DOOR_EFFECTS.comment!.effect(ctx, req)).toEqual({ ok: false, result: { error: "comment has no undo" }, versions: {} });
   });
 
   test("open-pr takes with.forbid; the others take no params", () => {

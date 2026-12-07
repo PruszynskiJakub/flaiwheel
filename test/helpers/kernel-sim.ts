@@ -450,8 +450,9 @@ export class Sim {
         return void finish(true, { summary: `merged ${this.base}` }, { base: this.base, tree });
       }
       case "mark-ready":
-        this.pr!.ready = true;
-        return void finish(true, { pr: 1 });
+        // an undo (SPEC §7.4) returns the PR to draft
+        this.pr!.ready = !a.undo;
+        return void finish(true, a.undo ? { pr: 1, summary: "PR #1 back to draft" } : { pr: 1 });
       case "comment":
         this.comments.push(a.versions.answer ?? "?");
         return void finish(true, { summary: "ok · 1 comment" });

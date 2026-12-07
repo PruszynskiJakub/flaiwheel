@@ -5,7 +5,10 @@
  * starts on the next (at most one launch per issue per tick).
  *
  * Every entry appended is printed as one line (src/runtime/summary.ts), a scripted agent's output indented
- * between them; entries an agent's own CLI calls append are printed once its run is over. A line that isn't an
+ * between them; entries an agent's own CLI calls append are printed once its run is over, and entries appended
+ * between ticks by a run (a detached run's end, findings, questions, the checks it asked for) at the start of the
+ * next tick. A cursor per issue in the state (`journals/<issue>.printed`) says how far is printed; an owner's
+ * entries are never printed here (the owner's command printed them). A line that isn't an
  * entry (a refusal the tick repeats, a branch moved after its run, a journal that kept moving) is a note: it never
  * counts as new output, so a tick that appended nothing still prints `nothing to do` (SPEC §12).
  */
@@ -23,11 +26,11 @@ import { OBSERVATIONS } from "../vocab/observe/index.ts";
 import { OBSERVE_READERS } from "../vocab/observe/index.io.ts";
 import { readIssue, listIssues, type IssueListing } from "../vocab/starts/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
-import type { StatePaths } from "../util/fs.ts";
+import { writeFileAtomic } from "../util/fs.ts";
 import { killTree } from "../util/proctree.ts";
 import { baseRef, storyBranch, type IssueContext, type RepoContext } from "./context.ts";
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
-import { branchHead, evidenceHead, stopEndedRuns } from "./ended.ts";
+import { branchHead, evidenceHead, stopEndedRunsGently } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
 import { issueContext, knownIssues, type Runtime } from "./repo.ts";
 import { readBase, readBranchAt, lastObserved, recordObservation } from "./world-reads.ts";
@@ -65,6 +68,22 @@ export function summaryContext(home: string | RepoContext): SummaryContext {
   };
 }
 
+/** `journals/<issue>.printed`: how many of the issue's entries tick or `watch` has printed (or skipped as the owner's). Never in the journal. */
+function printedPath(ctx: IssueContext): string {
+  return join(ctx.paths.journals, `${ctx.issue}.printed`);
+}
+
+function readPrinted(ctx: IssueContext): number | undefined {
+  const path = printedPath(ctx);
+  if (!existsSync(path)) return undefined;
+  const n = Number(readFileSync(path, "utf8").trim());
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
+function writePrinted(ctx: IssueContext, n: number): void {
+  writeFileAtomic(printedPath(ctx), `${n}\n`);
+}
+
 class Printer {
   lines = 0;
   private printed = new Map<string, number>();
@@ -75,10 +94,23 @@ class Printer {
     private readonly writeWarn: (line: string) => void = writeNote,
   ) {}
 
-  /** Print from the journal's head on: what was there before this tick opened it was printed by an earlier tick. */
+  /**
+   * Take up the issue's printed cursor (`journals/<issue>.printed`) and print what a run appended since it, between
+   * ticks: a detached run's end, findings and questions (author `agent:<run>`), the checks it asked for (envelope
+   * `run`). The rest past the cursor is a tick's that died before printing it (GOLDENS 5: only the journal shows
+   * it) or an owner's, which its command printed. An issue without a cursor (a state from before it) starts at the head.
+   */
   mark(ctx: IssueContext): void {
     if (this.printed.has(ctx.issue)) return;
-    this.printed.set(ctx.issue, ctx.journal.entries.length);
+    const entries = ctx.journal.entries;
+    const saved = readPrinted(ctx);
+    const from = Math.min(saved ?? entries.length, entries.length);
+    for (let i = from; i < entries.length; i++) {
+      const e = entries[i]!;
+      if (e.author.startsWith("agent:") || e.run !== undefined) this.print(entryLine(entries, e, this.sctx));
+    }
+    this.printed.set(ctx.issue, entries.length);
+    if (saved !== entries.length) writePrinted(ctx, entries.length);
   }
 
   print(line: string): void {
@@ -103,11 +135,20 @@ class Printer {
     this.writeWarn(line);
   }
 
+  /**
+   * Print the issue's entries past its cursor, whoever appended them, and move the cursor (kept in the state, so the
+   * next tick or `watch` goes on from there). An owner's entry is skipped: the command that appended it printed it.
+   */
   flush(ctx: IssueContext): void {
-    const from = this.printed.get(ctx.issue) ?? 0;
     const entries = ctx.journal.entries;
-    for (let i = from; i < entries.length; i++) this.print(entryLine(entries, entries[i]!, this.sctx));
+    const from = Math.min(this.printed.get(ctx.issue) ?? 0, entries.length);
+    if (from === entries.length && this.printed.has(ctx.issue)) return;
+    for (let i = from; i < entries.length; i++) {
+      const e = entries[i]!;
+      if (e.author !== "owner") this.print(entryLine(entries, e, this.sctx));
+    }
     this.printed.set(ctx.issue, entries.length);
+    writePrinted(ctx, entries.length);
   }
 }
 
@@ -265,7 +306,8 @@ export class Tick {
     ctx.journal.reload();
     this.out.flush(ctx);
     // an ended run's work is over: its group is killed before anything else touches the issue
-    const lingering = stopEndedRuns(ctx, readHistory(ctx.journal.entries));
+    // no grace here (the tick is the backstop); the async waits let a killed child of this process be reaped
+    const lingering = await stopEndedRunsGently(ctx, readHistory(ctx.journal.entries), 0);
     if (lingering.length > 0) {
       this.lingering.add(ctx.issue);
       this.out.note(`${ctx.issue}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
@@ -374,6 +416,9 @@ export class Tick {
         for (const a of actions) {
           await this.execute(ctx, graph, a);
           this.out.flush(ctx);
+          // a door that moves the branch (update-branch): the rest of this step was decided on the old head;
+          // stop here, observe the branch and step again in the next round (live run findings, 2)
+          if (a.kind === "cross_door" && a.touchesWorktree) break;
         }
       } catch (err) {
         if (!(err instanceof JournalConflict)) throw err;
@@ -385,8 +430,8 @@ export class Tick {
   }
 
   /** The backstop again, right before a worktree door: true (and noted) while an ended run's tree is still there. */
-  private endedRunLingers(ctx: IssueContext): boolean {
-    const lingering = stopEndedRuns(ctx, readHistory(ctx.journal.entries));
+  private async endedRunLingers(ctx: IssueContext): Promise<boolean> {
+    const lingering = await stopEndedRunsGently(ctx, readHistory(ctx.journal.entries), 0);
     if (lingering.length === 0) return false;
     this.lingering.add(ctx.issue);
     this.out.note(`${ctx.issue}: ${lingering[0]} ended and its process is still there; its worktree is left alone`);
@@ -447,7 +492,7 @@ export class Tick {
       }
       case "cross_door": {
         // a run may have ended since the reconcile: its process tree goes before a door touches its worktree
-        if (a.touchesWorktree && this.endedRunLingers(ctx)) return;
+        if (a.touchesWorktree && (await this.endedRunLingers(ctx))) return;
         const hook = faultHook(this.rt.env);
         await crossDoor(ctx, { door: a.door, goal: a.goal, key: a.key, params: a.params, versions: a.versions }, hook ? { afterEffect: hook } : {});
         return;

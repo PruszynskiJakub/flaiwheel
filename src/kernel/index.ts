@@ -68,6 +68,7 @@ export {
   type Rules,
 } from "./versions.ts";
 export { openBlocking, openFindings } from "./findings.ts";
+export { crossings, lastUndone, pendingUndo, requested, undoneSince } from "./undo.ts";
 
 /** The graph an issue runs under: the latest `policy.migrated`, else the one `issue.started` pinned (SPEC §4.2). */
 export function pinnedGraph(entries: readonly Entry[]): FlatGraph | undefined {

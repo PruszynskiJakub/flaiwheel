@@ -76,6 +76,11 @@ export interface DoorEffect {
   lookup(ctx: IssueContext, req: DoorRequest): Promise<DoorResult | undefined>;
   /** Do it. Throwing fails the door with the message. */
   effect(ctx: IssueContext, req: DoorRequest): Promise<DoorResult>;
+  /**
+   * What takes the effect back, for a door whose pure half declares `undo` (SPEC §5, §7.4): its own lookup (the
+   * effect is already taken back) and effect, run for a request whose key is an undo's (`<issue>/<goal>/undo-<n>`).
+   */
+  undo?: { lookup(ctx: IssueContext, req: DoorRequest): Promise<DoorResult | undefined>; effect(ctx: IssueContext, req: DoorRequest): Promise<DoorResult> };
 }
 
 /** The value read from the world, written as an `observed` entry (`{ name, key, value }`) when it changed. */

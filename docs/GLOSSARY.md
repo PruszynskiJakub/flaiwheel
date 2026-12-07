@@ -39,7 +39,7 @@ Every goal is made true in exactly one of five ways, and the keyword says which.
 | **evidence** | A journal entry saying a goal held or failed, at which versions: "tests held at tree `t1`". |
 | **stale** | Evidence made at versions that are no longer current ("the tree is `t2` now"): the goal must be done again. |
 | **check** | A command from the home's `repo.yaml` `checks:`, which a `check:` goal runs. |
-| **door** | Something flaiwheel does outside, by a `door:` goal; written to the journal before and after, under a key. |
+| **door** | Something flaiwheel does outside, by a `door:` goal; written to the journal before and after, under a key. A door may also have an undo: `mark-ready` puts the PR back to draft when `ready` stops holding (say the branch needs the base merged again). |
 | **receipt** | What a door leaves to show it happened: the pushed commit, the PR, the comment. |
 | **rework** | The goal sent back when another fails: `rework: code` makes the AI that writes the code try again. |
 | **escalation** | flaiwheel stops and asks you whether to go on, after a limit or a stuck run. |

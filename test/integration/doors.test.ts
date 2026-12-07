@@ -404,6 +404,38 @@ describe("mark-ready (SPEC §8)", () => {
     expect(fin.data).toMatchObject({ ok: false, result: { error: "PR #1 is closed" } });
   });
 
+  const undo = (n: number): DoorRequest => ({ door: "mark-ready", goal: "ready", key: `issue-1/ready/undo-${n}`, params: {}, versions: {} });
+
+  test("its undo returns the PR to draft; ready again after (SPEC §7.4, ruling R8)", async () => {
+    await cross(w.ctx, openPr(1));
+    await cross(w.ctx, req(1));
+    const [, fin] = await cross(w.ctx, undo(1));
+    expect(fin.data).toMatchObject({ key: "issue-1/ready/undo-1", ok: true, result: { summary: "PR #1 back to draft", pr: 1 } });
+    expect(w.forge.get(1)).toMatchObject({ draft: true, keys: ["issue-1/pr/1", "issue-1/ready/1", "issue-1/ready/undo-1"] });
+    const [, again] = await cross(w.ctx, req(2));
+    expect(again.data).toMatchObject({ ok: true, result: { summary: "PR #1 ready" } });
+    expect(w.forge.get(1).draft).toBe(false);
+  });
+
+  test("an undo's lookup finds the PR a draft: no effect; a crash after the undo is replayed without acting again", async () => {
+    await cross(w.ctx, openPr(1)); // a draft already
+    await cross(w.ctx, undo(1), { afterEffect: crash }); // the lookup, no effect
+    expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1"]);
+    await cross(w.ctx, req(1));
+    await expect(cross(w.ctx, undo(2), { afterEffect: crash })).rejects.toThrow();
+    expect(w.forge.get(1).draft).toBe(true);
+    const [rep] = await replay(reopen());
+    expect(rep!.data).toMatchObject({ key: "issue-1/ready/undo-2", ok: true, replayed: true, result: { summary: "PR #1 back to draft" } });
+  });
+
+  test("an undo of a merged PR fails", async () => {
+    await cross(w.ctx, openPr(1));
+    await cross(w.ctx, req(1));
+    w.forge.merge(1);
+    const [, fin] = await cross(w.ctx, undo(1));
+    expect(fin.data).toMatchObject({ ok: false, result: { error: "PR #1 is merged" } });
+  });
+
   test("a crash right after marking: replay records it without marking again", async () => {
     await cross(w.ctx, openPr(1));
     await expect(cross(w.ctx, req(1), { afterEffect: crash })).rejects.toThrow();

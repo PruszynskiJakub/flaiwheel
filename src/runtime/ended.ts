@@ -50,22 +50,48 @@ export function stopOwnRun(ctx: IssueContext, run: RunInfo): void {
   if (pid !== undefined) killTree(pid);
 }
 
+/** The ended detached (claude) runs of the issue whose tree is still there and not yet handled (no `done` marker). */
+function endedTrees(ctx: IssueContext, h: History): { run: string; pid: number }[] {
+  const out: { run: string; pid: number }[] = [];
+  for (const r of h.runs) {
+    if (runPhase(r) !== "ended" || !isDetached(r.started?.data.harness)) continue;
+    if (existsSync(join(ctx.paths.run(r.run).dir, "done"))) continue;
+    const pid = runPid(ctx.paths.root, r.run);
+    if (pid !== undefined && treeAlive(pid)) out.push({ run: r.run, pid });
+  }
+  return out;
+}
+
 /**
  * Kill the process tree of every ended detached (claude) run of the issue that is still there and not yet handled (no
  * `done` marker, so a pid number reused since is never killed); wait up to ENDED_STOP_WAIT_MS. Returns the runs
  * still there: while any is, no worktree door crosses and no run launches.
  */
 export function stopEndedRuns(ctx: IssueContext, h: History): string[] {
-  const left: { run: string; pid: number }[] = [];
-  for (const r of h.runs) {
-    if (runPhase(r) !== "ended" || !isDetached(r.started?.data.harness)) continue;
-    if (existsSync(join(ctx.paths.run(r.run).dir, "done"))) continue;
-    const pid = runPid(ctx.paths.root, r.run);
-    if (pid === undefined || !treeAlive(pid)) continue;
-    killTree(pid);
-    left.push({ run: r.run, pid });
-  }
+  const left = endedTrees(ctx, h);
+  for (const l of left) killTree(l.pid);
   for (let waited = 0; waited < ENDED_STOP_WAIT_MS && left.some((l) => treeAlive(l.pid)); waited += 25) Bun.sleepSync(25);
+  return left.filter((l) => treeAlive(l.pid)).map((l) => l.run);
+}
+
+/** How long a launch gives an ended run's tree to go by itself before the backstop kill (live run findings, 7). */
+export const ENDED_GRACE_MS = 2_000;
+
+/**
+ * `stopEndedRuns` for a caller that can wait (a launch): a run that just wrote `run.ended` is usually being killed by
+ * its own `flaiwheel end`, so its tree first gets up to `graceMs` to go; only what is left is killed, then waited
+ * for up to ENDED_STOP_WAIT_MS. The waits yield to the event loop, so a killed child of this very process (a run
+ * launched by an earlier tick of `watch`) is reaped meanwhile: an unreaped zombie still holds its group.
+ */
+export async function stopEndedRunsGently(ctx: IssueContext, h: History, graceMs = ENDED_GRACE_MS): Promise<string[]> {
+  const trees = endedTrees(ctx, h);
+  const gone = async (ms: number) => {
+    for (let waited = 0; waited < ms && trees.some((l) => treeAlive(l.pid)); waited += 25) await Bun.sleep(25);
+  };
+  await gone(graceMs);
+  const left = trees.filter((l) => treeAlive(l.pid));
+  for (const l of left) killTree(l.pid);
+  await gone(ENDED_STOP_WAIT_MS);
   return left.filter((l) => treeAlive(l.pid)).map((l) => l.run);
 }
 

@@ -14,6 +14,7 @@ import {
   type History,
   type RunInfo,
 } from "./history.ts";
+import { crossings, lastUndone, undoneSince } from "./undo.ts";
 import { atVersions, branchValue, currentVersions, firstChange, madeBy, observationOf, type Made } from "./versions.ts";
 
 export type StateName = "off" | "blocked" | "due" | "producing" | "failed" | "holds";
@@ -111,7 +112,8 @@ function evidenceOf(goal: FlatGoal, h: History): Held[] {
         return { seq: e.seq, id: e.id, ok: e.data.ok, versions: e.data.versions, version: e.data.version, text };
       });
     case "door":
-      return (h.doorFinished.get(goal.name) ?? []).map((e) => ({
+      // its crossings since its last undo that went through (SPEC §7.4): an undo is never evidence
+      return crossings(h, goal.name).map((e) => ({
         seq: e.seq,
         id: e.id,
         ok: e.data.ok,
@@ -155,7 +157,12 @@ function latestRunFor(h: History, goal: string): RunInfo | undefined {
   return undefined;
 }
 
-function producingOf(goal: FlatGoal, h: History, versions: Versions): Producing | undefined {
+/**
+ * What a goal is producing, if anything (SPEC §7.1). `upstream`: the goals it needs or is `on:`, transitively; a
+ * wait written before an undo of one of them went through is closed (SPEC §7.4: the goal it waited behind stopped
+ * holding, so the wait is asked again once it holds).
+ */
+function producingOf(goal: FlatGoal, h: History, versions: Versions, upstream: ReadonlySet<string>): Producing | undefined {
   if (goal.keyword === "by") {
     const r = latestRunFor(h, goal.name);
     if (r && runPhase(r) !== "ended") return { kind: "run", run: r };
@@ -166,7 +173,7 @@ function producingOf(goal: FlatGoal, h: History, versions: Versions): Producing 
     return { kind: "door", key: req.data.key, seq: req.seq };
   }
   const w = last(h.waiting.get(goal.name));
-  if (w) {
+  if (w && !undoneSince(h, upstream, w.seq)) {
     if (w.data.who === "owner") {
       const answered = (h.decided.get(goal.name) ?? []).some((d) => d.seq > w.seq);
       if (!answered && atVersions(w.data.versions, versions)) return { kind: "wait", seq: w.seq, who: "owner", at: w.at };
@@ -201,6 +208,24 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
     return g && s ? madeBy(g, h, s.held?.ok ? s.held : undefined) : undefined;
   };
 
+  // the goals each goal needs or is on:, transitively (for waits an undo closes)
+  const upstreamOf = new Map<string, Set<string>>();
+  const upstream = (name: string, seen = new Set<string>()): Set<string> => {
+    const known = upstreamOf.get(name);
+    if (known) return known;
+    const out = new Set<string>();
+    if (seen.has(name)) return out;
+    seen.add(name);
+    const g = byName.get(name);
+    for (const t of [...(g?.needs ?? []), ...(g?.on ?? [])]) {
+      if (t === "base" || !byName.has(t)) continue;
+      out.add(t);
+      for (const u of upstream(t, seen)) out.add(u);
+    }
+    upstreamOf.set(name, out);
+    return out;
+  };
+
   const holds = (name: string): boolean => stateOf(name)?.state === "holds";
   const off = (name: string): boolean => stateOf(name)?.state === "off";
 
@@ -229,7 +254,7 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
     const { versions, missing } = currentVersions(goal, h, made);
     if (missing.length > 0) return { ...base, versions, blockedBy: missing };
 
-    const producing = producingOf(goal, h, versions);
+    const producing = producingOf(goal, h, versions, upstream(goal.name));
     if (producing) return { ...base, state: "producing", versions, producing };
 
     const all = evidenceOf(goal, h);
@@ -265,7 +290,9 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
     const prev = last(all);
     const change = prev ? firstChange(prev.versions, versions) : undefined;
     const dueReason = !prev
-      ? "due, never produced"
+      ? goal.keyword === "door" && lastUndone(h, goal.name)
+        ? "due again after undo"
+        : "due, never produced"
       : change
         ? `due, stale (${change.key} changed: ${change.from} → ${change.to})`
         : "due";
