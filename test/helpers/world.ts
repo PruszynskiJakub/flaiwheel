@@ -9,7 +9,7 @@ import { LocalForge } from "../../src/adapters/forge-local.ts";
 import { LocalRemote } from "../../src/adapters/remote-local.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { IssueJournal, type IssueContext } from "../../src/runtime/context.ts";
-import { RepoFile } from "../../src/schema/index.ts";
+import { localTrackerDir, RepoFile } from "../../src/schema/index.ts";
 import { fixedClock } from "../../src/util/clock.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git, revParse, treeOf } from "../../src/util/git.ts";
@@ -75,7 +75,7 @@ export function makeWorld(o: WorldOptions = {}): World {
 
   const config = RepoFile.parse(Bun.YAML.parse(repoYaml));
   const paths = statePaths(state);
-  const tracker = new LocalTracker(join(repo, config.tracker.dir));
+  const tracker = new LocalTracker(join(repo, localTrackerDir(config.tracker)));
   const policy = o.policy ?? "story";
   const labels = o.labels ?? (policy === "story" ? ["flaiwheel"] : policy === "hotfix" ? ["flaiwheel", "hotfix"] : []);
   const title = o.title ?? "Add ok file";

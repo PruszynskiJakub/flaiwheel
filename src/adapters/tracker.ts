@@ -1,7 +1,10 @@
 /**
  * The tracker as the runtime and the vocabulary's IO halves use it (SPEC §3 `tracker:`): issues by number, read and
  * listed (a malformed issue is an error value, never fatal; SPEC §12), and comments, each with its author, posted by
- * the `comment` door (SPEC §8). Built from repo.yaml `tracker.kind` (src/adapters/registry.ts); v1 has `local` only.
+ * the `comment` door (SPEC §8). Built from repo.yaml `tracker.kind` (src/adapters/registry.ts): `local` (one JSON file
+ * per issue in the home) or `github` (through `gh`, ruling R10). The github tracker lists only open issues assigned
+ * to the owner (repo.yaml `owner`, their GitHub login), never PRs (ruling R11); `read` and `get` read any issue by
+ * number; `assignee` is the owner's login when the owner is among the assignees, else the first assignee.
  */
 import { z } from "zod";
 

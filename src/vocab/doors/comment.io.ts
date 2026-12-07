@@ -21,7 +21,9 @@ export const commentEffect: DoorEffect = {
     if (text === undefined) return undefined;
     const n = issueNumberOf(ctx);
     const r = ctx.tracker.read(n);
-    if (!r?.ok || !r.issue.comments.some((c) => c.text === text)) return undefined;
+    // trailing whitespace aside: a tracker may trim what it stores (GitHub)
+    const want = text.trimEnd();
+    if (!r?.ok || !r.issue.comments.some((c) => c.text.trimEnd() === want)) return undefined;
     return posted(req, n);
   },
   async effect(ctx, req) {

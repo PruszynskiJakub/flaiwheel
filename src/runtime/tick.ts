@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runAlive, runTokens } from "../adapters/harness-claude.ts";
+import { GhError } from "../adapters/gh.ts";
 import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
@@ -204,7 +205,10 @@ export class Tick {
   // 1. Observe
 
   observe(): IssueListing[] {
-    const listings = listIssues(this.rt);
+    let listings: IssueListing[] = [];
+    this.reachable(undefined, () => {
+      listings = listIssues(this.rt);
+    });
     const known = new Set(knownIssues(this.rt.paths));
     const listed = new Set<string>();
     let loadNoted = false;
@@ -215,10 +219,12 @@ export class Tick {
       if (known.has(issue)) {
         const ctx = this.issue(issue);
         if (!ctx || !this.isOpen(ctx)) continue;
-        this.retrying(ctx, () => {
-          recordObservation(ctx, readIssue(ctx));
-          this.observeBase(ctx);
-        });
+        this.reachable(ctx, () =>
+          this.retrying(ctx, () => {
+            recordObservation(ctx, readIssue(ctx));
+            this.observeBase(ctx);
+          }),
+        );
         this.out.flush(ctx);
         continue;
       }
@@ -245,6 +251,29 @@ export class Tick {
       this.out.flush(ctx);
     }
     return listings.filter((l) => !l.ok);
+  }
+
+  /**
+   * Run `fn`; a failed `gh` call (GitHub unreachable, the login gone) is warned and what `fn` had left is left for
+   * the next tick. What `fn` appended stays: each entry is whole, and the next tick looks at the world again.
+   */
+  reachable(ctx: IssueContext | undefined, fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      if (!(err instanceof GhError)) throw err;
+      this.out.warn(`${ctx ? `${ctx.issue}: ` : ""}${err.message}; left for the next tick`);
+    }
+  }
+
+  /** `reachable` for work that awaits. */
+  async reachableAsync(ctx: IssueContext, fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      if (!(err instanceof GhError)) throw err;
+      this.out.warn(`${ctx.issue}: ${err.message}; left for the next tick`);
+    }
   }
 
   /**
@@ -515,12 +544,14 @@ export async function tick(
   const t = new Tick(rt, write, note, warn);
   try {
     const skipped = t.observe();
-    for (const ctx of t.open()) await t.retryingAsync(ctx, () => t.reconcile(ctx));
-    for (const ctx of t.open()) await t.settle(ctx);
+    for (const ctx of t.open()) await t.reachableAsync(ctx, () => t.retryingAsync(ctx, () => t.reconcile(ctx)));
+    for (const ctx of t.open()) await t.reachableAsync(ctx, () => t.settle(ctx));
     for (const ctx of t.open()) {
-      const launched = await launchIssue(rt, ctx, { print: (l) => t.out.print(l), note: (l) => t.out.note(l), flush: () => t.out.flush(ctx) });
-      // SPEC §12 step 4: only after a synchronous harness returns; a detached run is the reconciler's next tick
-      if (launched === "returned") await t.settle(ctx);
+      await t.reachableAsync(ctx, async () => {
+        const launched = await launchIssue(rt, ctx, { print: (l) => t.out.print(l), note: (l) => t.out.note(l), flush: () => t.out.flush(ctx) });
+        // SPEC §12 step 4: only after a synchronous harness returns; a detached run is the reconciler's next tick
+        if (launched === "returned") await t.settle(ctx);
+      });
     }
     writeWaiting(rt, skipped);
     return t.out.lines;

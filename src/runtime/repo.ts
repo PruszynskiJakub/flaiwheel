@@ -58,7 +58,7 @@ export function openRuntime(env: Env, cwd: string): Runtime {
   if (!load.repo) throw new Error(`.flaiwheel/repo.yaml is refused: ${load.refusals.map((r) => r.message).join("; ")}`);
   const config: RepoFile = load.repo;
   const paths = statePaths(stateOf(env, repo));
-  return { repo, paths, config, ...repoAdapters({ repo, state: paths.root }, config), env, clock: envClock(env), load };
+  return { repo, paths, config, ...repoAdapters({ repo, state: paths.root, env }, config), env, clock: envClock(env), load };
 }
 
 /** An issue's context: its journal, sharing the home's adapters. */

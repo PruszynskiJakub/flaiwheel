@@ -3,6 +3,7 @@ import {
   Duration,
   ExecutorEntry,
   FlatGraph,
+  localTrackerDir,
   parseDuration,
   PolicyFile,
   PolicyGoal,
@@ -73,6 +74,30 @@ executors:
     for (const gone of ["crew", "staff", "apart", "skills"]) {
       expect(RepoFile.safeParse({ owner: "you", [gone]: {} }).success).toBe(false);
     }
+  });
+  test("a github tracker and forge name their repository <owner>/<name> (ruling R10)", () => {
+    const r = RepoFile.parse(
+      yaml(`owner: octocat
+tracker: { kind: github, repo: octo-org/hello.world }
+forge: { kind: github, repo: octo-org/hello.world }
+`),
+    );
+    expect(r.tracker).toEqual({ kind: "github", repo: "octo-org/hello.world" });
+    expect(r.forge).toEqual({ kind: "github", repo: "octo-org/hello.world" });
+    expect(r.remote).toBe("origin");
+    const ok = (tracker: unknown, forge: unknown = { kind: "local" }) => RepoFile.safeParse({ owner: "you", tracker, forge }).success;
+    expect(ok({ kind: "github" })).toBe(false); // repo is required
+    expect(ok({ kind: "local" }, { kind: "github" })).toBe(false);
+    for (const bad of ["you", "you/", "/home", "you/home/x", "-you/home", "you/..", "you/.", "https://github.com/you/home", "you/ho me"]) {
+      expect(ok({ kind: "github", repo: bad })).toBe(false);
+    }
+    expect(ok({ kind: "github", repo: "you/home", dir: "issues" })).toBe(false); // dir is the local tracker's
+    expect(ok({ kind: "local", repo: "you/home" })).toBe(false);
+    expect(ok({ kind: "local" }, { kind: "local", repo: "you/home" })).toBe(false);
+    expect(ok({ kind: "github", repo: "you/home" }, { kind: "local" })).toBe(true); // kinds mix
+    expect(ok({ kind: "gitlab", repo: "you/home" })).toBe(false);
+    expect(localTrackerDir(RepoFile.parse({ owner: "you" }).tracker)).toBe("issues");
+    expect(() => localTrackerDir(r.tracker)).toThrow("the tracker is github, not local");
   });
   test("an executor entry: a definition, a name, or a non-empty list of names", () => {
     const ok = (v: unknown) => ExecutorEntry.safeParse(v).success;

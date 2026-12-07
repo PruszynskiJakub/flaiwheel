@@ -22,9 +22,11 @@ flaiwheel moves a piece of work from a tracker issue to a merged pull request. A
 - a home: the repo `flaiwheel init` ran in; state outside every repo;
 - AI steps run as the user: the user's environment and harness configuration as is, plus flaiwheel's plugin, hooks and denies (§10.3);
 - a local tracker, a local forge and a local git remote, so everything runs offline;
+- a GitHub tracker and a GitHub forge, through the `gh` CLI as the user's own login (§3, §8.2), so flaiwheel can carry its own issues; the remote stays the plain git remote;
+- a release as the npm package `@pruszynskijakub/flaiwheel` on GitHub Packages (§14);
 - `init`, `policy explain`, `policy check`, `policy match`, `policy migrate`.
 
-**Not in v1:** fan-out (epics and slices); always-on policies (learning, simplification); additions that apply to every policy at once; notes a run leaves for the next run of its goal; news of the journal on agent replies; folder entries in `files:` (a number of files not known in advance); stories that read or change repos other than the home (with an automatic forbid list and private repos); `rerun` and `waive`; executor `presence`, `background` and `notify`; named approvers; triage as a conversation (answering again on new issue comments); GitHub and GitLab adapters; the calls left open in [goal-policies.md](wiki/decisions/goal-policies.md) (D, I, N, P). Code must not decide these by accident.
+**Not in v1:** fan-out (epics and slices); always-on policies (learning, simplification); additions that apply to every policy at once; notes a run leaves for the next run of its goal; news of the journal on agent replies; folder entries in `files:` (a number of files not known in advance); stories that read or change repos other than the home (with an automatic forbid list and private repos); `rerun` and `waive`; executor `presence`, `background` and `notify`; named approvers; triage as a conversation (answering again on new issue comments); GitLab adapters; flaiwheel merging a PR on GitHub, or reading its conversation comments; the calls left open in [goal-policies.md](wiki/decisions/goal-policies.md) (D, I, N, P). Code must not decide these by accident.
 
 **Open:** the disk cost of a copy per run (measure on a live run).
 
@@ -86,6 +88,20 @@ executors:
 ```
 
 **Executors.** Each entry under `executors:` is a definition `{ harness, model? }`, or the name of another executor, or an ordered list of names. `by: <name>` resolves to the entry of that name; a name the home doesn't define falls back to `default`. A list is a fallback: at launch the first entry whose harness is available runs; a run never switches executor mid-run. `run.started` records which one ran: `executor` is the goal's `by:` name as written, and `harness` and `model` are the definition's that ran, after aliases, `default` and fallback (a `coder: [opus, sonnet]` run that fell back records `coder`, `claude`, `sonnet`; a `reviewer` the home doesn't define records `reviewer` and `default`'s harness and model). Briefs, `status` and `history.md` print that name. Executors are set only here, reviewed with the home: there is no per-machine override. Choosing executors is the owner's job; flaiwheel doesn't compare model families.
+
+**Tracker and forge.** `kind: local` keeps issues in the home (`tracker.dir`, one JSON file each) and PRs in the state (§13). `kind: github` names a GitHub repository as `repo: <owner>/<name>`, required (no default from the remote's URL); the tracker and the forge may each be either kind:
+
+```yaml
+# .flaiwheel/repo.yaml of a home on GitHub
+owner: octocat                                   # the owner's GitHub login
+remote: origin                                   # the plain git remote, as on any home
+tracker: { kind: github, repo: octo-org/home }
+forge:   { kind: github, repo: octo-org/home }
+```
+
+flaiwheel talks to GitHub only through the `gh` CLI, with the user's own login: it handles no token. `FLAIWHEEL_GH` names the binary (default `gh` on PATH), as `FLAIWHEEL_CLAUDE` names claude's. A failed `gh` call fails what called it with gh's message (a door's `door.finished { ok: false }`, a tick's note), like a failed git call.
+
+The github tracker sees only **open issues assigned to the owner** (with a github tracker, `owner` is the owner's GitHub login); pull requests are not issues. An issue nobody assigned to the owner is never observed, so no policy, `triage` included, ever touches it. Issue `issue-<n>` is GitHub issue `#<n>`; its labels are the label names, its assignee the owner's login when the owner is among its assignees, its comments each with the commenter's login.
 
 There is no setting for MCP servers, plugins or the harness's own settings: every run uses the user's, as is (§10.3).
 
@@ -361,9 +377,28 @@ Every crossing writes `door.requested` before the effect and `door.finished` aft
 
 A door that fails writes `door.finished { ok: false, result }`; the result is in the rework brief's Rework list and its `rework.md`.
 
+What a door does is the same on every forge and tracker; §8.2 says how each is done on GitHub.
+
 ### 8.1 Forbidden words
 
 `open-pr` takes `with: { forbid: [terms] }`. It scans each changed file's path and added lines in the diff, plus the PR title and body, case-insensitively. A hit fails the door with `forbidden word "<term>" in <file>`, once per term and file.
+
+### 8.2 On GitHub
+
+With a github forge or tracker (§3), each effect is one `gh` call against `repo`, and the door keys a replay needs live on GitHub, so nothing about the PR is kept in the state:
+
+| Door | On GitHub |
+|---|---|
+| `open-pr` | the push is the plain git push to the remote; then `gh pr create --draft --head story/<issue> --base <base>` if the issue has no PR, else `gh pr edit --body`. The issue's PR is, among those whose head branch is `story/<issue>`, the newest not closed, else the newest (as on the local forge). |
+| `mark-ready` | `gh pr ready <n>`; undo: `gh pr ready <n> --undo` |
+| `comment` (github tracker) | `gh issue comment <n>` with the text; replay reads the issue's comments for it |
+| `update-branch` | git only, as on any remote |
+
+**Marker.** The PR body ends with a hidden line that carries what the local forge keeps in its file: the issue and the door keys that acted on the PR, `<!-- flaiwheel: issue=issue-12 keys=issue-12/pr/1,issue-12/ready/1 -->`. Every body flaiwheel sets keeps it, and a key is added by rewriting it. The body a door compares, scans (§8.1) and replays against is the text without the marker.
+
+**PR comments.** A PR comment, the kind `pr-comments-resolved` waits on and a rework quotes (§10.2), is an unresolved **review thread**: its id is the thread's node id (`PRRT_…`), its text and author its first comment's; GitHub's Resolve button resolves it. Conversation comments are not read. A comment id is opaque and forge-made: `c<n>` on the local forge, the node id on GitHub.
+
+**Merging** is the world's, which on GitHub is a person on GitHub: flaiwheel never merges, and `pr-merged` reads the PR's state (`open`, `merged`, `closed`). The `world` commands are refused on a home whose forge is github (§11).
 
 ## 9. Checks
 
@@ -556,7 +591,7 @@ A hook that fails lets the call through (Claude Code's rule): the Stop hook allo
 
 | Command | Does |
 |---|---|
-| `flaiwheel init` | in the home: writes `.flaiwheel/repo.yaml` (owner, tracker, and `executors: { default: { harness: claude } }`) and an empty `.flaiwheel/policies/`, and no `.gitignore` line: the state lives outside the home (§13). Nothing else: built-ins stay in flaiwheel and are customised by a home policy of the same name and by skill hints. |
+| `flaiwheel init [--github <owner>/<name>]` | in the home: writes `.flaiwheel/repo.yaml` (owner, tracker, and `executors: { default: { harness: claude } }`; with `--github`, the github tracker and forge of that repository and `owner` the GitHub login `gh` is logged in as) and an empty `.flaiwheel/policies/`, and no `.gitignore` line: the state lives outside the home (§13). Nothing else: built-ins stay in flaiwheel and are customised by a home policy of the same name and by skill hints. |
 | `flaiwheel tick` / `watch [--interval ms] [--max-ticks n]` | one tick / ticks in a loop |
 | `flaiwheel status [<issue>]` | issues, or one issue's goal graph with states and the reason for each run |
 | `flaiwheel journal <issue>` | the journal, one line per entry |
@@ -590,11 +625,11 @@ pr: blocked
 pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.
 ```
 
-**World** (tests and the local forge only): `flaiwheel world merge <pr>`, `world comment <pr> <text>`, `world resolve <pr> <comment>`, `world push-base <file> <content>` (a commit on the base).
+**World** (tests and the local forge only): `flaiwheel world merge <pr>`, `world comment <pr> <text>`, `world resolve <pr> <comment>`, `world push-base <file> <content>` (a commit on the base). On a home whose forge is github each is refused (exit 3, nothing done): `refused: world commands are for the local forge; on GitHub the world is GitHub`.
 
 ## 12. Runtime: one tick
 
-1. **Observe.** The tracker: a new issue matching a policy starts (`observed`, then `issue.started` with the pinned graph); a known issue whose labels, paths or size changed gets `observed`. The base sha, for issues with an `on: base` goal. Each writes `observed` only when the value changed. A malformed issue is skipped and listed in `waiting.md`; it never stops the tick.
+1. **Observe.** The tracker (a github tracker: its open issues assigned to the owner, §3): a new issue matching a policy starts (`observed`, then `issue.started` with the pinned graph); a known issue whose labels, paths or size changed gets `observed`. The base sha, for issues with an `on: base` goal. Each writes `observed` only when the value changed. A malformed issue is skipped and listed in `waiting.md`; it never stops the tick.
 2. **Reconcile.** Replay unfinished doors. A live run whose process is gone without `run.ended`: `run.crashed`. A live run past `time`: stop it, `run.stopped`. A copy whose run is over is removed.
 3. **Settle.** For each open issue: look at the world again (the branch: its diff, tree and head commit; every observe goal that is neither off nor blocked; `observed` only on change), `step`, execute, and repeat until `step` returns nothing (at most 20 rounds).
 4. **Launch.** For each issue with a planned run and none live: pick the executor (§10.3; none available: `cannot launch`, the run stays planned), prepare its workspace (the worktree for `commits: true`, else a copy at the head or the base), empty its `out/`, write its input files and the brief (§10.2; a brief over 8 KB: `cannot launch`, nothing written to the journal, the run stays planned) and (claude) the hook settings, `run.started`, start the harness. After a synchronous harness returns, settle that issue again. A run planned during step 3 launches in this same tick; a run planned in the settle after a launch waits for the next tick (at most one launch per issue per tick).
@@ -624,7 +659,7 @@ runs/<run>/inputs/                the run's input files (§10.2): issue.md rewor
 runs/<run>/out/                   $FLAIWHEEL_OUT: the run's delivered files (§10.1); emptied before the run, kept after it,
                                   checked at end ok and read by later runs where named
 logs/<run or issue>-<check>-<n>.log
-forge/prs/<n>.json                local forge
+forge/prs/<n>.json                local forge (a github forge keeps nothing here: its marker is in the PR body, §8.2)
 waiting.md
 ```
 
@@ -641,18 +676,21 @@ src/
   kernel/     states, step, fixed behaviour (§7)              (pure)
   vocab/      starts, doors, observe, if conditions, delivered files (one file each)
   runtime/    tick, observe, reconcile, settle, launch, workspaces, brief, waiting
-  adapters/   tracker-local, forge-local, harness-scripted, harness-claude
+  adapters/   tracker-local, forge-local, tracker-github, forge-github, gh (the gh CLI), harness-scripted, harness-claude
   util/       git, fs, hash
   plugin/     flaiwheel's Claude Code plugin: .claude-plugin/plugin.json, skills/<name>/; data, not code
 ```
 
 - `kernel/` and `loader/` are pure, and so are the pure halves of `vocab/` modules (if conditions, schemas, delivered-file checks, version rules). A test scans imports to prove it.
 - A new vocabulary entry is a new file in `vocab/` and a line in its registry. If it needs a change in `kernel/`, the change is a grammar change and needs an ADR.
+- A tracker or forge kind is a file in `adapters/` and a line in its registry; repo.yaml accepts exactly the registry's kinds.
+
+**Release.** The npm package `@pruszynskijakub/flaiwheel` on GitHub Packages (`npm.pkg.github.com`) ships the TypeScript source with the bin `flaiwheel` (`src/cli.ts`, `#!/usr/bin/env bun`): Bun is required to run it, and there is no build step. A GitHub Actions workflow publishes it on a pushed `v*` tag, after typecheck and the unit and integration tests pass ([release.md](wiki/release.md)).
 
 ## 15. Tests
 
 - **Unit:** loader (flattening, a home policy replacing and extending a built-in, every refusal and warning, graph order, precedence, executor resolution and fallback lists); §7 as tables (journal → states → actions) for every rule, the undo among them; delivered files (each shape, each refusal, the entries and evidence each makes, the hash over several files); schemas; authority; brief (sections, the reading order, the Outputs section, determinism, every scenario's brief ≤ 4096 bytes with a 70-character state path, the refusal past 8 KB, Rules and How to end always present, ids cut to 12 characters, each skill as exactly one hint line, `flaiwheel:` only for the plugin's skills, with no `SKILL.md` path, description, excerpt or `Done when` echo); input files (which are written for which run, their content from the journal, a review's `rework.md` naming the PR comment that caused the rework, the check log tail cap); snapshots of a brief and input folder for each built-in goal; the plugin (`plugin.json` named `flaiwheel`, every skill under 3 KB, no `flaiwheel` command in any); the tool policy (the claude harness's flags, the doors list on every run, path rules as `//<real path>/**`, no `--strict-mcp-config`, `--plugin-dir` on every run, the env as the user's without the home); claude command construction and its hook settings (the Stop hook's two blocks, the reminder, no `PreToolUse` hook); purity of imports.
-- **Integration:** journal locking under two writers; each door over real git with a bare remote, and its replay; `mark-ready`'s undo and its replay; the forbid scan; diff ids across clean and conflicting base merges; a copy has no remote, alternates, hooks or ref of the owner's, and only its declared files come back; `end ok` refusing a missing or invalid delivered file; local tracker and forge.
+- **Integration:** journal locking under two writers; each door over real git with a bare remote, and its replay; `mark-ready`'s undo and its replay; the forbid scan; diff ids across clean and conflicting base merges; a copy has no remote, alternates, hooks or ref of the owner's, and only its declared files come back; `end ok` refusing a missing or invalid delivered file; local tracker and forge; the github tracker and forge, and `gh` itself, over a fake `gh` that serves canned JSON and records its calls (a test never calls the real GitHub API).
 - **Golden:** black-box scenarios through the CLI only, as subprocesses. [GOLDENS.md](GOLDENS.md) lists them with the expected output on paper. A golden file is accepted only after a person has read it. The runtime reads its clock from `FLAIWHEEL_NOW` (an ISO time) when set, so the runner can move time forward for wait limits. Normalisation: drop `at`; trees become `T1, T2, …`, diffs `D1, …`, text hashes `H1, …`, commits `C1, …`, in order of first appearance in the printed output (an id never printed gets no number); temp paths become `<tmp>`.
 
 ## Readings taken
@@ -673,5 +711,6 @@ Where the sources left a detail open, this spec took the simplest reading. Each 
 - **`issue.md` carries the issue's comments** for every run, so triage's `answer` reads them with no input file of its own.
 - **The `comment` door's replay finds a comment on the issue with the text it would post**; its version is its receipt, and it is recorded at `answer`'s hash, as `open-pr` is at `description`'s.
 - **A home policy's goal entry replaces the built-in's whole**, as `extends` does everywhere: to add a skill to `review`, the home policy writes the whole `review` goal (§10.5).
+- **Owner rulings of 2026-12-07 on GitHub and the release** ([rebuild-rulings.md](wiki/decisions/rebuild-rulings.md) R10–R13), taken into §1, §3, §8.2, §11, §12, §13, §14 and §15: a GitHub tracker and forge through `gh`; the tracker sees open issues assigned to the owner; a PR comment is an unresolved review thread; merging stays GitHub's and `world` is local only; the release on GitHub Packages. Readings taken with them: `repo` is required (no default from the remote's URL: one rule, no URL parsing); a comment id is opaque and forge-made; the door keys and the issue live in a marker in the PR body, so the github forge keeps nothing in the state.
 - **Owner rulings of 2026-12-07, after the live run** ([rebuild-rulings.md](wiki/decisions/rebuild-rulings.md) R8, R9), taken into §2, §5, §6, §7.1, §7.4 and §8: a door may declare an undo, and `mark-ready`'s returns the PR to draft once `ready` stops holding; `update-branch` fails over local commits the remote lacks.
 - **Owner rulings of 2026-12-07** ([rebuild-rulings.md](wiki/decisions/rebuild-rulings.md)), taken into §6, §5, §7.3, §10.3 and §11: an `answered` answers the newest open question; several files' combined hash is the runtime's; a done goal closes on its own evidence; the scripted harness counts runs over the whole state; `init` writes `executors: { default: { harness: claude } }` and no `.gitignore` line.

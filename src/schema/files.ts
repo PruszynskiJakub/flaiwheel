@@ -5,10 +5,42 @@ import { KEYWORDS, Starts, type Keyword } from "./graph.ts";
 // .flaiwheel/repo.yaml (SPEC §3)
 
 /** The tracker and forge kinds repo.yaml accepts: the keys of the adapter registry (src/adapters/registry.ts). */
-export const TRACKER_KINDS = ["local"] as const;
+export const TRACKER_KINDS = ["local", "github"] as const;
 export type TrackerKind = (typeof TRACKER_KINDS)[number];
-export const FORGE_KINDS = ["local"] as const;
+export const FORGE_KINDS = ["local", "github"] as const;
 export type ForgeKind = (typeof FORGE_KINDS)[number];
+
+/** A GitHub repository as `gh --repo` takes it: `<owner>/<name>` (SPEC §3, ruling R10). */
+export const GITHUB_REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
+export const GithubRepo = z
+  .string()
+  .regex(GITHUB_REPO_RE, "must be <owner>/<name>")
+  .refine((s) => !/\/\.\.?$/.test(s), "must be <owner>/<name>");
+
+/** repo.yaml `tracker:` (SPEC §3): the local tracker's folder, or a GitHub repository (required). */
+export const TrackerConfig = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("local"), dir: z.string().min(1).default("issues") }),
+  z.strictObject({ kind: z.literal("github"), repo: GithubRepo }),
+]);
+export type TrackerConfig = z.infer<typeof TrackerConfig>;
+
+/** repo.yaml `forge:` (SPEC §3): the local forge in the state, or a GitHub repository (required). */
+export const ForgeConfig = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("local") }),
+  z.strictObject({ kind: z.literal("github"), repo: GithubRepo }),
+]);
+export type ForgeConfig = z.infer<typeof ForgeConfig>;
+
+/** The local tracker's folder (relative to the home); throws for another kind. */
+export function localTrackerDir(tracker: TrackerConfig): string {
+  if (tracker.kind !== "local") throw new Error(`the tracker is ${tracker.kind}, not local`);
+  return tracker.dir;
+}
+
+// the unions' kinds are exactly the kind lists (a compile-time check)
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const kindsMatch: [Same<TrackerConfig["kind"], TrackerKind>, Same<ForgeConfig["kind"], ForgeKind>] = [true, true];
+void kindsMatch;
 
 /**
  * An executor definition (SPEC §3): a harness and an optional model. The harness name is checked against the harness
@@ -25,10 +57,8 @@ export const RepoFile = z.strictObject({
   owner: z.string().min(1),
   base: z.string().min(1).default("main"),
   remote: z.string().min(1).default("origin"),
-  tracker: z
-    .strictObject({ kind: z.literal(TRACKER_KINDS), dir: z.string().min(1).default("issues") })
-    .default({ kind: "local", dir: "issues" }),
-  forge: z.strictObject({ kind: z.literal(FORGE_KINDS) }).default({ kind: "local" }),
+  tracker: TrackerConfig.default({ kind: "local", dir: "issues" }),
+  forge: ForgeConfig.default({ kind: "local" }),
   checks: z.record(Name, z.string().min(1)).default({}),
   executors: z.record(Name, ExecutorEntry).default({}),
 });

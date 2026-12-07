@@ -27,12 +27,13 @@ import { worldCommand } from "./runtime/world.ts";
 
 export const USAGE = `usage: flaiwheel <command> [args] [--json]
 
-owner:  init | tick | watch [--interval <ms>] [--max-ticks <n>] | status [<issue>] | journal <issue>
+owner:  init [--github <owner/name>] | tick | watch [--interval <ms>] [--max-ticks <n>] | status [<issue>] | journal <issue>
         approve <issue> <goal> [--note <text>] | reject <issue> <goal> --note <text> | answer <issue> <text>
         policy explain <policy> [--paths <p>…] [--labels <l>…] | policy match <issue> | policy check
         policy migrate <issue>
 agent:  brief | status | why <goal> | check <name> | ask <question> | end ok|waiting|stuck [--note <text>]
 world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>
+        (local forge only)
 `;
 
 function emit(fd: 1 | 2, lines: string[]): void {
@@ -49,7 +50,7 @@ interface Parsed {
   lists: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["note", "interval", "max-ticks"]);
+const VALUE_FLAGS = new Set(["note", "interval", "max-ticks", "github"]);
 const BOOL_FLAGS = new Set<string>();
 /** Flags that take every following argument up to the next flag; commas also separate. */
 const LIST_FLAGS = new Set(["paths", "labels"]);
@@ -107,7 +108,8 @@ export async function main(argv: string[], env: Env, cwd: string): Promise<Comma
   if (typeof p === "string") return failed(`${p}\n${USAGE.trimEnd()}`, 2);
   if (command === "init") {
     if (p.positional.length > 0) return failed(USAGE.trimEnd(), 2);
-    const r = init(env, cwd);
+    const github = str(p, "github");
+    const r = init(env, cwd, github === undefined ? {} : { github });
     return json ? asJson(r) : r;
   }
   if (command === "watch") return json ? failed(`watch has no --json form (it prints as it goes)\n${USAGE.trimEnd()}`, 2) : watch(p, env, cwd);
@@ -137,14 +139,21 @@ async function watch(p: Parsed, env: Env, cwd: string): Promise<CommandResult> {
   for (let n = 0; n < maxTicks; n++) {
     if (n > 0) await Bun.sleep(interval);
     // the files are read again every tick: a policy edited meanwhile starts new issues under its new graph
-    const rt = openRuntime(env, cwd);
     const seen = new Set<string>();
     // a note the tick repeats is said once; a line that is no entry goes to stderr
     const once = (fd: 1 | 2) => (line: string) => {
       seen.add(line);
       if (!notes.has(line)) emit(fd, [line]);
     };
-    await tick(rt, (line) => emit(1, [line]), once(1), once(2));
+    try {
+      const rt = openRuntime(env, cwd);
+      await tick(rt, (line) => emit(1, [line]), once(1), once(2));
+    } catch (err) {
+      // the first tick's failure is the command's (a home that can't run); later, a tick that fails (repo.yaml refused
+      // mid-edit, the world unreachable) ends without its rest and the loop goes on
+      if (n === 0) throw err;
+      once(2)(`tick failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
     notes = seen;
   }
   return ok();

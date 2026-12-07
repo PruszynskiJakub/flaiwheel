@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - name: git identity (the tests make commits)
+        run: |
+          git config --global user.name "flaiwheel-ci"
+          git config --global user.email "flaiwheel-ci@users.noreply.github.com"
+          git config --global init.defaultBranch main
+      - run: bun install --frozen-lockfile
+      - run: bun run test:local

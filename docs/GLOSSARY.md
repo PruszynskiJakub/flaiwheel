@@ -48,6 +48,18 @@ Every goal is made true in exactly one of five ways, and the keyword says which.
 | **brief** | What a run is told when it starts: its goal, the files to read, the files to deliver and the rules. |
 | **tick** | One pass of flaiwheel over every open issue: look at the world, decide, act, launch. |
 
+## Tracker, forge and remote
+
+Where issues come from and PRs go, named in the home's `repo.yaml`:
+
+| Word | Means |
+|---|---|
+| **tracker** | Where issues live: the local one (a JSON file per issue in the home) or a GitHub repository. On GitHub flaiwheel sees only the open issues assigned to you. |
+| **forge** | Where PRs live: the local one (in the state) or a GitHub repository. On GitHub a PR comment flaiwheel waits on is a review thread you resolve with the Resolve button; merging is always yours. |
+| **remote** | The plain git remote the branches are pushed to (`origin`), whatever the forge. |
+
+On GitHub flaiwheel works through the `gh` command, logged in as you; the `flaiwheel world` commands, which play the world in tests, are for the local forge only.
+
 ## Customising
 
 A home changes a built-in policy by writing its own policy of the same name in `.flaiwheel/policies/`, which extends the built-in:

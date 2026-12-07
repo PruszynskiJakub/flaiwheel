@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { LocalForge } from "../../src/adapters/forge-local.ts";
 import { LocalRemote } from "../../src/adapters/remote-local.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
-import { RepoFile, type FlatGraph, type Versions } from "../../src/schema/index.ts";
+import { localTrackerDir, RepoFile, type FlatGraph, type Versions } from "../../src/schema/index.ts";
 import { fixedClock } from "../../src/util/clock.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git, revParse, treeOf } from "../../src/util/git.ts";
@@ -117,7 +117,7 @@ export function makeDoorWorld(o: DoorWorldOptions = {}): DoorWorld {
 
   const config = RepoFile.parse(Bun.YAML.parse(repoYaml));
   const paths = statePaths(state);
-  const tracker = new LocalTracker(join(repo, config.tracker.dir));
+  const tracker = new LocalTracker(join(repo, localTrackerDir(config.tracker)));
   const labels = o.labels ?? ["flaiwheel"];
   const title = o.title ?? "Add ok file";
   tracker.write(1, { title, body: "Please add ok.txt.", labels, assignee: "you" });

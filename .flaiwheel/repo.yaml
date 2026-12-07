@@ -1,0 +1,16 @@
+# flaiwheel developing flaiwheel (ruling R10): issues and PRs on GitHub, through `gh` as the owner's own login.
+# The tracker sees only open issues assigned to the owner (R11); merging stays on GitHub (R12).
+owner: PruszynskiJakub
+base: main
+remote: origin
+tracker: { kind: github, repo: PruszynskiJakub/flaiwheel }
+forge:   { kind: github, repo: PruszynskiJakub/flaiwheel }
+checks:
+  tests: bun install --frozen-lockfile && bun run test:local
+executors:
+  opus:     { harness: claude, model: opus }
+  sonnet:   { harness: claude, model: sonnet }
+  default:  sonnet
+  coder:    opus
+  reviewer: opus
+  writer:   sonnet

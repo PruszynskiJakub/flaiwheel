@@ -17,7 +17,11 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 - [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md): briefs by reference, skills as hints, hooks, one tool policy at the harness (never a shell parse), runs as the user.
 - [decisions/pr-body.md](decisions/pr-body.md): pr-delivery's `description` goal writes `pr.md`, the PR body.
 - [decisions/limits-rework-and-time-only.md](decisions/limits-rework-and-time-only.md): limits are rework, time and wait; no token or cost limit.
-- [decisions/rebuild-rulings.md](decisions/rebuild-rulings.md): the rulings the SPEC v1 rebuild and its first live run raised (a done goal closes on its own evidence, `init`'s output, the scripted harness's count, GOLDENS 7's script, which question an answer answers, several files' hash, back to draft when `ready` stops holding, `update-branch` over unpushed commits).
+- [decisions/rebuild-rulings.md](decisions/rebuild-rulings.md): the rulings the SPEC v1 rebuild and its first live run raised (a done goal closes on its own evidence, `init`'s output, the scripted harness's count, GOLDENS 7's script, which question an answer answers, several files' hash, back to draft when `ready` stops holding, `update-branch` over unpushed commits; GitHub tracker and forge through `gh`, issues assigned to the owner, review threads as PR comments, the release on GitHub Packages).
+
+## Operating
+
+- [release.md](release.md): how a maintainer releases flaiwheel to GitHub Packages (ruling R13).
 
 ## Explorations (open proposals, not in v1)
 
