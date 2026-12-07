@@ -7,8 +7,10 @@ import { DOOR_EFFECTS } from "../../src/vocab/doors/index.io.ts";
 import { DOORS } from "../../src/vocab/index.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { findRepo, issueBase, stateOf, statePathsFor } from "../../src/runtime/repo.ts";
 
 let w: World;
 beforeEach(() => (w = makeWorld()));
@@ -131,5 +133,34 @@ describe("observed only on change (SPEC §6)", () => {
     expect(recordObservation(w.ctx, { ...b, value: reordered as never })).toBeUndefined();
     expect(w.ctx.journal.entries.length - head).toBe(3);
     expect(w.ctx.journal.entries.at(-1)!.author).toBe("world");
+  });
+});
+
+describe("the home, its state and the issue's base (SPEC §13)", () => {
+  test("the home is FLAIWHEEL_REPO, else the git toplevel of the cwd; outside git there is none", () => {
+    expect(findRepo({ FLAIWHEEL_REPO: "/somewhere/home" }, "/")).toBe("/somewhere/home");
+    mkdirSync(join(w.repo, "deep", "er"), { recursive: true });
+    expect(realpathSync(findRepo({}, join(w.repo, "deep", "er")))).toBe(realpathSync(w.repo));
+    const outside = mkdtempSync(join(tmpdir(), "fw-nogit-"));
+    try {
+      expect(() => findRepo({}, outside)).toThrow(/not in a git repository/);
+      expect(statePathsFor({}, outside)).toBeUndefined();
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("the state is FLAIWHEEL_STATE, else ~/.local/state/flaiwheel/<home-id>", () => {
+    expect(stateOf({ FLAIWHEEL_STATE: "/s" }, w.repo)).toBe("/s");
+    const s = stateOf({ HOME: "/h" }, w.repo);
+    expect(s).toMatch(/^\/h\/\.local\/state\/flaiwheel\/repo-[0-9a-f]{8}$/);
+  });
+
+  test("the issue's base: the last observed base sha, else the base as the clone has it", () => {
+    const c0 = revParse(w.repo, "main");
+    expect(issueBase(w.ctx)).toBe(c0);
+    const c2 = w.remote.commitOnBase("main", { "other.txt": "x" }, "base moves");
+    recordObservation(w.ctx, baseSensor(w.ctx));
+    expect(issueBase(w.ctx)).toBe(c2);
   });
 });

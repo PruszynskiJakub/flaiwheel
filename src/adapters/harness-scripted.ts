@@ -112,11 +112,11 @@ export class ScriptedHarness implements Harness {
     this.running.add(spec.run);
     let timedOut = false;
     const timer =
-      spec.timeoutMs !== undefined
+      spec.timeMs !== undefined
         ? setTimeout(() => {
             timedOut = true;
             killGroup(proc.pid);
-          }, spec.timeoutMs)
+          }, spec.timeMs)
         : undefined;
     try {
       const stderr = new Response(proc.stderr).text();

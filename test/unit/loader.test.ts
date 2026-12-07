@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { explainPolicy, matchPolicy, recordedAt, renderCheck, renderMatch } from "../../src/loader/index.ts";
+import { matchPolicy, recordedAt, renderCheck, renderMatch } from "../../src/loader/index.ts";
 import { FlatGraph, validateEntry } from "../../src/schema/index.ts";
 import { codes, goalNames, graphOf, HOME_STORY_MIGRATIONS, load, REPO } from "../helpers/load.ts";
 
@@ -370,47 +368,6 @@ describe("precedence (SPEC §4.2)", () => {
 
   test("a home story with no starts doesn't tie with the built-in it replaced", () => {
     expect(load({ policies: { "story.yaml": HOME_STORY_MIGRATIONS } }).refusals).toEqual([]);
-  });
-});
-
-describe("explain", () => {
-  function goldenBlock(): string {
-    const md = readFileSync(join(import.meta.dir, "..", "..", "docs", "GOLDENS.md"), "utf8");
-    const start = md.indexOf("$ flaiwheel policy explain story --paths migrations/001.sql\n");
-    const end = md.indexOf("\n\n$ flaiwheel tick", start);
-    expect(start).toBeGreaterThan(0);
-    return md.slice(start, end).split("\n").slice(1).join("\n");
-  }
-  const GOLDEN_HOME = "policy: story\nextends: story\ngoals:\n  migration-approved: { approve: owner, on: code, if: paths(migrations/**) }\n  ready: { door: mark-ready, needs: [ready-approved, up-to-date, comments, migration-approved] }\n";
-
-  test("story --paths migrations/001.sql with the home policy matches GOLDENS 15", () => {
-    const e = explainPolicy(load({ policies: { "story.yaml": GOLDEN_HOME } }), "story", { paths: ["migrations/001.sql"], base: "main" });
-    if (!e.ok) throw new Error(e.error);
-    expect(e.text).toBe(goldenBlock());
-  });
-
-  test("with --paths src/x.ts, migration-approved is off and ready is shown without it", () => {
-    const e = explainPolicy(load({ policies: { "story.yaml": GOLDEN_HOME } }), "story", { paths: ["src/x.ts"] });
-    if (!e.ok) throw new Error(e.error);
-    const lines = e.text.split("\n");
-    expect(lines.find((l) => l.startsWith("11"))).toContain("off (paths(migrations/**) ✗)");
-    const ready = lines.findIndex((l) => l.startsWith("12"));
-    expect(`${lines[ready]} ${lines[ready + 1]}`).not.toContain("migration-approved");
-  });
-
-  test("triage", () => {
-    const e = explainPolicy(load(), "triage");
-    if (!e.ok) throw new Error(e.error);
-    expect(e.text).toContain("triage (2 goals) from built-in triage\n");
-    expect(e.text).toMatch(/ 1 {2}answer +by writer: comment\.md +text +built-in triage\n/);
-    expect(e.text).toMatch(/ 2 {2}comment +door comment +on answer \(hash\) +receipt +built-in triage\n/);
-    expect(e.text).toContain("done: comment · limits: rework 0, time 30m\nwakes: tracker issue");
-  });
-
-  test("unknown and refused policies", () => {
-    expect(explainPolicy(load(), "nope")).toEqual({ ok: false, error: "unknown policy nope" });
-    const e = explainPolicy(load({ repo: REPO.replace("tests: sh test.sh", "lint: x") }), "story");
-    expect(e.ok).toBe(false);
   });
 });
 

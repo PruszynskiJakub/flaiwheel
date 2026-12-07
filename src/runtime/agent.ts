@@ -85,6 +85,8 @@ function dispatch(rt: Runtime, ctx: IssueContext, info: RunInfo, command: string
       const status = first;
       if (status !== "ok" && status !== "waiting" && status !== "stuck") return failed("usage: flaiwheel end ok|waiting|stuck [--note <text>]", 2);
       if (status === "stuck" && a.note === undefined) return failed("end stuck needs --note", 2);
+      // `ask`, then `end waiting` (SPEC §11): a run that asked nothing has nothing to wait for
+      if (status === "waiting" && !info.question) return refused("refused: end waiting needs a question first: `flaiwheel ask <question>`");
       return status === "ok" ? endOk(ctx, info, a.note) : endOther(ctx, info, status, a.note);
     }
     case "ask": {

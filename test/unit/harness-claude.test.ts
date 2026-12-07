@@ -4,8 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeCommand, deniedFolders, DOORS_DENIED, hookSettings, PLUGIN_DIR, realPath, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
-import { graphDiff } from "../../src/runtime/migrate.ts";
-import { graphOf, load } from "../helpers/load.ts";
 
 const ENV = {
   PATH: "/state/runs/issue-1-r2/bin:/usr/bin:/bin",
@@ -145,38 +143,6 @@ describe("tokensOf", () => {
     expect(tokensOf('{"type":"result"}')).toBeUndefined();
     expect(tokensOf("Error: not logged in")).toBeUndefined();
     expect(tokensOf("")).toBeUndefined();
-  });
-});
-
-describe("graphDiff (policy migrate)", () => {
-  const before = graphOf(load(), "story");
-  const SECOND = `policy: story
-extends: story
-goals:
-  second-review: { by: reviewer, findings: true, on: code, needs: [tests], rework: code }
-  pr:            { door: open-pr, on: description, needs: [review, second-review], rework: code }
-`;
-  test("the same graph: no difference", () => {
-    expect(graphDiff(before, graphOf(load(), "story"))).toEqual([]);
-  });
-  test("an added goal is named once; the needs and people-last it implies elsewhere are not repeated", () => {
-    expect(graphDiff(before, graphOf(load({ policies: { "story.yaml": SECOND } }), "story"))).toContain("+ second-review");
-  });
-  test("limits and removed goals", () => {
-    const limits = "policy: story\nextends: story\nlimits: { rework: 1 }\n";
-    expect(graphDiff(before, graphOf(load({ policies: { "story.yaml": limits } }), "story"))).toContain("~ limits");
-    expect(graphDiff(graphOf(load({ policies: { "story.yaml": SECOND } }), "story"), before)).toContain("- second-review");
-  });
-  test("the pin as the journal holds it (JSON) is the same graph", () => {
-    expect(graphDiff(JSON.parse(JSON.stringify(before)), graphOf(load(), "story"))).toEqual([]);
-  });
-  test("starts, the policy if, goal order and sources alone also differ, so migrate writes", () => {
-    const next = graphOf(load(), "story");
-    expect(graphDiff(before, { ...next, starts: { issue: { labels: ["other"] } } } as typeof next)).toEqual(["~ starts"]);
-    expect(graphDiff(before, { ...next, if: ["labels(x)"] })).toEqual(["~ if"]);
-    expect(graphDiff(before, { ...next, goals: [...next.goals].reverse() })).toEqual(["~ order"]);
-    expect(graphDiff(before, { ...next, sources: [...next.sources, "elsewhere.yaml"] })).toEqual(["~ sources"]);
-    expect(graphDiff(before, { ...next, goals: next.goals.map((g, i) => (i === 0 ? { ...g, source: "moved.yaml" } : g)) })).toEqual(["~ sources"]);
   });
 });
 

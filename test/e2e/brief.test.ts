@@ -12,7 +12,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
 import { readHistory } from "../../src/kernel/index.ts";
-import { buildBrief, reworkLinesForTest } from "../../src/runtime/brief.ts";
+import { buildBrief, reworkLines } from "../../src/runtime/brief.ts";
+import { readRunState } from "../../src/runtime/inputs.ts";
 import { issueContext, openRuntime } from "../../src/runtime/repo.ts";
 import { git } from "../../src/util/git.ts";
 import { CliWorld, HAPPY } from "../helpers/cli-world.ts";
@@ -27,6 +28,11 @@ afterEach(() => {
 const HOME = 70;
 const TARGET = 4096;
 const SNAPSHOTS = join(import.meta.dir, "briefs");
+/** The brief text built from the journal as launch builds it. */
+function briefFor(rt: Parameters<typeof readRunState>[0], ctx: Parameters<typeof readRunState>[1], run: Parameters<typeof readRunState>[2], cwd: string): string {
+  const b = buildBrief(readRunState(rt, ctx, run, cwd));
+  return b.ok ? b.text : `refused: ${b.bytes} bytes`;
+}
 const brief = (cw: CliWorld, run: string) => readFileSync(join(cw.state, "runs", run, "brief.md"), "utf8");
 const input = (cw: CliWorld, run: string, file: string) => readFileSync(join(cw.state, "runs", run, "inputs", file), "utf8");
 const inputNames = (cw: CliWorld, run: string) => readdirSync(join(cw.state, "runs", run, "inputs")).sort();
@@ -205,8 +211,8 @@ describe("the brief is a map of input files (D8)", () => {
   test("Rework holds at most 10 cause lines in all, a run's own and the re-review's together", () => {
     const lines = Array.from({ length: 8 }, (_, i) => ({ line: `- own ${i}`, section: "", label: `own ${i}` }));
     const re = Array.from({ length: 8 }, (_, i) => ({ line: `- re ${i}`, section: "", label: `re ${i}` }));
-    const out = reworkLinesForTest({ causes: lines, reReview: { run: "issue-1-r4", causes: re } });
-    expect(out.filter((l) => /^- (own|re) \d$/.test(l)).length).toBe(10);
+    const out = reworkLines({ causes: lines, reReview: { run: "issue-1-r4", causes: re } });
+    expect(out.filter((l: string) => /^- (own|re) \d$/.test(l)).length).toBe(10);
     expect(out).toContain("- and 6 more in rework.md");
   });
 
@@ -344,8 +350,8 @@ describe("the brief is a map of input files (D8)", () => {
     const ctx = issueContext(rt, "issue-1");
     const r2 = readHistory(ctx.journal.entries).runById.get("issue-1-r2")!;
     const cwd = join(w.state, "worktrees", "issue-1");
-    const text = buildBrief(rt, ctx, r2, cwd);
-    expect(text).toBe(buildBrief(rt, issueContext(rt, "issue-1"), r2, cwd));
+    const text = briefFor(rt, ctx, r2, cwd);
+    expect(text).toBe(briefFor(rt, issueContext(rt, "issue-1"), r2, cwd));
     expect(text).toContain("\nUse the flaiwheel:flaiwheel-build skill.\n");
     expect(text).toContain("\nBash runs anything in your worktree but the door commands named in Rules, which are denied.\n");
   }, 60_000);

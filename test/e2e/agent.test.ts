@@ -9,11 +9,18 @@ import { join } from "node:path";
 import { type ScriptStep } from "../../src/adapters/harness-scripted.ts";
 import { readHistory } from "../../src/kernel/index.ts";
 import { buildBrief } from "../../src/runtime/brief.ts";
+import { readRunState } from "../../src/runtime/inputs.ts";
 import { issueContext, openRuntime } from "../../src/runtime/repo.ts";
 import { renderStatus } from "../../src/runtime/status.ts";
 import { git } from "../../src/util/git.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 import { HOME_STORY_MIGRATIONS } from "../helpers/load.ts";
+
+/** The brief text built from the journal as launch builds it. */
+function briefFor(rt: Parameters<typeof readRunState>[0], ctx: Parameters<typeof readRunState>[1], run: Parameters<typeof readRunState>[2], cwd: string): string {
+  const b = buildBrief(readRunState(rt, ctx, run, cwd));
+  return b.ok ? b.text : `refused: ${b.bytes} bytes`;
+}
 
 let w: CliWorld | undefined;
 afterEach(() => {
@@ -280,7 +287,7 @@ describe("the brief (SPEC §10.2)", () => {
     const ctx = issueContext(rt, "issue-1");
     const r3 = readHistory(ctx.journal.entries).runById.get("issue-1-r3")!;
     const cwd = join(w.state, "worktrees", "issue-1");
-    expect(buildBrief(rt, ctx, r3, cwd)).toBe(buildBrief(rt, issueContext(rt, "issue-1"), r3, cwd));
+    expect(briefFor(rt, ctx, r3, cwd)).toBe(briefFor(rt, issueContext(rt, "issue-1"), r3, cwd));
   }, 60_000);
 });
 
@@ -469,7 +476,7 @@ describe("chunk 5b review: the brief", () => {
     const ctx = issueContext(rt, "issue-1");
     const r3 = readHistory(ctx.journal.entries).runById.get("issue-1-r3")!;
     expect(r3.started).toBeUndefined();
-    const rebuilt = buildBrief(rt, ctx, r3, join(w.state, "worktrees", "issue-1")).split(home2).join(w.state);
+    const rebuilt = briefFor(rt, ctx, r3, join(w.state, "worktrees", "issue-1")).split(home2).join(w.state);
     // the one input outside the journal and the home: the commit the worktree is at (it has moved on since)
     const startLine = /; you start at ([0-9a-f]{12})/;
     const startedAtCommit = startLine.exec(stored)![1]!;

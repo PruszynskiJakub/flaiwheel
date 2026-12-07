@@ -1,8 +1,8 @@
 /**
  * One tick (SPEC §12): observe, reconcile, settle, launch, the waiting list. Each phase goes over every open
  * issue before the next starts; a launched run's issue is settled again right after its run. A run planned
- * while settling starts in the same tick (NOTES.md, Spec questions); one planned after a run (the second settle)
- * starts on the next.
+ * while settling starts in the same tick; one planned after a run (the second settle)
+ * starts on the next (at most one launch per issue per tick).
  *
  * Every entry appended is printed as one line (src/runtime/summary.ts), a scripted agent's output indented
  * between them; entries an agent's own CLI calls append are printed once its run is over.
@@ -35,6 +35,17 @@ import { entryLine, type SummaryContext } from "./summary.ts";
 import { writeWaiting } from "./waiting.ts";
 
 export const SETTLE_ROUNDS = 20;
+
+/** The pid a run's harness wrote (`runs/<run>/pid`), NaN when there is none. */
+function runPid(ctx: IssueContext, run: string): number {
+  const pidFile = ctx.paths.run(run).pid;
+  return existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
+}
+
+/** Whether the run's process group is there: the harness's process leads it, and whatever the agent started is in it. */
+function groupAlive(pid: number): boolean {
+  return Number.isInteger(pid) && pid > 1 && pidAlive(-pid);
+}
 
 /** The tree of a commit, for summaries (`worktree at <tree>`). */
 export function summaryContext(repo: string): SummaryContext {
@@ -246,10 +257,8 @@ export class Tick {
     const time = h.pinned?.limits.time;
     for (const r of h.runs) {
       if (runPhase(r) !== "live" || !r.started) continue;
-      const pidFile = ctx.paths.run(r.run).pid;
-      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : NaN;
-      // the run's process group: the harness's process leads it, and whatever the agent started is in it
-      const alive = Number.isInteger(pid) && pid > 1 && pidAlive(-pid);
+      const pid = runPid(ctx, r.run);
+      const alive = groupAlive(pid);
       if (!alive) {
         ctx.journal.append("runtime", { kind: "run.crashed", data: { run: r.run } });
       } else if (time !== undefined && this.now() - Date.parse(r.started.at) > time) {
@@ -260,6 +269,19 @@ export class Tick {
       this.out.flush(ctx);
     }
     this.afterDetached(ctx);
+    this.dropOverCopies(ctx);
+  }
+
+  /**
+   * A copy whose run is over is removed (SPEC §12 reconcile): a synchronous run's copy the launcher could not drop
+   * (the tick died during the run). A detached run's copy is `afterDetached`'s; a group still there keeps its copy.
+   */
+  private dropOverCopies(ctx: IssueContext): void {
+    for (const r of readHistory(ctx.journal.entries).runs) {
+      if (runPhase(r) !== "ended" || isDetached(r.started?.data.harness)) continue;
+      if (!existsSync(ctx.paths.copy(r.run)) || groupAlive(runPid(ctx, r.run))) continue;
+      dropCopy(ctx, r.run);
+    }
   }
 
   /**
@@ -287,7 +309,7 @@ export class Tick {
 
   /** Observe what settle derives from (SPEC §12 step 3): the branch, and every observe goal neither off nor blocked. */
   refresh(ctx: IssueContext, graph: FlatGraph): void {
-    // a branch with nothing of its own yet (the worktree was just cut, the run committed nothing) is not news:
+    // a branch with nothing of its own yet (the worktree was just cut, the run committed nothing) is not a change:
     // its first observation is the first diff; after that an empty diff (a revert) is recorded like any change
     // a `commits: true` run's evidence is for the branch at its end; a commit after the end is observed once that is recorded
     const at = evidenceHead(ctx, readHistory(ctx.journal.entries));
@@ -311,8 +333,8 @@ export class Tick {
       const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, OBSERVATIONS[g.target]?.sensor ?? g.target) !== undefined;
       if (st === "off" || (st === "blocked" && !readAgain)) continue;
       done.add(g.target);
-      const sensor = OBSERVATION_SENSORS[g.target];
-      if (sensor) recordObservation(ctx, sensor(ctx));
+      const read = OBSERVATION_SENSORS[g.target];
+      if (read) recordObservation(ctx, read(ctx));
     }
   }
 

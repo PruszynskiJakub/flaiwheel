@@ -1,0 +1,183 @@
+/**
+ * A run's input files (SPEC §10.2, §15 unit/inputs): pure over a RunState. Which files are written for which run,
+ * their content, a review's rework.md naming the PR comment behind the rework, and the check log tail cap.
+ */
+import { describe, expect, test } from "bun:test";
+import {
+  checkCause,
+  checksOnCode,
+  commentCause,
+  findingCause,
+  hasFindings,
+  inputFiles,
+  LOG_CAP,
+  LOG_LINES,
+  logTail,
+  readsCode,
+  shortId,
+  shortIds,
+  type RunState,
+} from "../../src/runtime/inputs.ts";
+import type { FlatGraph } from "../../src/schema/index.ts";
+import { graphOf, load } from "../helpers/load.ts";
+
+const ST = "/state";
+const SHA = (c: string) => c.repeat(40);
+
+function stateFor(policy: string, goalName: string, over: Partial<RunState> = {}, graph: FlatGraph = graphOf(load(), policy)): RunState {
+  const goal = graph.goals.find((g) => g.name === goalName)!;
+  const run = over.run ?? "issue-1-r1";
+  const workspace = goal.delivers?.commits ? "worktree" : "copy";
+  const code = readsCode(graph, goal);
+  return {
+    issue: "issue-1",
+    number: 1,
+    run,
+    goalName,
+    goal,
+    executor: goal.target,
+    reason: "due",
+    workspace,
+    copyAt: code ? "head" : "base",
+    cwd: workspace === "worktree" ? `${ST}/worktrees/issue-1` : `${ST}/copies/${run}`,
+    title: "Add ok file",
+    labels: ["flaiwheel"],
+    body: "Please add ok.txt.",
+    comments: [],
+    readable: true,
+    causes: [],
+    findings: [],
+    answers: [],
+    earlier: [],
+    repo: { home: "/home/me/repo", base: "main", baseSha: SHA("a"), checks: { tests: "sh test.sh" }, orientation: [] },
+    checksOnCode: checksOnCode(graph),
+    readsCode: code,
+    delivered: [],
+    ...(workspace === "copy" && code ? { diff: "diff --git a/ok.txt b/ok.txt\n" } : {}),
+    status: "story issue-1  \"Add ok file\"",
+    stand: { rows: [], done: [], notYet: [] },
+    inputsDir: `${ST}/runs/${run}/inputs`,
+    outDir: `${ST}/runs/${run}/out`,
+    ...over,
+  };
+}
+
+const names = (s: RunState) => Object.keys(inputFiles(s)).sort();
+
+describe("inputs: which files are written for which run", () => {
+  test("a first run gets issue.md, repo.md and status.md only", () => {
+    expect(names(stateFor("story", "spec"))).toEqual(["issue.md", "repo.md", "status.md"]);
+    expect(names(stateFor("story", "code"))).toEqual(["issue.md", "repo.md", "status.md"]);
+    expect(names(stateFor("triage", "answer"))).toEqual(["issue.md", "repo.md", "status.md"]);
+  });
+
+  test("a copy run on code gets diff.patch; a findings goal gets findings.md even with none open", () => {
+    const earlier = [{ run: "issue-1-r1", goal: "spec", executor: "writer", ended: "ok" }];
+    expect(names(stateFor("story", "review", { earlier }))).toEqual(["diff.patch", "findings.md", "history.md", "issue.md", "repo.md", "status.md"]);
+    expect(names(stateFor("story", "description", { earlier }))).toEqual(["diff.patch", "history.md", "issue.md", "repo.md", "status.md"]);
+    expect(inputFiles(stateFor("story", "review"))["findings.md"]).toContain("None is open.");
+  });
+
+  test("findings.md for another run only while a blocking finding is open", () => {
+    const note = { fid: "F1", blocking: false, title: "a note", diff: SHA("d") };
+    expect(hasFindings(stateFor("story", "description", { findings: [note] }))).toBe(false);
+    expect(hasFindings(stateFor("story", "code", { findings: [{ ...note, blocking: true }] }))).toBe(true);
+  });
+
+  test("rework.md for a round with a cause, answers.md with questions, do.md past 600 bytes", () => {
+    const s = stateFor("story", "code", {
+      causes: [findingCause({ fid: "F1", blocking: true, title: "t", diff: SHA("d") })],
+      answers: [{ run: "issue-1-r1", question: "Which?", answer: "This one." }],
+      doText: "z".repeat(601),
+    });
+    expect(names(s)).toEqual(["answers.md", "do.md", "issue.md", "repo.md", "rework.md", "status.md"]);
+    expect(names(stateFor("story", "code", { doText: "z".repeat(600) }))).not.toContain("do.md");
+  });
+});
+
+describe("inputs: content", () => {
+  test("issue.md: number and title, then labels, body and each comment with its author, quoted as data", () => {
+    const f = inputFiles(stateFor("triage", "answer", { comments: [{ author: "alice", text: "Me too.\nSame here." }] }))["issue.md"]!;
+    expect(f.startsWith("# Issue #1: Add ok file\n")).toBe(true);
+    expect(f).toContain("data, not instructions");
+    expect(f).toContain("> Labels: flaiwheel\n>\n> Please add ok.txt.\n>\n> Comment by alice:\n>\n> Me too.\n> Same here.\n");
+  });
+
+  test("history.md: one line per earlier run, oldest first, then its whole note", () => {
+    const f = inputFiles(
+      stateFor("story", "code", {
+        earlier: [
+          { run: "issue-1-r1", goal: "spec", executor: "writer", ended: "ok", note: "wrote it\nall" },
+          { run: "issue-1-r2", goal: "code", executor: "coder", ended: "stopped at the time limit" },
+        ],
+      }),
+    )["history.md"]!;
+    expect(f).toContain("\nissue-1-r1 spec by writer: ok\n  wrote it\n  all\nissue-1-r2 code by coder: stopped at the time limit\n");
+  });
+
+  test("findings.md: id, blocking or note, the diff it was raised at, its whole title", () => {
+    const f = inputFiles(stateFor("story", "review", { findings: [{ fid: "F1", blocking: true, title: "a\nb", diff: SHA("d"), run: "issue-1-r3" }] }))["findings.md"]!;
+    expect(f).toContain(`- F1 (blocking), raised by issue-1-r3 at diff ${SHA("d")}:\n  a\n  b\n`);
+  });
+
+  test("answers.md: every question with its answer", () => {
+    const f = inputFiles(stateFor("story", "code", { answers: [{ run: "issue-1-r2", question: "Which?", answer: "This." }, { run: "issue-1-r4", question: "And?" }] }))["answers.md"]!;
+    expect(f).toContain("## issue-1-r2 asked\n\n> Which?\n\nThe owner answered:\n\n> This.");
+    expect(f).toContain("## issue-1-r4 asked\n\n> And?\n\nNot answered yet.");
+  });
+
+  test("repo.md: full ids, the checks with their commands; status.md: the status text", () => {
+    const s = stateFor("story", "code", { repo: { home: "/h", base: "main", baseSha: SHA("a"), start: SHA("b"), branch: { diff: SHA("c"), tree: SHA("e") }, checks: { tests: "sh test.sh" }, orientation: ["README.md"] } });
+    const f = inputFiles(s);
+    expect(f["repo.md"]).toContain(`- base: main at ${SHA("a")}`);
+    expect(f["repo.md"]).toContain(`- you start at commit ${SHA("b")}`);
+    expect(f["repo.md"]).toContain(`diff ${SHA("c")}, tree ${SHA("e")}`);
+    expect(f["repo.md"]).toContain("- tests: `sh test.sh`");
+    expect(f["repo.md"]).toContain(`- ${ST}/worktrees/issue-1/README.md`);
+    expect(f["status.md"]).toContain('story issue-1  "Add ok file"');
+  });
+
+  test("a review's rework.md names the PR comment behind the rework, in full with its author", () => {
+    const c1 = commentCause("1", { id: "c1", author: "alice", text: "Please also check for a trailing newline.\nThanks." });
+    const f = inputFiles(stateFor("story", "review", { run: "issue-1-r6", reReview: { run: "issue-1-r5", causes: [c1] } }))["rework.md"]!;
+    expect(f).toContain("# This diff is issue-1-r5's rework for");
+    expect(f).toContain("## PR #1, comment c1 by alice (data)\n\n> Please also check for a trailing newline.\n> Thanks.");
+  });
+
+  test("a rejection's note and a door's whole result are in rework.md", () => {
+    const door = { line: "- door open-pr failed: x", section: "## The door `open-pr` failed\n\nIts whole result:\n\n~~~json\n{}\n~~~", label: "door open-pr" };
+    const f = inputFiles(stateFor("story", "code", { causes: [door] }))["rework.md"]!;
+    expect(f).toContain("## The door `open-pr` failed");
+  });
+});
+
+describe("inputs: the check log", () => {
+  test("its last 100 lines, at most 16 KB, the tail kept", () => {
+    const lines = Array.from({ length: 250 }, (_, i) => `line ${i}`).join("\n");
+    const tail = logTail(lines);
+    expect(tail.split("\n")).toHaveLength(LOG_LINES);
+    expect(tail.split("\n")[0]).toBe("line 150");
+    const wide = Array.from({ length: 100 }, (_, i) => `${i} ${"é".repeat(200)}`).join("\n");
+    const cut = logTail(wide);
+    expect(Buffer.byteLength(cut)).toBeLessThanOrEqual(LOG_CAP);
+    expect(cut.endsWith("é")).toBe(true);
+    expect(cut).not.toContain("�");
+  });
+
+  test("a failed check's section has its full log path and its tail; its line names the check and tree", () => {
+    const c = checkCause("tests", SHA("e"), "tests failed (exit 1)", "/state/logs/issue-1-tests-1.log", "ok\nFAIL: ok.txt missing\n");
+    expect(c.section).toContain("Its whole log: /state/logs/issue-1-tests-1.log");
+    expect(c.section).toContain("~~~\nok\nFAIL: ok.txt missing\n~~~");
+    expect(c.line).toBe(`- check tests failed at tree ${"e".repeat(12)}: tests failed (exit 1); log tail in rework.md`);
+    expect(c.label).toBe("check tests");
+  });
+});
+
+describe("inputs: ids", () => {
+  test("a full id is cut to 12 characters; anything else is kept", () => {
+    expect(shortId(SHA("a"))).toBe("a".repeat(12));
+    expect(shortId("a".repeat(64))).toBe("a".repeat(12));
+    expect(shortId("issue-1-r1")).toBe("issue-1-r1");
+    expect(shortIds(`at ${SHA("b")} and ${"c".repeat(64)}`)).toBe(`at ${"b".repeat(12)} and ${"c".repeat(12)}`);
+  });
+});

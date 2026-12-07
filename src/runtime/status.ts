@@ -60,7 +60,11 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       const ev = e?.kind === "evidence" ? (e as EntryOf<"evidence">) : undefined;
       const run = ev?.data.run ?? "?";
       const mod = deliveredOf(g)[0];
-      const what = ev && mod ? mod.evidenceText(ev.data) : "ok";
+      // the summary's `diff D1, 0 open findings` is a row's `D1 · 0 open findings` (GOLDENS 1)
+      let what = ev && mod ? mod.evidenceText(ev.data).replace(/^diff (\S+), /, "$1 · ") : "ok";
+      // the code as the branch has it now, when a door moved it since the run (GOLDENS 11: a clean base merge)
+      const branch = g.delivers?.commits ? branchValue(h) : undefined;
+      if (ev?.data.ok && branch && branch.tree !== ev.data.version.tree) what = `${branch.diff ?? "?"} ${branch.tree} (branch updated)`;
       return `${executorOf(h, run) ?? g.target} ${run} · ${what}`;
     }
     case "check":
@@ -108,6 +112,11 @@ function failedText(entries: readonly Entry[], h: History, graph: FlatGraph, s: 
     case "by": {
       const run = ev?.data.run ?? "?";
       parts.push(`${executorOf(h, run) ?? g.target} ${run}`);
+      // a review: the diff it read, and its open findings are blocking ones (GOLDENS 4)
+      if (g.delivers?.findings && ev) {
+        if (typeof ev.data.detail.diff === "string") parts.push(ev.data.detail.diff);
+        if (/ open$/.test(what)) what = `${what} (blocking)`;
+      }
       break;
     }
     case "check":
@@ -212,3 +221,6 @@ export function statusJson(rt: Runtime, issue: string): unknown {
   }));
   return { issue, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, goals };
 }
+
+/** One issue's goal graph as `status <issue>` prints it, full ids (the name plan §4 gives `renderStatus` for inputs). */
+export const renderIssueStatus = renderStatus;

@@ -5,9 +5,13 @@
  */
 import { goalStates, pinnedGraph } from "../kernel/index.ts";
 import type { Entry, EntryOf, Json, Versions } from "../schema/index.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { deliveredTextOn, type DeliveredText } from "../vocab/context.io.ts";
 import { DOOR_EFFECTS } from "../vocab/doors/index.io.ts";
 import type { IssueContext } from "./context.ts";
 import type { DoorRequest, DoorResult } from "./effects.ts";
+import { issueContext, type Runtime } from "./repo.ts";
 
 export interface CrossOptions {
   /** Called right after a door's effect, before `door.finished` (fault injection: `FLAIWHEEL_FAULT=<door>.after_effect`). */
@@ -90,4 +94,22 @@ export async function replayDoors(ctx: IssueContext, opts: CrossOptions = {}): P
     out.push(finish(ctx, req, await perform(ctx, req, opts), true, r.seq));
   }
   return out;
+}
+
+/**
+ * The delivered text a goal stands for: for an agent goal with `files:`, its last file as the run behind its latest
+ * ok evidence wrote it (`runs/<run>/out/<file>`); for a door goal, the text of the goal it is `on:` (what `open-pr`
+ * and `comment` post). Undefined when there is none yet, or the file is gone.
+ */
+export function deliveredTextOf(rt: Runtime, issue: string, goal: string): DeliveredText | undefined {
+  const ctx = issueContext(rt, issue);
+  const g = pinnedGraph(ctx.journal.entries)?.goals.find((x) => x.name === goal);
+  if (g?.keyword !== "by") return deliveredTextOn(ctx, goal);
+  const file = g.delivers?.files?.at(-1);
+  if (file === undefined) return undefined;
+  const ev = ctx.journal.entries.findLast((e) => e.kind === "evidence" && e.data.goal === goal && e.data.ok && e.data.run !== undefined);
+  const run = ev?.kind === "evidence" ? ev.data.run : undefined;
+  if (run === undefined) return undefined;
+  const path = join(ctx.paths.run(run).out, file);
+  return existsSync(path) ? { run, file: path, text: readFileSync(path, "utf8") } : undefined;
 }

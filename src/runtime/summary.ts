@@ -172,7 +172,8 @@ export function summaryOf(entries: readonly Entry[], e: Entry, ctx: SummaryConte
     case "question.asked":
       return quote(e.data.question);
     case "run.ended":
-      return `${e.data.status}${e.note !== undefined ? ` ${quote(e.note)}` : ""}`;
+      // its status only (SPEC §12): no file hashes, no note (the note is history.md's)
+      return e.data.status;
     case "decided": {
       const v = versionsText(entries, graphAt(entries, e.seq), e.data.goal, e.data.versions);
       return `${e.data.verdict} ${e.data.goal}${v ? ` · ${v}` : ""}${e.note !== undefined ? ` ${quote(e.note)}` : ""}`;

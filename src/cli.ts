@@ -11,10 +11,11 @@
 import { writeSync } from "node:fs";
 import { readJournal } from "./journal/index.ts";
 import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts";
-import { callerOf, checkRefusal, type Caller } from "./runtime/authority.ts";
+import { authorize, callerOf, type Caller } from "./runtime/authority.ts";
 import { readHistory } from "./kernel/index.ts";
 import { isIssueId } from "./schema/index.ts";
 import { explainPolicy, matchPolicy, renderCheck, renderMatch } from "./loader/index.ts";
+import { init } from "./runtime/init.ts";
 import { migrate } from "./runtime/migrate.ts";
 import { confinedIn } from "./runtime/confine.ts";
 import { answer, decide, failed, ok, refused, type CommandResult } from "./runtime/owner.ts";
@@ -26,15 +27,13 @@ import { worldCommand } from "./runtime/world.ts";
 
 export const USAGE = `usage: flaiwheel <command> [args] [--json]
 
-owner:  tick | watch [--interval <ms>] [--max-ticks <n>] | status [<issue>] | journal <issue>
+owner:  init | tick | watch [--interval <ms>] [--max-ticks <n>] | status [<issue>] | journal <issue>
         approve <issue> <goal> [--note <text>] | reject <issue> <goal> --note <text> | answer <issue> <text>
         policy explain <policy> [--paths <p>…] [--labels <l>…] | policy match <issue> | policy check
         policy migrate <issue>
 agent:  brief | status | why <goal> | check <name> | ask <question> | end ok|waiting|stuck [--note <text>]
 world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>
 `;
-
-const OWNER_COMMANDS = ["tick", "watch", "status", "journal", "approve", "reject", "answer", "policy", "world"] as const;
 
 function emit(fd: 1 | 2, lines: string[]): void {
   for (const l of lines) {
@@ -100,22 +99,17 @@ export async function main(argv: string[], env: Env, cwd: string): Promise<Comma
   const [command, ...rest] = argv;
   if (command === undefined || command === "help" || command === "--help") return ok(USAGE.trimEnd());
   const caller = callerOf(env);
-  if (caller.kind === "check") return refused(checkRefusal(command));
-
-  const isAgentCommand = (AGENT_COMMANDS as readonly string[]).includes(command);
-  const isOwnerCommand = (OWNER_COMMANDS as readonly string[]).includes(command);
-  if (caller.kind === "agent") {
-    // `status` is both: from a run it is the agent's view. Anything else from a run is refused (SPEC §10.5).
-    if (!isAgentCommand) return refused(`refused: ${command} is ${isOwnerCommand ? "an owner command" : "not an agent command"}`);
-  } else if (!isAgentCommand && !isOwnerCommand) return failed(`unknown command: ${command}\n${USAGE.trimEnd()}`, 2);
-  else {
-    if (!isOwnerCommand) return refused(`refused: ${command} is an agent command`);
-    if (inRun(env, cwd)) return refused(`refused: ${command} is an owner command`);
-  }
+  const verdict = authorize(command, caller, AGENT_COMMANDS, () => inRun(env, cwd));
+  if (!verdict.ok) return verdict.code === 2 ? failed(`${verdict.line}\n${USAGE.trimEnd()}`, 2) : refused(verdict.line);
 
   const json = rest.includes("--json");
   const p = parse(rest.filter((a) => a !== "--json"));
   if (typeof p === "string") return failed(`${p}\n${USAGE.trimEnd()}`, 2);
+  if (command === "init") {
+    if (p.positional.length > 0) return failed(USAGE.trimEnd(), 2);
+    const r = init(env, cwd);
+    return json ? asJson(r) : r;
+  }
   if (command === "watch") return json ? failed(`watch has no --json form (it prints as it goes)\n${USAGE.trimEnd()}`, 2) : watch(p, env, cwd);
   const rt = openRuntime(env, cwd);
   const r = await dispatch(rt, caller, command, p, json);

@@ -44,7 +44,8 @@ function stateText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fl
   }
   if (s.state === "blocked" || s.state === "off") return s.state;
   if (s.state === "due") return `due${s.dueReason ? ` (${s.dueReason})` : ""}`;
-  return `${s.state} · ${goalDetail(rt, issue, entries, h, graph, s)}`;
+  // the row without its state glyph: the state is named in words before it
+  return `${s.state} · ${goalDetail(rt, issue, entries, h, graph, s).replace(/^\S+ /, "")}`;
 }
 
 /** The ordered blockers of a blocked goal, each with how it relates: `needs`, `on`, `after` (people last). */

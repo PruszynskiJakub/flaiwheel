@@ -1,4 +1,5 @@
 /** The harness interface (SPEC §10.3), shared by the scripted and claude adapters. */
+import type { RunPaths } from "../util/fs.ts";
 
 /**
  * What a harness is, apart from how it is built: one line per harness. src/adapters/registry.ts adds how each is
@@ -30,21 +31,30 @@ export function isDetached(name: string | undefined): boolean {
   return harnessTraits(name)?.detached ?? false;
 }
 
+/** What a harness is given to start a run. */
 export interface RunSpec {
   run: string;
   issue: string;
   /** The goal the run works on. */
   goal: string;
+  /** The goal's `by:` name as written. */
+  executor: string;
+  /** The definition that runs, after aliases, `default` and fallback (SPEC §3). */
+  harness: string;
+  model: string | null;
   /** Where it works: the issue's worktree or a copy (SPEC §10.1). */
   workspace: "worktree" | "copy";
   cwd: string;
+  /** The brief's path (`runs/<run>/brief.md`). */
+  brief: string;
   env: Record<string, string>;
+  paths: RunPaths;
   /** The state folder (SPEC §13). */
   state: string;
   /** The home's main checkout. */
   home: string;
-  /** The pinned `limits.time`; absent: no limit. */
-  timeoutMs?: number;
+  /** The pinned `limits.time`, in ms; absent: no limit. */
+  timeMs?: number;
   /** One line of the agent's output, as it comes. */
   onOutput?: (line: string) => void;
 }

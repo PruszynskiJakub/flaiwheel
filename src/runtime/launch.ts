@@ -8,7 +8,7 @@
  * `run.crashed` when the process exits without `run.ended`.
  */
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname } from "node:path";
 import type { Harness } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { harnessEntry } from "../adapters/registry.ts";
@@ -17,13 +17,12 @@ import { last } from "../kernel/history.ts";
 import { resolveExecutor, type ResolvedExecutor } from "../loader/index.ts";
 import { workspaceOf } from "../vocab/index.ts";
 import { ensureDir, removePath, writeFileAtomic } from "../util/fs.ts";
-import { ensureWorktree } from "../util/worktree.ts";
-import { briefTooBig, prepareRun } from "./brief.ts";
-import { readsCode, writeInputs } from "./inputs.ts";
+import { BRIEF_LIMIT, buildBrief } from "./brief.ts";
+import { readRunState, writeInputs } from "./inputs.ts";
 import { stopEndedRuns } from "./ended.ts";
-import { baseRef, storyBranch, type IssueContext } from "./context.ts";
+import { baseRef, type IssueContext } from "./context.ts";
 import { CLI_PATH, type Env, type Runtime } from "./repo.ts";
-import { codeHead, dropCopy, makeCopy } from "./workspace.ts";
+import { dropCopy, ensureIssueWorktree, makeCopy } from "./workspace.ts";
 
 /** The harness a definition names, from the harness registry; undefined for a name it has no line for. */
 export function harnessFor(rt: Runtime, name: string, model?: string): Harness | undefined {
@@ -44,16 +43,20 @@ export function pickExecutor(rt: Runtime, byName: string): { def: ResolvedExecut
   return { reasons };
 }
 
-/** Run markers a run never inherits from the runtime's env (it gets its own). */
-const DROPPED = /^(FLAIWHEEL_(RUN|ISSUE|BRIEF|OUT|CHECK|REPO|STATE)|CLAUDECODE|CLAUDE_CODE_.*)$/;
+/**
+ * What a run never inherits from the runtime's env: whatever names the home (SPEC §10.3: the shim carries it).
+ * The run's own markers are set below, over any the runtime had.
+ */
+const NAMES_HOME = new Set(["FLAIWHEEL_REPO", "FLAIWHEEL_HOME"]);
 
 /**
- * The run's env (SPEC §10.3): the runtime's env as is (minus another run's markers), `FLAIWHEEL_STATE`, `RUN`,
- * `ISSUE`, `BRIEF`, `OUT`, and the shim first on PATH. It doesn't name the home: the shim carries it.
+ * The run's env (SPEC §10.3): the user's env as is, nothing removed but what names the home, plus
+ * `FLAIWHEEL_STATE`, `RUN`, `ISSUE`, `BRIEF`, `OUT`, and the shim first on PATH. (The claude adapter removes the
+ * calling session's `CLAUDECODE` / `CLAUDE_CODE_*` itself.)
  */
 export function runEnv(rt: Runtime, ctx: IssueContext, run: string): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(rt.env as Env)) if (v !== undefined && !DROPPED.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(rt.env as Env)) if (v !== undefined && !NAMES_HOME.has(k)) env[k] = v;
   const p = rt.paths.run(run);
   return {
     ...env,
@@ -70,12 +73,16 @@ export function runEnv(rt: Runtime, ctx: IssueContext, run: string): Record<stri
  * `runs/<run>/bin/flaiwheel`: the CLI, for the agent and for anything it starts; it names the home
  * (`FLAIWHEEL_REPO`), which the run's env doesn't. Read-only, since whatever it holds runs on every agent command.
  */
-function writeShim(rt: Runtime, binDir: string): void {
-  ensureDir(binDir);
-  const shim = join(binDir, "flaiwheel");
+export function writeShim(home: string, shim: string): void {
+  ensureDir(dirname(shim));
   if (existsSync(shim)) chmodSync(shim, 0o755); // a launch tried again after a JournalConflict
-  writeFileSync(shim, `#!/bin/sh\nFLAIWHEEL_REPO=${JSON.stringify(rt.repo)} exec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI_PATH)} "$@"\n`);
+  writeFileSync(shim, `#!/bin/sh\nFLAIWHEEL_REPO=${shQuote(home)} exec ${shQuote(process.execPath)} ${shQuote(CLI_PATH)} "$@"\n`);
   chmodSync(shim, 0o555);
+}
+
+/** A word for `sh`, single-quoted: nothing in it is expanded. */
+function shQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
 export interface LaunchIo {
@@ -122,23 +129,24 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
   let conflict = false;
   // a launch that fails before `run.started` drops the copy it made: no run owns it
   try {
-    if (workspace === "worktree") cwd = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.issue), storyBranch(ctx.issue), baseRef(ctx));
-    else cwd = makeCopy(ctx, r.run, readsCode(graph, goal) ? codeHead(ctx) : (baseValue(h) ?? baseRef(ctx)), baseValue(h) ?? baseRef(ctx));
+    // a copy at the branch head, or at the base when the issue has no branch yet (SPEC §10.1)
+    if (workspace === "worktree") cwd = ensureIssueWorktree(ctx);
+    else cwd = makeCopy(ctx, r.run, baseValue(h) ?? baseRef(ctx)).cwd;
 
     const versions = goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {};
-    writeShim(rt, p.bin);
+    writeShim(rt.repo, p.shim);
     removePath(p.out);
     ensureDir(p.out);
     // the brief and its input files from one state (SPEC §10.2); past 8 KB nothing is cut: the launch is refused
-    const { brief, inputs } = prepareRun(rt, ctx, r, cwd);
-    const tooBig = briefTooBig(r.run, brief);
-    if (tooBig) {
+    const state = readRunState(rt, ctx, r, cwd);
+    const brief = buildBrief(state);
+    if (!brief.ok) {
       dropCopy(ctx, r.run);
-      io.note(tooBig);
+      io.note(`cannot launch ${r.run}: the brief is ${brief.bytes} bytes, over 8 KB (${BRIEF_LIMIT})`);
       return false;
     }
-    writeInputs(p.inputs, inputs);
-    writeFileAtomic(p.brief, brief);
+    writeInputs(rt, state);
+    writeFileAtomic(p.brief, brief.text);
 
     try {
       started = ctx.journal.append("runtime", {
@@ -167,12 +175,17 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
       run: r.run,
       issue: ctx.issue,
       goal: goal.name,
+      executor: goal.target,
+      harness: def.harness,
+      model: def.model,
       workspace,
       cwd,
+      brief: p.brief,
       env: runEnv(rt, ctx, r.run),
+      paths: p,
       state: rt.paths.root,
       home: rt.repo,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(timeoutMs !== undefined ? { timeMs: timeoutMs } : {}),
       onOutput: (l) => io.print(`  | ${l}`),
     });
   } catch (err) {
