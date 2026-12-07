@@ -4,19 +4,16 @@ No output line differs from GOLDENS.md scenario 12; nothing is tolerated.
 
 ## notes
 
-The builder's rework starts in the tick that plans it and the judge on the next (SPEC §12 step 4). The resolution's
-tree is T1 again with a new diff D2 and a new head commit; the tests don't run again (their evidence at T1 is
-current), the PR body's writer runs again (the new diff makes `description` stale), and `open-pr` crosses again
-because its implied version is the head commit (R1), pushing the merge commit (`pushed T1 to PR #1`). The paper prints
-issue-1-r5's real script output up to `commit "merge main"`; the rest of its output and all of issue-1-r6's and
-issue-1-r7's are marked `  | …` (agent output the paper leaves out). The paper's status block is
-`…`.
+The steps "as story-happy up to `waiting ready-approved`" are written from GOLDENS 1's paper lines. The paper prints
+issue-1-r5's script output up to `commit "merge main"` and then `…`; issue-1-r6's and issue-1-r7's output is marked
+`  | …` (agent output the paper leaves out). The paper's step list ends with `owner: status issue-1` but its
+transcript shows no status block; the expected file has `$ flaiwheel status issue-1` followed by `…`. The second
+`description` script writes a different `pr.md`, so its hash is the paper's new `H3`.
 
 ## facts
 
-All asserted: three `waiting` entries (spec-approved, ready-approved at D1, ready-approved at D2), so `ready-approved`
-is asked again; `waiting.md` names ready-approved at D2 and lacks D1; runs writer, builder, judge, writer/pr, builder, judge, writer/pr; one
-PR, open; one `evidence tests` entry; the remote's `story/issue-1` is at the local head, a merge commit, which
-contains the remote's `main` (C1) (`remote` fact). "The earlier wait at D1 is no longer in waiting.md" is asserted
-with the raw patch ids, because the `waiting-md` fact isn't normalised. A patch id depends only on the diff's content,
-so D1 (add `ok.txt` = `ok`) and D2 (`ko` → `ok`) are the same in every run.
+Asserted: three `waiting` entries (spec-approved, ready-approved at D1, at D2); `waiting.md` names ready-approved at
+D2 and lacks D1, written with the raw patch ids since the `waiting-md` fact isn't normalised (a patch id depends only
+on the diff's content: D1 adds `ok.txt` = `ok`, D2 is `ko` → `ok`; if the diff id's computation changes, these two
+ids are re-read from a run, not guessed); runs spec, code, review, description, code, review, description; one PR,
+open; one `evidence tests`; the remote's `story/issue-1` is at the local head, a merge commit containing `main`.

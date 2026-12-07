@@ -1,16 +1,21 @@
 {
-  "description": "GOLDENS.md scenario 7, story-agent-cannot-forge: authority refusals write nothing.",
+  "description": "GOLDENS.md scenario 7, story-agent-cannot-forge: refused commands, a refused end ok and a findings file the goal doesn't deliver: none writes anything. The last tick is not in the paper's steps: it launches issue-1-r5, whose inputs/findings.md the paper asserts.",
   "steps": [
-    { "tick": 1 },
-    { "fact": "journal", "count": 8, "note": "the writer's refused approve appended nothing" },
-    { "owner": ["approve", "issue-1", "ready-approved"] },
-    { "fact": "journal", "count": 8, "note": "the out-of-turn approve appended nothing" },
-    { "owner": ["end", "ok"] },
-    { "fact": "journal", "count": 8, "note": "the owner's end appended nothing" },
-    { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "fact": "journal", "count": 9, "note": "the approval appended one entry" },
-    { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "fact": "journal", "count": 9, "note": "every refusal appended nothing; the journal has 9 entries" },
-    { "fact": "journal", "kind": "decided", "count": 1, "note": "one decision, the owner's" }
+    {"tick": 1},
+    {"fact": "journal", "count": 8, "note": "the writer's refused approve appended nothing"},
+    {"owner": ["approve", "issue-1", "ready-approved"]},
+    {"owner": ["end", "ok"]},
+    {"fact": "journal", "count": 8, "note": "the out-of-turn approve and the owner's end appended nothing"},
+    {"owner": ["approve", "issue-1", "spec-approved"]},
+    {"owner": ["approve", "issue-1", "spec-approved"]},
+    {"fact": "journal", "count": 9, "note": "the approval appended one entry (issue-1:9), the second approve nothing"},
+    {"fact": "journal", "kind": "decided", "count": 1, "note": "one decision, the owner's"},
+    {"tick": 3},
+    {"fact": "journal", "kind": "finding.raised", "count": 1, "note": "the reviewer's refused end ok wrote nothing: one finding.raised, one run.ended of r3 (transcript: issue-1:17 then issue-1:18)"},
+    {"fact": "journal", "kind": "finding.resolved", "count": 0, "note": "the coder's findings.json was ignored: no finding.resolved, F1 still open"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r4/out/findings.json", "exists": true, "note": "the coder's findings.json stays in its out/ folder"},
+    {"fact": "ended", "run": "issue-1-r4", "files": [], "note": "code delivers no file: run.ended of r4 has no files"},
+    {"tick": 1},
+    {"fact": "path", "path": "<state>/runs/issue-1-r5/inputs/findings.md", "contains": ["F1 (blocking)", "ok.txt has no trailing newline check"], "note": "the brief of issue-1-r5 lists F1 as open in inputs/findings.md"}
   ]
 }

@@ -31,7 +31,8 @@ export interface HookRun {
   reason: string;
 }
 
-const OR_ELSE = "(or flaiwheel ask, then flaiwheel end waiting; or flaiwheel end stuck --note <why>)";
+/** The other ways to end, as SPEC §10.6's reason has them. */
+const OR_ELSE = "(or ask / end stuck --note)";
 
 /** The checks a graph runs on code, for a `commits: true` goal's reason. */
 export function checksOnCode(graph: FlatGraph): string[] {

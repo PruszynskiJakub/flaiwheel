@@ -1,8 +1,10 @@
 /**
- * A real repo driven only through the CLI, as subprocesses (GOLDENS.md setup): a bare remote, the repo cloned from
- * it with `.flaiwheel/repo.yaml` (owner `you`, `checks: { tests: sh test.sh }`, scripted executors),
- * `test.sh` = `grep -qx ok ok.txt`, issue #1 "Add ok file" labelled `flaiwheel` and assigned to `you`, and an
- * `agents.json` outside the repo. Everything lives in one temp dir; nothing touches a real remote or the network.
+ * A real home driven only through the CLI, as subprocesses (GOLDENS.md setup): a bare remote, the home cloned from
+ * it with `.flaiwheel/repo.yaml` (owner `you`, `checks: { tests: sh test.sh }`, the scripted executors `coder`,
+ * `reviewer` and `writer`) and any home policies under `.flaiwheel/policies/`, `test.sh` = `grep -qx ok ok.txt`,
+ * issue #1 "Add ok file" labelled `flaiwheel` and assigned to `you`, an `agents.json` keyed by goal outside the
+ * home, and the state beside it (`FLAIWHEEL_STATE`). Everything lives in one temp dir; nothing touches a real
+ * remote or the network.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -13,6 +15,7 @@ import { readJournal } from "../../src/journal/index.ts";
 import type { Entry } from "../../src/schema/index.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git } from "../../src/util/git.ts";
+import { Normalizer } from "../golden/normalize.ts";
 import { REPO } from "./load.ts";
 import { makeTmp } from "./tmp.ts";
 
@@ -27,8 +30,11 @@ export interface CliResult {
 export interface CliWorldOptions {
   /** Home policies by file name under `.flaiwheel/policies/`. */
   policies?: Record<string, string>;
+  /** `.flaiwheel/repo.yaml`; default the goldens' (`REPO`). */
+  repo?: string;
+  /** Scripts keyed by goal (SPEC §10.3); `description` defaults to writing `$FLAIWHEEL_OUT/pr.md`. */
   agents?: Record<string, ScriptStep[][]>;
-  issues?: Record<number, { title: string; labels: string[]; assignee: string | null; body?: string }>;
+  issues?: Record<number, { title: string; labels: string[]; assignee: string | null; body?: string; comments?: { author: string; text: string }[] }>;
   /** Extra repo files committed in C0 (path → content), as a golden scenario's `files`. */
   files?: Record<string, string>;
   /** The state path's length in characters (SPEC §10.2: briefs are measured with a 70-character state); default `<tmp>/state`. */
@@ -42,6 +48,8 @@ export class CliWorld {
   readonly agentsFile: string;
   readonly cleanup: () => void;
   now: string | undefined;
+  /** Names ids as the goldens do (T1, D1, H1, C1, base C0/T0) by first appearance in what `named` was given. */
+  readonly names: Normalizer;
 
   constructor(o: CliWorldOptions = {}) {
     // a state of a set length needs a short temp dir (macOS's is over 70 characters on its own)
@@ -60,7 +68,7 @@ export class CliWorld {
     git(["checkout", "-q", "-B", "main"], { cwd: this.repo });
     const files: Record<string, string> = {
       "test.sh": "grep -qx ok ok.txt\n",
-      ".flaiwheel/repo.yaml": REPO,
+      ".flaiwheel/repo.yaml": o.repo ?? REPO,
       ...Object.fromEntries(Object.entries(o.policies ?? {}).map(([f, t]) => [`.flaiwheel/policies/${f}`, t])),
       ...o.files,
     };
@@ -75,6 +83,14 @@ export class CliWorld {
     const issues = o.issues ?? { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body: "Please add ok.txt." } };
     for (const [n, i] of Object.entries(issues)) tracker.write(Number(n), { body: "", ...i });
     writeFileSync(this.agentsFile, JSON.stringify({ description: PR_BODY, ...o.agents }, null, 2));
+    const base = git(["rev-parse", "HEAD"], { cwd: this.repo }).trim();
+    const tree = git(["rev-parse", "HEAD^{tree}"], { cwd: this.repo }).trim();
+    this.names = new Normalizer([this.repo, remote], { [base]: "C0", [tree]: "T0" }, [this.root]);
+  }
+
+  /** Lines with ids named and temp paths as `<tmp>`; call in the order the lines were printed. */
+  named(lines: string[]): string[] {
+    return lines.map((l) => this.names.text(l));
   }
 
   env(extra: Record<string, string> = {}): Record<string, string> {
@@ -138,9 +154,24 @@ const PR_BODY: ScriptStep[][] = Array.from({ length: 8 }, () => [
   { cli: ["end", "ok"] },
 ]);
 
+/** GOLDENS setup: `spec` writes spec.md (69 bytes). */
+export const SPEC_RUN: ScriptStep[] = [
+  { write: { path: "$FLAIWHEEL_OUT/spec.md", content: "# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n" } },
+  { cli: ["end", "ok"] },
+];
+/** GOLDENS setup: `code` writes ok.txt, commits "add ok.txt", runs the check and ends ok. */
+export const CODE_RUN: ScriptStep[] = [{ cli: ["brief"] }, { write: { path: "ok.txt", content: "ok\n" } }, { commit: "add ok.txt" }, { cli: ["check", "tests"] }, { cli: ["end", "ok"] }];
+/** A `review` run delivering findings.json (default: nothing raised or resolved, 28 bytes). */
+export function reviewRun(findings: { raised?: { title: string; blocking: boolean }[]; resolved?: string[] } = {}, extra: ScriptStep[] = []): ScriptStep[] {
+  const content = `${JSON.stringify({ raised: findings.raised ?? [], resolved: findings.resolved ?? [] })}\n`;
+  return [...extra, { write: { path: "$FLAIWHEEL_OUT/findings.json", content } }, { cli: ["end", "ok"] }];
+}
+/** GOLDENS 3's blocking finding. */
+export const F1 = { title: "ok.txt has no trailing newline check", blocking: true };
+
 /** The scripts of GOLDENS 1: spec.md delivered, ok.txt committed and checked, an empty findings.json. */
 export const HAPPY: Record<string, ScriptStep[][]> = {
-  spec: [[{ write: { path: "$FLAIWHEEL_OUT/spec.md", content: "# Add ok file\n\nWrite ok.txt containing the single line ok.\n" } }, { cli: ["end", "ok"] }]],
-  code: [[{ cli: ["brief"] }, { write: { path: "ok.txt", content: "ok\n" } }, { commit: "add ok.txt" }, { cli: ["check", "tests"] }, { cli: ["end", "ok"] }]],
-  review: [[{ write: { path: "$FLAIWHEEL_OUT/findings.json", content: '{"raised": [], "resolved": []}' } }, { cli: ["end", "ok"] }]],
+  spec: [SPEC_RUN],
+  code: [CODE_RUN],
+  review: [reviewRun()],
 };

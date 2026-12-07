@@ -1,20 +1,19 @@
 {
   "description": "GOLDENS.md scenario 11, story-base-moves-clean: base moves after the PR opens; tests rerun, review and approval hold.",
   "steps": [
-    { "tick": 1 },
-    { "tick": 1 },
-    { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "tick": 1 },
-    { "tick": 2 },
-    { "fact": "waiting-md", "contains": ["ready-approved"], "note": "as story-happy up to waiting ready-approved" },
-    { "world": ["push-base", "other.txt", "x"], "label": "push-base other.txt" },
-    { "tick": 1 },
-    { "owner": ["status", "issue-1"] },
-    { "fact": "runs", "capabilities": ["writer", "builder", "judge", "writer/pr"], "note": "no agent ran after the base moved: the PR body holds, as the diff did not change" },
-    { "fact": "journal", "kind": "waiting", "count": 2, "note": "ready-approved was not asked again: the only waits are spec-approved and the one ready-approved at D1" },
-    { "fact": "waiting-md", "contains": ["ready-approved"], "note": "still the one wait for ready-approved" },
-    { "fact": "journal", "kind": "evidence", "goal": "tests", "count": 2, "note": "tests ran twice: at T1 and at the merged tree T2" },
-    { "fact": "journal", "kind": "evidence", "count": 6, "note": "evidence: spec, tests at T1, code, review, description, tests at T2 (tests ran at T1 and T2)" },
-    { "fact": "prs", "count": 1, "states": ["open"], "note": "one PR" }
+    {"tick":1},
+    {"tick":1},
+    {"owner":["approve","issue-1","spec-approved"]},
+    {"tick":1},
+    {"tick":2},
+    {"fact":"waiting-md","contains":["ready-approved"],"note":"as story-happy up to waiting ready-approved"},
+    {"world":["push-base","other.txt","x"],"label":"push-base other.txt"},
+    {"tick":1},
+    {"owner":["status","issue-1"]},
+    {"fact":"runs","goals":["spec","code","review","description"],"note":"no agent ran after the base moved, not the PR body's writer either"},
+    {"fact":"journal","kind":"waiting","count":2,"note":"ready-approved was not asked again: the only waits are spec-approved and the one ready-approved at D1"},
+    {"fact":"waiting-md","contains":["ready-approved"],"note":"still the one wait for ready-approved"},
+    {"fact":"journal","kind":"evidence","goal":"tests","count":2,"note":"tests ran at T1 and at T2"},
+    {"fact":"prs","count":1,"states":["open"],"note":"one PR"}
   ]
 }

@@ -2,6 +2,7 @@
  * The golden runner (SPEC §15): plays one scenario directory through the CLI only, as subprocesses, and returns its
  * normalised outputs. Scenario format: test/golden/README.md.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -9,7 +10,7 @@ import { LocalForge } from "../../src/adapters/forge-local.ts";
 import { AgentsFile } from "../../src/adapters/harness-scripted.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { readJournal } from "../../src/journal/index.ts";
-import { isIssueId } from "../../src/schema/index.ts";
+import { authorRun, isIssueId, RunId } from "../../src/schema/index.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git, gitRaw } from "../../src/util/git.ts";
 import { REPO } from "../helpers/load.ts";
@@ -34,7 +35,7 @@ const Step = z.union([
   z.strictObject({ advance: z.string().regex(/^[1-9][0-9]*[smhd]$/) }),
   z.strictObject({ snapshot: z.literal("waiting.md"), as: z.string().min(1) }),
   z.strictObject({
-    fact: z.enum(["waiting-md", "prs", "runs", "journal", "path", "issue", "remote"]),
+    fact: z.enum(["waiting-md", "prs", "runs", "ended", "journal", "path", "issue", "remote"]),
     goal: z.string().optional(),
     branch: z.string().optional(),
     atLocal: z.boolean().optional(),
@@ -52,6 +53,11 @@ const Step = z.union([
     kind: z.string().optional(),
     states: z.array(z.string()).optional(),
     goals: z.array(z.string()).optional(),
+    executors: z.array(z.string()).optional(),
+    workspaces: z.array(z.enum(["worktree", "copy"])).optional(),
+    harnesses: z.array(z.string()).optional(),
+    models: z.array(z.string().nullable()).optional(),
+    run: RunId.optional(),
     path: z.string().optional(),
     exists: z.boolean().optional(),
     note: z.string().optional(),
@@ -140,7 +146,6 @@ export function runScenario(dir: string): GoldenResult {
       ...e,
       HOME: root, // nothing from the real home
       FLAIWHEEL_STATE: state,
-      FLAIWHEEL_REPO: repo,
       FLAIWHEEL_AGENTS: agentsPath,
       ...(offset ? { FLAIWHEEL_NOW: new Date(Date.now() + offset).toISOString() } : {}),
       ...extra,
@@ -209,11 +214,43 @@ export function runScenario(dir: string): GoldenResult {
           for (const t of step.lacks ?? []) {
             for (const p of prs) if (p.title.includes(t) || p.body.includes(t)) fail(`PR #${p.number}'s title or body has ${JSON.stringify(t)}`);
           }
+          // the last PR's body holds each `contains` text
+          for (const t of step.contains ?? []) {
+            const last = prs.at(-1);
+            if (!last?.body.includes(t)) fail(`the last PR's body ${JSON.stringify(last?.body)} lacks ${JSON.stringify(t)}`);
+          }
           break;
         }
         case "runs": {
-          const goals = readJournal(statePaths(state), issue).flatMap((e) => (e.kind === "run.started" ? [e.data.goal] : []));
-          if (JSON.stringify(goals) !== JSON.stringify(step.goals ?? [])) fail(`runs ${JSON.stringify(goals)}, expected ${JSON.stringify(step.goals)}`);
+          // the `run.started` entries, in order: their goals, and (when given) executors, workspaces, harnesses, models
+          const started = readJournal(statePaths(state), issue).flatMap((e) => (e.kind === "run.started" ? [e.data] : []));
+          const check = (what: string, want: unknown[] | undefined, got: unknown[]) => {
+            if (want !== undefined && JSON.stringify(got) !== JSON.stringify(want)) fail(`run ${what} ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`);
+          };
+          check("goals", step.goals ?? [], started.map((d) => d.goal));
+          check("executors", step.executors, started.map((d) => d.executor));
+          check("workspaces", step.workspaces, started.map((d) => d.workspace));
+          check("harnesses", step.harnesses, started.map((d) => d.harness));
+          check("models", step.models, started.map((d) => d.model));
+          break;
+        }
+        case "ended": {
+          // a run's `run.ended`: the delivered files it names (sorted; [] = no `files`), each the sha256 of out/<file>
+          const run = step.run ?? `${issue}-r1`;
+          const ended = readJournal(statePaths(state), issue).find((e) => e.kind === "run.ended" && (e.run === run || authorRun(e.author) === run));
+          if (ended?.kind !== "run.ended") {
+            fail(`${run} has no run.ended`);
+            break;
+          }
+          const files = ended.data.files ?? {};
+          const names = Object.keys(files).sort();
+          if (step.files !== undefined && JSON.stringify(names) !== JSON.stringify(step.files)) fail(`run.ended of ${run} names files ${JSON.stringify(names)}, expected ${JSON.stringify(step.files)}`);
+          if (step.files !== undefined && step.files.length === 0 && ended.data.files !== undefined) fail(`run.ended of ${run} has a files key`);
+          for (const n of names) {
+            const p = join(statePaths(state).run(run).out, n);
+            const sha = existsSync(p) ? createHash("sha256").update(readFileSync(p)).digest("hex") : "(missing)";
+            if (sha !== files[n]) fail(`run.ended of ${run} records ${n} as ${files[n]}, but out/${n} is ${sha}`);
+          }
           break;
         }
         case "journal": {
@@ -268,12 +305,12 @@ export function runScenario(dir: string): GoldenResult {
           break;
         }
         case "path": {
-          const p = (step.path ?? "").replace("<state>", state).replace("<repo>", repo);
+          const p = (step.path ?? "").replaceAll("<state>", state).replaceAll("<repo>", repo);
           if (step.exists !== undefined && existsSync(p) !== step.exists) fail(`${step.path} ${existsSync(p) ? "exists" : "is missing"}`);
           if (step.empty === true && existsSync(p) && readdirSync(p).length > 0) fail(`${step.path} is not empty: ${readdirSync(p).join(", ")}`);
           if (step.contains || step.lacks) {
             const text = existsSync(p) ? readFileSync(p, "utf8") : "";
-            const real = (t: string) => t.replace("<state>", realpathSync(state)).replace("<repo>", realpathSync(repo));
+            const real = (t: string) => t.replaceAll("<state>", realpathSync(state)).replaceAll("<repo>", realpathSync(repo));
             for (const t of step.contains ?? []) if (!text.includes(real(t))) fail(`${step.path} lacks ${JSON.stringify(t)}:\n${norm.text(text)}`);
             for (const t of step.lacks ?? []) if (text.includes(real(t))) fail(`${step.path} holds ${JSON.stringify(t)}`);
           }
@@ -296,9 +333,12 @@ export function runScenario(dir: string): GoldenResult {
     if (rules < 0 || end < rules || !/\n- A usage limit is not stuck: .*\n/.test(text) || !/\nRun `flaiwheel end` once, on its own/.test(text)) {
       factFailures.push(`every brief (${run}): its Rules and How to end are not whole`);
     }
-    // GOLDENS setup (SPEC §10.6, D10): a skill is named only, `Use the flaiwheel:<name> skill.`
-    if (!/\nUse the flaiwheel:[a-z][a-z0-9-]* skill\.\n/.test(text) || /SKILL\.md|Done when/.test(text)) {
-      factFailures.push(`every brief (${run}): its skills are not named only as Use the flaiwheel:<name> skill.`);
+    // GOLDENS setup (SPEC §10.5): a skill is named only, one hint line `Use the [flaiwheel:]<name> skill.`, and
+    // nothing else about it. A brief may name none (triage, a goal with no `skills:`).
+    const skillLines = text.split("\n").filter((l) => /^Use the .*\bskill\b/.test(l));
+    const bad = skillLines.filter((l) => !/^Use the (flaiwheel:)?[a-z][a-z0-9-]* skill\.$/.test(l));
+    if (bad.length > 0 || /SKILL\.md|Done when/.test(text)) {
+      factFailures.push(`every brief (${run}): its skills are not named only as Use the [flaiwheel:]<name> skill.${bad.length ? ` (${bad.join(" | ")})` : ""}`);
     }
   }
 

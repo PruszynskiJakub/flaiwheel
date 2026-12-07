@@ -6,7 +6,7 @@ $ flaiwheel approve issue-1 spec-approved
 
 $ flaiwheel tick
 …
-issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+issue-1:11 runtime run.started issue-1-r2 code by coder (scripted, worktree at T0)
   | …
   | commit "add ok.txt"
   | $ flaiwheel why pr
@@ -16,40 +16,10 @@ issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
   |         on code: producing (your run, issue-1-r2)
   |     on description: blocked
   |   pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.
-  |   news: none
   | $ flaiwheel check tests
   |   tests passed at T1 (…)
-  | …
   | $ flaiwheel end ok
   | …
 issue-1:12 runtime evidence tests ok · tree T1 (asked by issue-1-r2)
 issue-1:13 agent:issue-1-r2 run.ended ok
-issue-1:14 world observed branch story/issue-1 · D1 T1
-issue-1:15 runtime evidence code ok · D1 T1 (issue-1-r2)
-issue-1:16 runtime run.planned issue-1-r3 judge for review: due, never produced
-
-$ flaiwheel tick
-issue-1:17 runtime run.started issue-1-r3 judge (scripted, snapshot at T1)
-  | $ flaiwheel end ok
-  |   ended ok (issue-1:18)
-  |   news: none
-  | [agent issue-1-r3 exited 0]
-issue-1:18 agent:issue-1-r3 run.ended ok
-issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
-issue-1:20 runtime run.planned issue-1-r4 writer/pr for description: due, never produced
-
-$ flaiwheel tick
-issue-1:21 runtime run.started issue-1-r4 writer/pr (scripted, subject folder)
-  | write pr.md (44 bytes)
-  | $ flaiwheel end ok
-  |   ended ok (issue-1:22)
-  |   news: none
-  | [agent issue-1-r4 exited 0]
-issue-1:22 agent:issue-1-r4 run.ended ok
-issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
-issue-1:24 runtime door.requested open-pr issue-1/pr/1
-issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
-issue-1:26 world observed pr-comments #1 · 0 open
-issue-1:27 runtime door.requested update-branch issue-1/up-to-date/1
-issue-1:28 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
-issue-1:29 runtime waiting ready-approved for owner · diff D1
+…  then as story-happy from issue-1:14

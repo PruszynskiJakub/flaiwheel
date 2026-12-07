@@ -67,7 +67,7 @@ export function makeWorld(o: WorldOptions = {}): World {
   const checks = o.checks ?? { tests: "sh test.sh" };
   const repoYaml = `owner: you\nchecks:\n${Object.entries(checks)
     .map(([k, v]) => `  ${k}: ${JSON.stringify(v)}\n`)
-    .join("")}executors:\n  default: { harness: scripted }\n`;
+    .join("")}executors:\n  coder: { harness: scripted }\n  reviewer: { harness: scripted }\n  writer: { harness: scripted }\n`;
   writeAll(repo, { "test.sh": "grep -qx ok ok.txt\n", ".flaiwheel/repo.yaml": repoYaml, ...(o.files ?? {}) });
   git(["add", "-A"], { cwd: repo });
   git(["commit", "-q", "-m", "C0"], { cwd: repo });

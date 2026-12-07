@@ -60,7 +60,7 @@ export function agentsPath(site: HarnessSite): string {
 /** How each harness is built. `FLAIWHEEL_CLAUDE` names the claude binary (default `claude` on PATH). */
 export const HARNESS_BUILDERS: Readonly<Record<HarnessName, (site: HarnessSite, model?: string) => Harness>> = {
   scripted: (site) => new ScriptedHarness(agentsPath(site)),
-  claude: (site, model) => new ClaudeHarness(model, site.env.FLAIWHEEL_CLAUDE || "claude"),
+  claude: (site, model) => new ClaudeHarness(model, site.env.FLAIWHEEL_CLAUDE || "claude", site.env.PATH),
 };
 
 /** A harness's registry entry: its traits and how it is built. */

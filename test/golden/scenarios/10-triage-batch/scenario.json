@@ -1,22 +1,46 @@
 {
-  "description": "GOLDENS.md scenario 10, triage-batch: two triage subjects; a non-matching issue ignored.",
+  "description": "GOLDENS.md scenario 10, triage-batch: two triage issues, each answered with comment.md from a copy at the base and posted as one issue comment; a non-matching issue ignored.",
   "issues": {
-    "1": { "title": "Crash on start", "body": "The app crashes on start." },
-    "2": { "title": "Make it purple", "body": "Please make it purple." },
-    "3": { "title": "Not mine", "labels": ["flaiwheel"], "assignee": "someone-else", "body": "Someone else's work." }
+    "1": {
+      "title": "Crash on start",
+      "body": "The app crashes on start."
+    },
+    "2": {
+      "title": "Make it purple",
+      "body": "Please make it purple."
+    },
+    "3": {
+      "title": "Not mine",
+      "labels": [
+        "flaiwheel"
+      ],
+      "assignee": "someone-else",
+      "body": "Someone else's work."
+    }
   },
   "steps": [
-    { "tick": 1 },
-    { "tick": 1 },
-    { "owner": ["status"] },
-    { "fact": "journal", "subject": "issue-1", "kind": "outcome.recorded", "count": 1, "note": "issue #1: the decider recorded one outcome (accept)" },
-    { "fact": "journal", "subject": "issue-1", "kind": "door.finished", "count": 1, "note": "issue #1: one label door crossing (triage:accept, 1 comment)" },
-    { "fact": "journal", "subject": "issue-2", "kind": "door.finished", "count": 1, "note": "issue #2: one label door crossing (triage:wont-fix)" },
-    { "fact": "issue", "number": 1, "labels": ["triage:accept"], "comments": 1, "note": "issue #1 has triage:accept and one comment" },
-    { "fact": "issue", "number": 2, "labels": ["triage:wont-fix"], "note": "issue #2 has triage:wont-fix" },
-    { "fact": "journal", "subject": "issue-3", "exists": false, "note": "no journal for issue #3: it matches no policy" },
-    { "fact": "runs", "subject": "issue-1", "capabilities": ["decider"] },
-    { "fact": "runs", "subject": "issue-2", "capabilities": ["decider"] },
-    { "fact": "waiting-md", "empty": true, "note": "nothing waits: both subjects closed" }
+    {"tick":1},
+    {"tick":1},
+    {"owner":["status"]},
+    {"fact":"issue","number":1,"labels":[],"comments":1,"note":"issue #1 has one comment and its labels are unchanged"},
+    {"fact":"issue","number":2,"labels":[],"comments":1,"note":"issue #2 has one comment and its labels are unchanged"},
+    {"fact":"path","path":"<repo>/issues/1.json","contains":["Thanks: I can reproduce the crash on start. A fix is welcome."],"note":"issue #1's comment is the text of runs/issue-1-r1/out/comment.md"},
+    {"fact":"path","path":"<repo>/issues/2.json","contains":["Colour is a matter of taste, so this is not planned for now."],"note":"issue #2's comment is the text of runs/issue-2-r1/out/comment.md"},
+    {"fact":"path","path":"<state>/runs/issue-1-r1/out/comment.md","contains":["Thanks: I can reproduce the crash on start. A fix is welcome.\n"],"note":"comment.md is kept in runs/issue-1-r1/out/"},
+    {"fact":"path","path":"<state>/runs/issue-2-r1/out/comment.md","contains":["Colour is a matter of taste, so this is not planned for now.\n"],"note":"comment.md is kept in runs/issue-2-r1/out/"},
+    {"fact":"journal","issue":"issue-3","exists":false,"note":"no journal for issue #3: wrong assignee for story, and labelled, so not triage"},
+    {"fact":"runs","issue":"issue-1","goals":["answer"],"executors":["writer"],"workspaces":["copy"],"harnesses":["scripted"],"models":[null]},
+    {"fact":"runs","issue":"issue-2","goals":["answer"],"executors":["writer"],"workspaces":["copy"]},
+    {"fact":"ended","issue":"issue-1","run":"issue-1-r1","files":["comment.md"],"note":"run.ended carries comment.md's sha256"},
+    {"fact":"ended","issue":"issue-2","run":"issue-2-r1","files":["comment.md"],"note":"run.ended carries comment.md's sha256"},
+    {"fact":"path","path":"<state>/copies/issue-1-r1","exists":false,"note":"issue-1-r1's copy is gone after its run"},
+    {"fact":"path","path":"<state>/copies/issue-2-r1","exists":false,"note":"issue-2-r1's copy is gone after its run"},
+    {"fact":"path","path":"<state>/worktrees","exists":false,"note":"no worktrees/ folder: neither goal commits"},
+    {"fact":"journal","issue":"issue-1","kind":"finding.raised","count":0,"note":"no finding.* entry"},
+    {"fact":"journal","issue":"issue-2","kind":"finding.raised","count":0,"note":"no finding.* entry"},
+    {"fact":"journal","issue":"issue-1","kind":"door.finished","count":1,"note":"one comment door crossing for issue #1"},
+    {"fact":"journal","issue":"issue-2","kind":"door.finished","count":1,"note":"one comment door crossing for issue #2"},
+    {"fact":"path","path":"<state>/runs/issue-1-r1/brief.md","contains":["a throwaway copy at the base","\n1. issue.md","## Outputs","- comment.md: "],"lacks":["Use the ","SKILL.md","Done when"],"note":"the triage brief has no skill line, says its copy is at the base, reads issue.md first, and has an Outputs line for comment.md"},
+    {"fact":"waiting-md","empty":true,"note":"nothing waits: both issues closed"}
   ]
 }

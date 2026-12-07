@@ -26,6 +26,9 @@ export { groupAlive };
 /** Env of a calling Claude Code session that must not leak into the run's own session (SPEC §10.3). */
 export const PARENT_SESSION_ENV = /^(CLAUDECODE|CLAUDE_CODE_.*)$/;
 
+/** The variable that names the home: the run's env never carries it, its `flaiwheel` shim does (SPEC §10.3). */
+const NAMES_HOME = "FLAIWHEEL_REPO";
+
 /** The commands that would make an outward effect; the brief's Rules name them (SPEC §10.2, §10.3). */
 export const DOOR_COMMANDS = ["git push", "git remote", "gh", "curl", "wget", "ssh", "scp", "rsync", "nc"] as const;
 
@@ -115,7 +118,7 @@ export function claudeCommand(i: ClaudeCommandInput): ClaudeCommand {
   cmd.push("--settings", i.settings ?? hookSettings());
   if (i.model) cmd.push("--model", i.model);
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(i.env)) if (!PARENT_SESSION_ENV.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(i.env)) if (!PARENT_SESSION_ENV.test(k) && k !== NAMES_HOME) env[k] = v;
   return { cmd, env, cwd: i.cwd };
 }
 
@@ -297,20 +300,28 @@ export function realPath(path: string): string {
   }
 }
 
+/** The claude harness (SPEC §10.3): detached, the reconciler watches it. */
 export class ClaudeHarness implements Harness {
   readonly name = "claude";
 
+  /**
+   * @param model the executor's model; absent: claude's own default
+   * @param bin the claude binary, a name looked up on `path` or a path (`FLAIWHEEL_CLAUDE`)
+   * @param path the PATH `available()` looks `bin` up on; default the runtime's own
+   */
   constructor(
     private readonly model: string | undefined,
     private readonly bin = "claude",
+    private readonly path?: string,
   ) {}
 
+  /** Whether the claude binary is there to run (SPEC §10.3: false, launch tries the executor list's next entry). */
   available(): boolean {
-    return true;
+    return Bun.which(this.bin, this.path !== undefined ? { PATH: this.path } : undefined) !== null;
   }
 
   unavailableReason(): string {
-    return "";
+    return this.available() ? "" : `${this.bin} not found`;
   }
 
   alive(run: Pick<RunSpec, "run" | "state">): boolean {

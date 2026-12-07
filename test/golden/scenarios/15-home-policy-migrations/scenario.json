@@ -1,0 +1,25 @@
+{
+  "description": "GOLDENS.md scenario 15, home-policy-migrations: a home policy adds an approval; people last; explain.",
+  "policies": {
+    "story.yaml": "policy: story\nextends: story\ngoals:\n  migration-approved: { approve: owner, on: code, if: paths(migrations/**) }\n  ready: { door: mark-ready, needs: [ready-approved, up-to-date, comments, migration-approved] }\n"
+  },
+  "steps": [
+    {"owner":["policy","explain","story","--paths","migrations/001.sql"]},
+    {"tick":1},
+    {"owner":["approve","issue-1","spec-approved"]},
+    {"tick":1},
+    {"tick":1},
+    {"fact":"journal","kind":"waiting","count":1,"note":"migration-approved not asked before the review and the PR body held: after the review only spec-approved was ever waited for"},
+    {"fact":"waiting-md","lacks":["migration-approved"],"note":"migration-approved not asked before the review and the PR body held"},
+    {"tick":1},
+    {"fact":"waiting-md","contains":["migration-approved","ready-approved"],"note":"waiting.md lists both approvals"},
+    {"owner":["approve","issue-1","migration-approved"]},
+    {"owner":["approve","issue-1","ready-approved"]},
+    {"tick":1},
+    {"owner":["policy","explain","story","--paths","src/x.ts"],"out":"explain-src.txt"},
+    {"fact":"runs","goals":["spec","code","review","description"]},
+    {"fact":"remote","files":["migrations/001.sql","ok.txt"],"note":"the coder also committed migrations/001.sql"},
+    {"fact":"prs","count":1,"states":["open"],"note":"one PR, marked ready, not merged"},
+    {"fact":"journal","kind":"door.requested","count":3,"note":"open-pr, update-branch, mark-ready"}
+  ]
+}

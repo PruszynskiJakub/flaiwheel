@@ -1,9 +1,9 @@
 /** The claude harness's command line (SPEC §10.3) and cost parsing; `policy migrate`'s graph diff. No claude call. */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeCommand, deniedFolders, DOORS_DENIED, hookSettings, PLUGIN_DIR, realPath, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { ClaudeHarness, claudeCommand, deniedFolders, DOORS_DENIED, hookSettings, PLUGIN_DIR, realPath, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
 
 const ENV = {
   PATH: "/state/runs/issue-1-r2/bin:/usr/bin:/bin",
@@ -16,6 +16,9 @@ const ENV = {
   CLAUDE_CODE_ENTRYPOINT: "cli",
   CLAUDE_CODE_SSE_PORT: "1234",
   HOME: "/Users/me",
+  AWS_SECRET: "s3cret",
+  GH_TOKEN: "t0ken",
+  FLAIWHEEL_REPO: "/home",
 };
 
 function build(workspace: "worktree" | "copy", model?: string) {
@@ -85,6 +88,24 @@ describe("claudeCommand (SPEC §10.3: one tool policy for every run)", () => {
     expect(Object.keys(env).filter((k) => k.startsWith("CLAUDE"))).toEqual([]);
   });
 
+  test("the env is the user's, nothing removed (credentials too), except that it doesn't name the home", () => {
+    const { env } = build("copy");
+    expect(env.AWS_SECRET).toBe("s3cret");
+    expect(env.GH_TOKEN).toBe("t0ken");
+    expect(env.FLAIWHEEL_REPO).toBeUndefined();
+    expect(Object.values(env)).not.toContain("/home");
+  });
+
+  test("--plugin-dir flaiwheel's plugin on every run, and never --strict-mcp-config, --restricted or an allow list", () => {
+    for (const ws of ["worktree", "copy"] as const) {
+      const { cmd } = build(ws);
+      expect(cmd[cmd.indexOf("--plugin-dir") + 1]).toBe(PLUGIN_DIR);
+      expect(existsSync(join(PLUGIN_DIR, ".claude-plugin", "plugin.json"))).toBe(true);
+      for (const gone of ["--strict-mcp-config", "--restricted", "--allowedTools", "--tools", "--add-dir", "--mcp-config"]) expect(cmd).not.toContain(gone);
+      for (const d of DOORS_DENIED) expect(cmd).toContain(d);
+    }
+  });
+
   test("no settings but flaiwheel's hooks, and no hook on tool calls", () => {
     const { cmd } = build("copy");
     const settings = JSON.parse(cmd[cmd.indexOf("--settings") + 1]!);
@@ -143,6 +164,25 @@ describe("tokensOf", () => {
     expect(tokensOf('{"type":"result"}')).toBeUndefined();
     expect(tokensOf("Error: not logged in")).toBeUndefined();
     expect(tokensOf("")).toBeUndefined();
+  });
+});
+
+describe("ClaudeHarness.available (SPEC §10.3: false, launch tries the next executor)", () => {
+  test("true when the binary is on the PATH or is a path to an executable, false otherwise, with a reason", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fw-claude-bin-"));
+    try {
+      const bin = join(dir, "claude");
+      writeFileSync(bin, "#!/bin/sh\n");
+      chmodSync(bin, 0o755);
+      expect(new ClaudeHarness(undefined, "claude", dir).available()).toBe(true);
+      expect(new ClaudeHarness(undefined, bin, "/nonexistent").available()).toBe(true);
+      const missing = new ClaudeHarness(undefined, "claude", join(dir, "empty"));
+      expect(missing.available()).toBe(false);
+      expect(missing.unavailableReason()).toBe("claude not found");
+      expect(new ClaudeHarness(undefined, join(dir, "nope")).available()).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

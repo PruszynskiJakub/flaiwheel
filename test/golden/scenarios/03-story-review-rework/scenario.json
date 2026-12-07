@@ -1,17 +1,22 @@
 {
-  "description": "GOLDENS.md scenario 3, story-review-rework: blocking finding, rework, a judge resolves it. The rework builder (issue-1-r4) writes its fix only if its brief names F1 and its title and `flaiwheel resolve F1` is refused with exit 3 and 'resolve is a judge command' (its sh step); otherwise it commits nothing and the transcript's T2/D2 lines fail.",
+  "description": "GOLDENS.md scenario 3, story-review-rework: a review's findings.json raises a blocking finding; rework; the next review's file resolves it.",
   "steps": [
-    { "tick": 1 },
-    { "owner": ["approve", "issue-1", "spec-approved"] },
-    { "tick": 6 },
-    { "fact": "prs", "count": 1, "note": "one PR" },
-    { "fact": "journal", "kind": "finding.resolved", "count": 1, "note": "only the second judge resolved F1; the builder's resolve wrote nothing" },
-    { "fact": "runs", "capabilities": ["writer", "builder", "judge", "builder", "judge", "writer/pr"], "note": "the PR body is written once, after the review holds" },
-    { "fact": "waiting-md", "contains": ["ready-approved"] },
-    { "fact": "path", "path": "<home>/runs/issue-1-r4/brief.md", "contains": ["\n## Rework\n- finding F1 (blocking, data): \"ok.txt has no trailing newline check\"\n", "/inputs/:\n1. rework.md: "], "note": "the brief of issue-1-r4 names F1 and its title under Rework and puts rework.md first in its reading order" },
-    { "fact": "path", "path": "<home>/runs/issue-1-r4/inputs/rework.md", "contains": ["## Finding F1 (blocking), raised by issue-1-r3 at diff ", "\n> ok.txt has no trailing newline check\n"], "note": "its inputs/rework.md holds F1 with its whole title" },
-    { "fact": "path", "path": "<home>/runs/issue-1-r4/inputs/findings.md", "contains": ["- F1 (blocking), raised by issue-1-r3 at diff ", "\n  ok.txt has no trailing newline check\n"], "note": "its inputs/findings.md holds F1 with its whole title" },
-    { "fact": "path", "path": "<home>/runs/issue-1-r4/inputs/history.md", "contains": ["- issue-1-r1 writer for spec: ended ok\n- issue-1-r2 builder for code: ended ok\n- issue-1-r3 judge for review: ended ok\n"], "note": "its inputs/history.md has lines for issue-1-r1 to issue-1-r3" },
-    { "fact": "path", "path": "<home>/runs/issue-1-r5/brief.md", "contains": ["\n## Rework\nThis diff is issue-1-r4's rework for:\n- finding F1 (blocking, data): \"ok.txt has no trailing newline check\"\n"], "note": "the brief of issue-1-r5 lists F1 under Rework as what issue-1-r4's rework was for" }
+    {"tick": 1},
+    {"owner": ["approve", "issue-1", "spec-approved"]},
+    {"tick": 6},
+    {"fact": "prs", "count": 1, "note": "one PR"},
+    {"fact": "journal", "kind": "finding.raised", "count": 1, "note": "end ok wrote one finding.raised"},
+    {"fact": "journal", "kind": "finding.resolved", "count": 1, "note": "end ok wrote one finding.resolved"},
+    {"fact": "runs", "goals": ["spec", "code", "review", "code", "review", "description"], "note": "the PR body is written once, after the review holds"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r3/out/findings.json", "contains": ["{\"raised\":[{\"title\":\"ok.txt has no trailing newline check\",\"blocking\":true}],\"resolved\":[]}\n"], "note": "issue-1-r3's file still holds the raise"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r5/out/findings.json", "contains": ["{\"raised\":[],\"resolved\":[\"F1\"]}\n"], "note": "issue-1-r5's file holds only the resolve"},
+    {"fact": "ended", "run": "issue-1-r3", "files": ["findings.json"]},
+    {"fact": "ended", "run": "issue-1-r5", "files": ["findings.json"]},
+    {"fact": "path", "path": "<state>/runs/issue-1-r4/brief.md", "contains": ["\n## Rework\n- finding F1 (blocking, data): \"ok.txt has no trailing newline check\"", "/inputs/:\n1. rework.md: "], "note": "the brief of issue-1-r4 names F1 and its title under Rework and puts rework.md first"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r4/inputs/rework.md", "contains": ["F1", "ok.txt has no trailing newline check"], "note": "its inputs/rework.md holds F1 with its whole title"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r4/inputs/findings.md", "contains": ["F1 (blocking)", "ok.txt has no trailing newline check"], "note": "its inputs/findings.md holds F1 with its whole title"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r4/inputs/history.md", "contains": ["issue-1-r1 spec by writer: ok", "issue-1-r2 code by coder: ok", "issue-1-r3 review by reviewer: ok"], "note": "its inputs/history.md has lines for issue-1-r1 to issue-1-r3"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r5/brief.md", "contains": ["\n## Rework\nThis diff is issue-1-r4's rework for:\n- finding F1 (blocking, data): \"ok.txt has no trailing newline check\""], "note": "the brief of issue-1-r5 lists F1 under Rework as what issue-1-r4's rework was for"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r5/inputs/findings.md", "contains": ["F1 (blocking)", "ok.txt has no trailing newline check"], "note": "its inputs/findings.md lists F1 as open"}
   ]
 }
