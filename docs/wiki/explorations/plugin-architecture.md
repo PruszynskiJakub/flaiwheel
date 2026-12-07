@@ -1,6 +1,6 @@
 # Plugin architecture: seams, pi, and open edges
 
-Status: analysis and refactor done (branch `refactor/plugin-seams`, ed9e71b to 0dfa611, merged to main in 964456d: a pure refactor, no output changed); proposal not built. Parts (a) and (b) describe that code, which still has capability modules (history); [goals-not-capabilities.md](../decisions/goals-not-capabilities.md) removes capabilities, so seams 4 and 5 now point at goals and readers instead. Part (d) is a proposal only, rewritten in the new words. It needs an ADR and owner rulings before any of it is built: SPEC §14 assumes vocabulary is in the tree ("a new vocabulary entry is a new file in `vocab/` and a line in its registry").
+Status: analysis and refactor done (branch `refactor/plugin-seams`, ed9e71b to 0dfa611, merged to main in 964456d: a pure refactor, no output changed); proposal not built. Parts (a) and (b) describe that code, which still has capability modules (history); [goals-and-executors.md](../decisions/goals-and-executors.md) removes capabilities, so seams 4 and 5 now point at goals and readers instead. Part (d) is a proposal only, rewritten in the new words. It needs an ADR and owner rulings before any of it is built: SPEC §14 assumes vocabulary is in the tree ("a new vocabulary entry is a new file in `vocab/` and a line in its registry").
 
 ## Question
 
@@ -85,7 +85,7 @@ So pi is a good model for **distribution and discovery** (one package, several k
 
 **Packages.** One package is a folder with a manifest that lists what it adds, by edge. Entries are declarative where the edge allows it (a predicate's pure half, a door's params schema, key and receipt version). IO halves are code behind the same interfaces as the built-ins.
 
-**Discovery.** Built-in first, then the repo's config folder. A name found nowhere is a load error (SPEC §4.2). A user-level folder would reopen what [home-repo.md](../decisions/home-repo.md) H18 closed for executors (a per-machine swap nobody reviews).
+**Discovery.** Built-in first, then the repo's config folder. A name found nowhere is a load error (SPEC §4.2). A user-level folder would reopen what [goals-and-executors.md](../decisions/goals-and-executors.md) H18 closed for executors (a per-machine swap nobody reviews).
 
 **Pinning.** `subject.started` records each package the graph uses, by name, version and hash. A tick that finds a different hash for a pinned package refuses the subject until the owner runs `policy migrate`, as for a changed graph today. This needs a new field in `subject.started`'s schema, which is a grammar change.
 

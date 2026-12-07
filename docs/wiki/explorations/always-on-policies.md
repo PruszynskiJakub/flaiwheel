@@ -1,6 +1,6 @@
 # Always-on policies: learning and simplification
 
-Status: proposed, not in v1 (SPEC §1). Owner calls of 2026-12-04: 2–4 agreed, 1 still open. Written in the words of [goals-not-capabilities.md](../decisions/goals-not-capabilities.md). The first draft, with a week-by-week paper simulation in the prototype's words, is in git history (this file before 2026-12-07).
+Status: proposed, not in v1 (SPEC §1). Owner calls of 2026-12-04: 2–4 agreed, 1 still open. Written in the words of [goals-and-executors.md](../decisions/goals-and-executors.md). The first draft, with a week-by-week paper simulation in the prototype's words, is in git history (this file before 2026-12-07).
 
 ## Question
 

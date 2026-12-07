@@ -429,7 +429,7 @@ describe("explain", () => {
     return md.slice(start, end).split("\n").slice(1).join("\n");
   }
 
-  // GOLDENS.md was rewritten to the 2026-12-07 vision (ADR goals-not-capabilities) ahead of the code; this
+  // GOLDENS.md was rewritten to the 2026-12-07 vision (ADR goals-and-executors) ahead of the code; this
   // assertion returns with the rebuild (NOTES.md, Code behind SPEC).
   test.skip("story --paths migrations/001.sql with the migrations overlay matches GOLDENS 15", () => {
     const r = load({ team: MIGRATIONS });

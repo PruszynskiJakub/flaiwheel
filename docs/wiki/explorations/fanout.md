@@ -1,6 +1,6 @@
 # Fan-out: epics and slices in the goal grammar
 
-Status: built as an experiment on real git (branch `experiment/fanout`, 77cae3f to cd550f7) and merged to main (d424928). **Outside the v1 contract** (SPEC §1) until rulings F2–F6 below. Main builds it in the capability words (`writer/slice`, `rework: builder`, an `END_CHECKS` registry); this page writes it in the words of [goals-not-capabilities.md](../decisions/goals-not-capabilities.md). Simulator, in the old words: [sim/fanout.mjs](sim/fanout.mjs) (`bun docs/wiki/explorations/sim/fanout.mjs`). Code comments cite `fanout-goals §n`, this page's former name; the section numbers are kept.
+Status: built as an experiment on real git (branch `experiment/fanout`, 77cae3f to cd550f7) and merged to main (d424928). **Outside the v1 contract** (SPEC §1) until rulings F2–F6 below. Main builds it in the capability words (`writer/slice`, `rework: builder`, an `END_CHECKS` registry); this page writes it in the words of [goals-and-executors.md](../decisions/goals-and-executors.md). Simulator, in the old words: [sim/fanout.mjs](sim/fanout.mjs) (`bun docs/wiki/explorations/sim/fanout.mjs`). Code comments cite `fanout-goals §n`, this page's former name; the section numbers are kept.
 
 ## Question
 
