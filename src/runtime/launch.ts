@@ -3,13 +3,14 @@
  * its `by:` name resolves to whose harness is built and available, SPEC §10.3), prepare its workspace (the issue's
  * worktree for a `commits: true` goal, else a copy at the code's head or the base, §10.1), empty its `out/`, write
  * its input files and the brief (§10.2; a brief over 8 KB is refused: `cannot launch`, nothing in the journal, the
- * run stays planned), `run.started` with the versions it sees, start the harness. A synchronous harness (scripted)
- * runs inside the tick, so the launcher does the reconciler's job for it: `run.stopped` at the time limit,
- * `run.crashed` when the process exits without `run.ended`.
+ * run stays planned) and the harness's own files (claude: the hook settings), `run.started` with the versions it
+ * sees, start the harness. A synchronous harness (scripted) runs inside the tick, so the launcher does the
+ * reconciler's job for it: `run.stopped` at the time limit, `run.crashed` when the process exits without
+ * `run.ended`; and only then is the issue settled again (the caller's, on `returned`).
  */
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Harness } from "../adapters/harness.ts";
+import type { Harness, RunSpec } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { harnessEntry } from "../adapters/registry.ts";
 import { baseValue, goalStates, issuePhase, openEscalation, readHistory, runPhase } from "../kernel/index.ts";
@@ -94,36 +95,60 @@ export interface LaunchIo {
   flush(): void;
 }
 
-/** Launch the issue's planned run, if any and none is live; returns whether a run was launched. */
-export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, attempt = 0): Promise<boolean> {
+/**
+ * What a launch did: `none` (nothing launched), `detached` (a run started that goes on after the tick: the
+ * reconciler watches it), `returned` (a synchronous run started and returned: settle the issue again, SPEC §12).
+ */
+export type Launched = "none" | "detached" | "returned";
+
+/** Launch the issue's planned run, if any and none is live. */
+export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, attempt = 0): Promise<Launched> {
   ctx.journal.reload(); // an owner command may have written since the settle
   io.flush();
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
-  if (!graph || issuePhase(h) !== "open" || openEscalation(h)) return false;
+  if (!graph || issuePhase(h) !== "open" || openEscalation(h)) return "none";
   const r = last(h.runs);
-  if (!r || runPhase(r) !== "planned") return false;
+  if (!r || runPhase(r) !== "planned") return "none";
   const goal = graph.goals.find((g) => g.name === r.goal);
   if (!goal || goal.keyword !== "by") {
     io.note(`cannot launch ${r.run}: ${r.goal} is not an agent goal of the pinned graph`);
-    return false;
+    return "none";
   }
 
   const picked = pickExecutor(rt, goal.target);
   if ("reasons" in picked) {
     io.note(`cannot launch ${r.run}: no executor can run ${goal.name} (${picked.reasons.join("; ")})`);
-    return false;
+    return "none";
   }
   const { def, harness } = picked;
   // two runs never share a workspace: an ended run's group is killed first
   const lingering = stopEndedRuns(ctx, h);
   if (lingering.length > 0) {
     io.note(`cannot launch ${r.run}: ${lingering[0]} ended and its process is still there`);
-    return false;
+    return "none";
   }
 
   const workspace = workspaceOf(goal);
   const p = ctx.paths.run(r.run);
+  const timeoutMs = graph.limits.time;
+  const spec = (cwd: string): RunSpec => ({
+    run: r.run,
+    issue: ctx.issue,
+    goal: goal.name,
+    executor: goal.target,
+    harness: def.harness,
+    model: def.model,
+    workspace,
+    cwd,
+    brief: p.brief,
+    env: runEnv(rt, ctx, r.run),
+    paths: p,
+    state: rt.paths.root,
+    home: rt.repo,
+    ...(timeoutMs !== undefined ? { timeMs: timeoutMs } : {}),
+    onOutput: (l) => io.print(`  | ${l}`),
+  });
   let cwd = "";
   let started: { seq: number } | undefined;
   let conflict = false;
@@ -143,10 +168,12 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     if (!brief.ok) {
       dropCopy(ctx, r.run);
       io.note(`cannot launch ${r.run}: the brief is ${brief.bytes} bytes, over 8 KB (${BRIEF_LIMIT})`);
-      return false;
+      return "none";
     }
     writeInputs(rt, state);
     writeFileAtomic(p.brief, brief.text);
+    // the harness's own files (claude: the hook settings) before `run.started` (SPEC §12 step 4)
+    harness.prepare?.(spec(cwd));
 
     try {
       started = ctx.journal.append("runtime", {
@@ -168,26 +195,9 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
   }
   io.flush();
 
-  const timeoutMs = graph.limits.time;
   let result;
   try {
-    result = await harness.start({
-      run: r.run,
-      issue: ctx.issue,
-      goal: goal.name,
-      executor: goal.target,
-      harness: def.harness,
-      model: def.model,
-      workspace,
-      cwd,
-      brief: p.brief,
-      env: runEnv(rt, ctx, r.run),
-      paths: p,
-      state: rt.paths.root,
-      home: rt.repo,
-      ...(timeoutMs !== undefined ? { timeMs: timeoutMs } : {}),
-      onOutput: (l) => io.print(`  | ${l}`),
-    });
+    result = await harness.start(spec(cwd));
   } catch (err) {
     io.print(`  | [agent ${r.run} failed to start: ${err instanceof Error ? err.message : String(err)}]`);
     result = { exitCode: null, detached: false };
@@ -201,7 +211,7 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
   if (result.timedOut && !ended) io.print(`  | killed at the run time limit (${timeoutMs} ms)`);
   else if (!result.detached) io.print(`  | [agent ${r.run} exited ${result.exitCode ?? "by signal"}]`);
   io.flush();
-  if (result.detached) return true;
+  if (result.detached) return "detached";
   for (let i = 0; i < 3; i++) {
     const after = readHistory(ctx.journal.entries).runById.get(r.run);
     if (after?.end) break;
@@ -214,5 +224,5 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     }
     io.flush();
   }
-  return true;
+  return "returned";
 }

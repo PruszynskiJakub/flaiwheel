@@ -33,11 +33,17 @@ export function dropWorktree(repo: string, path: string): void {
   git(["worktree", "prune"], { cwd: repo });
 }
 
-/** A fresh detached checkout of `commit` at `path`, removed after `body` returns or throws (SPEC §9). */
+/** Git config that runs none of the home's hooks (its `.git/hooks` or a `core.hooksPath` of its own config). */
+const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"] as const;
+
+/**
+ * A fresh detached checkout of `commit` at `path`, removed after `body` returns or throws (SPEC §9). No hook of the
+ * home runs (a `post-checkout` would otherwise run in the checkout before the check).
+ */
 export function withCheckout<T>(repo: string, path: string, commit: string, body: (dir: string) => T): T {
   dropWorktree(repo, path);
   ensureDir(dirname(path));
-  git(["worktree", "add", "-q", "--detach", path, commit], { cwd: repo });
+  git([...NO_HOOKS, "worktree", "add", "-q", "--detach", path, commit], { cwd: repo });
   try {
     return body(path);
   } finally {
@@ -45,8 +51,15 @@ export function withCheckout<T>(repo: string, path: string, commit: string, body
   }
 }
 
-/** The newest commit on `ref` whose tree is `tree`; undefined when none is. */
+/**
+ * The commit to check `tree` at (SPEC §9): the head of `ref` when its tree is `tree`, else the newest commit on `ref`
+ * whose tree is `tree` (the branch moved on since it was asked); undefined when none is.
+ */
 export function commitWithTree(repo: string, ref: string, tree: string): string | undefined {
+  const head = gitRaw(["rev-parse", `${ref}^{commit}`, `${ref}^{tree}`], { cwd: repo });
+  if (head.code !== 0) return undefined;
+  const [c, t] = head.stdout.trim().split("\n");
+  if (t === tree && c) return c;
   const out = git(["log", "--format=%H %T", ref], { cwd: repo });
   for (const line of out.split("\n")) {
     const [c, t] = line.split(" ");

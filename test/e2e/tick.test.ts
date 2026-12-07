@@ -436,12 +436,14 @@ describe("reconcile (SPEC §12 step 2)", () => {
     w = new CliWorld({ agents: { ...HAPPY, code: [code] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
-    const t = w.tick();
+    const r = w.run(["tick"]);
+    expect(r.code).toBe(0);
     const atEnd = readFileSync(`${w.state}/runs/issue-1-r2/head-at-end`, "utf8").trim();
     const head = git(["rev-parse", "story/issue-1"], { cwd: w.repo }).trim();
     expect(atEnd).not.toBe(head);
     expect(git(["log", "-1", "--format=%s", atEnd], { cwd: w.repo }).trim()).toBe("add ok.txt");
-    expect(t).toContain(
+    // not a journal entry: it goes to stderr (SPEC §11)
+    expect(r.stderr.split("\n")).toContain(
       `issue-1: story/issue-1 moved after issue-1-r2 ended (${atEnd.slice(0, 7)} -> ${head.slice(0, 7)}): its evidence is for ${atEnd.slice(0, 7)}, the later commits are checked and reviewed as a new change`,
     );
     const entries = w.entries();

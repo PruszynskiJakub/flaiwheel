@@ -19,6 +19,7 @@ import {
   questions,
   readHistory,
   reworkCount,
+  runPhase,
   type History,
   type RunInfo,
 } from "./history.ts";
@@ -298,7 +299,9 @@ function replanAction(a: Analysis): Action | undefined {
 /** Step 3: every due goal that isn't a `by:` goal, in graph order (SPEC §7.3). */
 function nonAgentActions(a: Analysis): Action[] {
   const h = a.history;
-  const live = activeRun(h) !== undefined;
+  // live: started, not ended (SPEC §7.3 step 3); a run only planned has no worktree in use yet
+  const r = activeRun(h);
+  const live = r !== undefined && runPhase(r) === "live";
   const out: Action[] = [];
   let doorTaken = false;
   for (const g of a.graph.goals) {

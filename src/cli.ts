@@ -139,14 +139,12 @@ async function watch(p: Parsed, env: Env, cwd: string): Promise<CommandResult> {
     // the files are read again every tick: a policy edited meanwhile starts new issues under its new graph
     const rt = openRuntime(env, cwd);
     const seen = new Set<string>();
-    await tick(
-      rt,
-      (line) => emit(1, [line]),
-      (line) => {
-        seen.add(line);
-        if (!notes.has(line)) emit(1, [line]); // a note the tick repeats is said once
-      },
-    );
+    // a note the tick repeats is said once; a line that is no entry goes to stderr
+    const once = (fd: 1 | 2) => (line: string) => {
+      seen.add(line);
+      if (!notes.has(line)) emit(fd, [line]);
+    };
+    await tick(rt, (line) => emit(1, [line]), once(1), once(2));
     notes = seen;
   }
   return ok();
@@ -167,10 +165,11 @@ async function dispatch(rt: Runtime, caller: Caller, command: string, p: Parsed,
       if (p.positional.length > 0) break;
       if (json) {
         const lines: string[] = [];
-        const n = await tick(rt, (line) => lines.push(line));
+        const n = await tick(rt, (line) => lines.push(line), undefined, (line) => emit(2, [line]));
         return jsonResult({ lines: n === 0 ? [...lines, "nothing to do"] : lines });
       }
-      const n = await tick(rt, (line) => emit(1, [line]));
+      // a line that is no journal entry is a note on stderr: it never makes the tick's output new (SPEC §12)
+      const n = await tick(rt, (line) => emit(1, [line]), undefined, (line) => emit(2, [line]));
       return n === 0 ? ok("nothing to do") : ok();
     }
     case "status":

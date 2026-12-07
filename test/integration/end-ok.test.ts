@@ -71,10 +71,10 @@ describe("end ok refuses a missing or invalid delivered file, writing nothing", 
     const before = kinds(rt);
     let r = end(rt, "issue-1-r1");
     expect(r.code).toBe(3);
-    expect(r.err).toEqual([`refused: end ok: ${join(out, "spec.md")} is missing; expected any content, not empty`]);
+    expect(r.err).toEqual([`refused: end ok: ${join(out, "spec.md")} is missing; expected each named file, any content (text, an image, a log)`]);
     writeFileSync(join(out, "spec.md"), "");
     r = end(rt, "issue-1-r1");
-    expect(r.err).toEqual([`refused: end ok: ${join(out, "spec.md")} is empty; expected any content, not empty`]);
+    expect(r.err).toEqual([`refused: end ok: ${join(out, "spec.md")} is empty; expected each named file, any content (text, an image, a log)`]);
     expect(kinds(rt)).toEqual(before);
 
     writeFileSync(join(out, "spec.md"), "# Spec\n");

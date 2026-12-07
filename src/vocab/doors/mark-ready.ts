@@ -9,6 +9,7 @@ export const markReady: DoorModule = {
   replay: "the PR is ready",
   touchesWorktree: false,
   makes: "receipt",
-  reads: { decision: "whole" },
+  // each goal's version (SPEC §5): any kind it may be on:, at that goal's own version
+  reads: { code: "whole", text: "hash", decision: "whole", receipt: "whole", value: "whole" },
   verb: "marks the PR ready",
 };

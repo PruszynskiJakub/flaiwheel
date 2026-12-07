@@ -29,13 +29,14 @@ import {
   questions,
   readHistory,
   rulesOf,
+  type GoalState,
   type History,
   type RunInfo,
 } from "../kernel/index.ts";
 import type { Entry, FlatGoal, FlatGraph } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
-import { OBSERVATIONS, workspaceOf } from "../vocab/index.ts";
+import { checksOnCode, OBSERVATIONS, workspaceOf } from "../vocab/index.ts";
 import { baseRef, issueNumberOf, storyBranch, type IssueContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
@@ -357,18 +358,21 @@ export function readsCode(graph: FlatGraph | undefined, goal: FlatGoal | undefin
   });
 }
 
-/** The checks on a `commits: true` goal's code: what its run should run before `end ok`. */
-export function checksOnCode(graph: FlatGraph): string[] {
-  const code = new Set(graph.goals.filter((g) => g.keyword === "by" && g.delivers?.commits).map((g) => g.name));
-  return graph.goals.filter((g) => g.keyword === "check" && g.on.some((t) => code.has(t))).map((g) => g.target);
-}
+export { checksOnCode };
 
 /**
- * The delivered files of the goals `goal` reads, of the run whose ok evidence is the latest for each. It reads what
+ * The delivered files of the goals `goal` reads, of the run whose evidence is current (ok at the goal's current
+ * versions, SPEC §10.2); a goal with no current evidence names none. It reads what
  * it is `on:`, and through those what they are `on:` (a review `on: code` reads the spec the code was `on:` through
  * `spec-approved`), in graph order.
  */
-function deliveredReads(h: History, graph: FlatGraph, goal: FlatGoal, outOf: (run: string) => string): { goal: string; path: string }[] {
+export function deliveredReads(
+  h: History,
+  graph: FlatGraph,
+  goal: FlatGoal,
+  states: ReadonlyMap<string, GoalState>,
+  outOf: (run: string) => string,
+): { goal: string; path: string }[] {
   const reads = new Set<string>();
   const walk = (names: readonly string[]) => {
     for (const n of names) {
@@ -383,7 +387,9 @@ function deliveredReads(h: History, graph: FlatGraph, goal: FlatGoal, outOf: (ru
     const target = graph.goals.find((g) => g.name === t);
     const files = target?.keyword === "by" ? (target.delivers?.files ?? []) : [];
     if (files.length === 0) continue;
-    const run = (h.evidence.get(t) ?? []).findLast((e) => e.data.ok && e.data.run !== undefined)?.data.run;
+    const held = states.get(t)?.held;
+    const e = held?.ok ? h.entries[held.seq - 1] : undefined;
+    const run = e?.kind === "evidence" ? e.data.run : undefined;
     if (run === undefined) continue;
     for (const f of files) out.push({ goal: t, path: join(outOf(run), f) });
   }
@@ -507,7 +513,7 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
     },
     checksOnCode: graph ? checksOnCode(graph) : [],
     readsCode: code,
-    delivered: graph && goal ? deliveredReads(h, graph, goal, (r) => ctx.paths.run(r).out) : [],
+    delivered: graph && goal ? deliveredReads(h, graph, goal, states, (r) => ctx.paths.run(r).out) : [],
     ...(workspace === "copy" && code ? { diff: readDiff(ctx.repo, cwd, baseSha, start) } : {}),
     status,
     stand: {

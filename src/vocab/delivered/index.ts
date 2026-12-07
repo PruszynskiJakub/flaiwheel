@@ -3,7 +3,7 @@
  * one registry line each. A goal's delivered modules decide what it makes, where its run works, what its brief's
  * Outputs say and what `end ok` checks; the executor never does. Pure: reading and hashing the files is ./index.io.ts.
  */
-import type { FlatGoal } from "../../schema/index.ts";
+import type { FlatGoal, FlatGraph } from "../../schema/index.ts";
 import type { DeliveredKey, DeliveredModule, DeliveredProblem, Makes, VersionRules } from "../types.ts";
 import { commits, commitsHowToEnd } from "./commits.ts";
 import { FINDINGS_FILE, findings } from "./findings.ts";
@@ -50,6 +50,12 @@ export function deliveredFiles(goal: FlatGoal): string[] {
 /** Its brief's Outputs lines (SPEC §10.2 section 2); none when it delivers no file. */
 export function outputsOf(goal: FlatGoal): string[] {
   return deliveredOf(goal).flatMap((m) => m.outputLines(goal));
+}
+
+/** The checks on a `commits: true` goal's code: what its run runs before `end ok` (its How to end, its Stop reason). */
+export function checksOnCode(graph: FlatGraph): string[] {
+  const code = new Set(graph.goals.filter((g) => g.keyword === "by" && g.delivers?.commits).map((g) => g.name));
+  return graph.goals.filter((g) => g.keyword === "check" && g.on.some((t) => code.has(t))).map((g) => g.target);
 }
 
 /** Its first How to end line (SPEC §10.2 section 6), also the Stop hook's reason (SPEC §10.6). */

@@ -6,8 +6,7 @@
  */
 import { goalStates, readHistory, type GoalState, type History } from "../kernel/index.ts";
 import type { Entry, FlatGoal, FlatGraph } from "../schema/index.ts";
-import { checksOnCode } from "../adapters/run-hooks.ts";
-import { deliveredOf, DOORS } from "../vocab/index.ts";
+import { checksOnCode, deliveredOf, DOORS } from "../vocab/index.ts";
 import type { IssueContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { goalDetail } from "./status.ts";

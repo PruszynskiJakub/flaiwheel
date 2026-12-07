@@ -223,7 +223,7 @@ Each entry is a module with a fixed interface. Adding one changes neither the de
 | `findings: true` | `findings.json`: `{ "raised": [{ "title", "blocking" }], "resolved": ["<fid>"] }` | each resolved id is open; titles are one line | `finding.raised` (fid `F<n>`, numbered by flaiwheel), `finding.resolved`, both at the run's diff | decision: ok iff no blocking finding is open after it |
 | `files: [names]` | each named file, any content (text, an image, a log) | it exists and is not empty | — | text: one sha256 over the files |
 
-The files of one goal have one text version: one sha256 over the files in order (one file: its bytes; several: `<name>\n<length>\n<bytes>` each). Beside `commits: true` or `findings: true`, the files are delivered and checked, and their hashes go in the evidence's detail; the goal's version is then the code's or the decision's.
+The files of one goal have one text version: one sha256 over the files in order (one file: its bytes; several: `<name>\n<length>\n<bytes>` each). With one file the hash is the one in `run.ended.files`; with several the runtime computes the combined hash from the run's `out/` when it records the evidence, since the kernel does no IO. Beside `commits: true` or `findings: true`, the files are delivered and checked, and their hashes go in the evidence's detail; the goal's version is then the code's or the decision's.
 
 **Versions:**
 
@@ -281,7 +281,7 @@ Append rules: an `O_EXCL` lock file (50 retries, 20 ms apart, then fail; a left-
 | `question.asked` | agent | `{ question }` |
 | `run.ended` | agent | `{ status: ok \| waiting \| stuck, files? }` (`stuck` needs a note; `files`: each delivered file's sha256, on `ok`) |
 | `decided` | owner | `{ goal, verdict: approve \| reject, versions }` (`goal` may be `escalation`) |
-| `answered` | owner | `{ text }` |
+| `answered` | owner | `{ text }`; it answers the newest question still open when it was written |
 
 `finding.raised` and `finding.resolved` are written by `flaiwheel end ok` from the run, after the file passed its checks and before `run.ended`, so they are vouched for by the run. They are valid only for a run whose goal has `findings: true`; no agent command writes them.
 
@@ -304,7 +304,7 @@ Derived on every call, for each goal:
 | **due** | not off, not blocked, and no evidence at the current versions. For `approve`: also every check and agent goal `on:` the same target holds (people last). |
 | **producing** | a run is planned or live for it, a door is requested and not finished, or a wait is open (`waiting` written and not answered by a `decided` or a new value). |
 | **failed** | its latest evidence at the current versions is a failure. |
-| **holds** | its evidence at the current versions is ok, and every goal it needs holds. |
+| **holds** | its evidence at the current versions is ok, and every goal it needs holds (a `done` goal closes the issue on its own evidence, §7.3). |
 
 ### 7.2 Failure and rework
 
@@ -317,7 +317,7 @@ Derived on every call, for each goal:
 
 `step(entries, graph, now) → actions`. Returns only what isn't already in the journal, so calling it twice without executing returns the same list.
 
-1. If a `done` goal holds: `close <goal>`.
+1. If a `done` goal holds: `close <goal>`. Here a `done` goal that is not off holds when its own evidence at its current versions is ok, even if a goal it needs no longer holds: merging the PR moves the base, which makes `up-to-date` stale, and the issue still closes.
 2. Fixed behaviour (§7.4), if any applies: return its actions only.
 3. Every due goal that isn't a `by:` goal, in graph order: a check goal → `run_check`; a door → `cross_door` (one per step; a door that touches the worktree waits while a run is live); an `approve` → `ask` (writes `waiting { who: owner }`); an observe goal whose value is pending → `wait` (writes `waiting { who: world }`).
 4. If no run is planned or live: the first goal in graph order that is due with `by:`, or failed with `rework:` and no rework yet for that failure → `plan_run` (of the due goal, or of the goal its `rework:` names).
@@ -330,7 +330,7 @@ Written in no policy:
 
 | Event | Effect |
 |---|---|
-| a run ended `ok` | `record_evidence` for its goal: `commits: true` → the branch's diff and tree (nothing committed: failed, `nothing committed`); `files:` → their hash from `run.ended.files`; `findings: true` → ok if no open blocking finding at its diff |
+| a run ended `ok` | `record_evidence` for its goal: `commits: true` → the branch's diff and tree (nothing committed: failed, `nothing committed`); `files:` → their hash from `run.ended.files` (several files: the runtime's combined hash, §5); `findings: true` → ok if no open blocking finding at its diff |
 | a run ended `stuck`, or `run.stopped` | escalate |
 | a run crashed | plan the same goal again; the second crash in a row for one goal escalates |
 | a run ended `waiting` after `question.asked` | wait for `answered`, then plan the same goal again |
@@ -478,7 +478,7 @@ interface Harness {
 
 **Launch picks the executor.** `by:` resolves through `executors:` (§3) to a list of definitions, in order; the first whose harness is built and available runs. If none is, the launcher prints `cannot launch <run>: no executor can run <goal> (<entry>: <reason>; …)` and the run stays planned. `run.started` names the `by:` name and the harness and model that ran (§3).
 
-- **scripted:** plays `agents.json`: per goal, a queue of scripts; the k-th run of a goal plays script k; none left → `end ok` with nothing done, which only a goal that delivers no file survives (a goal that delivers files would be refused at `end ok` and exit without `run.ended`, a crash), so a test scripts every run of a goal that delivers files. Steps: `cli`, `write`, `commit`, `sh`, `sleep`, `exit`. A `write` path starting `$FLAIWHEEL_OUT/` is written in the run's `out/` folder, any other path in its workspace. Each step prints one line, indented `  | ` between the tick's lines: `write <path as the script wrote it, not expanded> (<n> bytes)`, `commit "<message>"`, `$ <command>` then its output indented once more, `sleep <ms> ms`; then `[agent <run> exited <n>]` or `killed at the run time limit (<ms> ms)`. Runs as a child process and inside the tick, so the launcher does the reconciler's job for it: it enforces `time` (kill, then `run.stopped`) and records `run.crashed` when the child exits without `run.ended`. It loads no skill; the brief's lines are the same.
+- **scripted:** plays `agents.json`: per goal, a queue of scripts; the k-th run of a goal, counted over every issue of the state folder, plays script k (two issues that run `answer` play scripts 1 and 2); none left → `end ok` with nothing done, which only a goal that delivers no file survives (a goal that delivers files would be refused at `end ok` and exit without `run.ended`, a crash), so a test scripts every run of a goal that delivers files. Steps: `cli`, `write`, `commit`, `sh`, `sleep`, `exit`. A `write` path starting `$FLAIWHEEL_OUT/` is written in the run's `out/` folder, any other path in its workspace. Each step prints one line, indented `  | ` between the tick's lines: `write <path as the script wrote it, not expanded> (<n> bytes)`, `commit "<message>"`, `$ <command>` then its output indented once more, `sleep <ms> ms`; then `[agent <run> exited <n>]` or `killed at the run time limit (<ms> ms)`. Runs as a child process and inside the tick, so the launcher does the reconciler's job for it: it enforces `time` (kill, then `run.stopped`) and records `run.crashed` when the child exits without `run.ended`. It loads no skill; the brief's lines are the same.
 - **claude:** `claude -p` with the brief, `--output-format stream-json --verbose`, the tool policy below as flags, `--plugin-dir` flaiwheel's plugin (§10.5), `--model` from the executor, the calling session's `CLAUDECODE`/`CLAUDE_CODE_*` variables removed, `--settings` with flaiwheel's hooks only (§10.6). Detached with a pid file; the reconciler enforces `time`; `flaiwheel end` kills the run's process tree. It loads the checkout's own `CLAUDE.md`, `.claude/skills` and settings and the user's skills, plugins, MCP servers and settings, as Claude Code does on its own.
 
 **AI steps run as the user.** A run gets the user's environment and harness configuration (MCP servers, plugins, settings) as is. flaiwheel adds only its plugin (§10.5), its hooks (§10.6), the doors list and the path denies below.
@@ -552,7 +552,7 @@ A hook that fails lets the call through (Claude Code's rule): the Stop hook allo
 
 | Command | Does |
 |---|---|
-| `flaiwheel init` | in the home: writes `.flaiwheel/repo.yaml` (owner, tracker, executors), the home's `.gitignore` lines, and an empty `.flaiwheel/policies/`. Nothing else: built-ins stay in flaiwheel and are customised by a home policy of the same name and by skill hints. |
+| `flaiwheel init` | in the home: writes `.flaiwheel/repo.yaml` (owner, tracker, and `executors: { default: { harness: claude } }`) and an empty `.flaiwheel/policies/`, and no `.gitignore` line: the state lives outside the home (§13). Nothing else: built-ins stay in flaiwheel and are customised by a home policy of the same name and by skill hints. |
 | `flaiwheel tick` / `watch [--interval ms] [--max-ticks n]` | one tick / ticks in a loop |
 | `flaiwheel status [<issue>]` | issues, or one issue's goal graph with states and the reason for each run |
 | `flaiwheel journal <issue>` | the journal, one line per entry |
@@ -669,3 +669,4 @@ Where the sources left a detail open, this spec took the simplest reading. Each 
 - **`issue.md` carries the issue's comments** for every run, so triage's `answer` reads them with no input file of its own.
 - **The `comment` door's replay finds a comment on the issue with the text it would post**; its version is its receipt, and it is recorded at `answer`'s hash, as `open-pr` is at `description`'s.
 - **A home policy's goal entry replaces the built-in's whole**, as `extends` does everywhere: to add a skill to `review`, the home policy writes the whole `review` goal (§10.5).
+- **Owner rulings of 2026-12-07** ([rebuild-rulings.md](wiki/decisions/rebuild-rulings.md)), taken into §6, §5, §7.3, §10.3 and §11: an `answered` answers the newest open question; several files' combined hash is the runtime's; a done goal closes on its own evidence; the scripted harness counts runs over the whole state; `init` writes `executors: { default: { harness: claude } }` and no `.gitignore` line.

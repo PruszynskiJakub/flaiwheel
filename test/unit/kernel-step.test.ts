@@ -600,9 +600,52 @@ describe("§7.3 one step", () => {
     s.observe();
     expect(names(s.step())).toEqual(["cross_door up-to-date"]);
     s.add("run.planned", "runtime", { run: "issue-1-r5", goal: "review", reason: "x", rework: false });
+    started(s, "issue-1-r5", "review");
     expect(names(s.step())).toEqual([]);
     s.add("run.ended", "agent:issue-1-r5", { status: "stuck" }, { note: "no idea" });
     expect(names(s.step())).toEqual(["escalate review"]);
+  });
+
+  test("a worktree door waits only while a run is live: planned crosses, started waits, ended crosses (SPEC §7.3 step 3)", () => {
+    // `side` is independent of `up`, so its run never blocks the door through the graph: only the run's phase can
+    const g = policyGraph(
+      "w",
+      [
+        { name: "code", keyword: "by", target: "coder", delivers: { commits: true } },
+        { name: "up", keyword: "door", target: "update-branch", on: ["base", "code"] },
+        { name: "side", keyword: "by", target: "writer", delivers: { files: ["x.md"] } },
+        { name: "end", keyword: "door", target: "mark-ready", needs: ["up", "side"] },
+      ],
+      ["end"],
+    );
+    const table: [string, (s: Sim) => void, string[]][] = [
+      ["planned", () => {}, ["cross_door up"]],
+      ["live", (s) => started(s, "issue-1-r2", "side"), []],
+      [
+        "ended",
+        (s) => {
+          started(s, "issue-1-r2", "side");
+          s.agentEnd("issue-1-r2");
+          s.exec(s.step()[0]!); // record_evidence side
+        },
+        ["cross_door up"],
+      ],
+    ];
+    for (const [phase, then, want] of table) {
+      const s = new Sim(g);
+      s.start();
+      s.observe();
+      s.exec(s.step()[0]!); // plan_run code
+      started(s, "issue-1-r1", "code");
+      s.agentCommit();
+      s.agentEnd("issue-1-r1");
+      s.observe();
+      s.exec(s.step()[0]!); // record_evidence code
+      s.add("run.planned", "runtime", { run: "issue-1-r2", goal: "side", reason: "due", rework: false });
+      then(s);
+      const doors = names(s.step()).filter((n) => n.startsWith("cross_door"));
+      expect([phase, doors]).toEqual([phase, want]);
+    }
   });
 
   test("plans a run only when none is planned or live", () => {

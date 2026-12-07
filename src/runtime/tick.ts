@@ -5,7 +5,9 @@
  * starts on the next (at most one launch per issue per tick).
  *
  * Every entry appended is printed as one line (src/runtime/summary.ts), a scripted agent's output indented
- * between them; entries an agent's own CLI calls append are printed once its run is over.
+ * between them; entries an agent's own CLI calls append are printed once its run is over. A line that isn't an
+ * entry (a refusal the tick repeats, a branch moved after its run, a journal that kept moving) is a note: it never
+ * counts as new output, so a tick that appended nothing still prints `nothing to do` (SPEC §12).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,6 +72,7 @@ class Printer {
     private readonly write: (line: string) => void,
     private readonly sctx: SummaryContext,
     private readonly writeNote: (line: string) => void = write,
+    private readonly writeWarn: (line: string) => void = writeNote,
   ) {}
 
   /** Print from the journal's head on: what was there before this tick opened it was printed by an earlier tick. */
@@ -86,6 +89,18 @@ class Printer {
   /** A line about the tick, not about anything it did (a refusal it repeats every tick): it doesn't count. */
   note(line: string): void {
     this.writeNote(line);
+  }
+
+  private warned = new Set<string>();
+
+  /**
+   * A line about the state of things that is no journal entry (a branch moved after its run, a journal that kept
+   * moving, a settle that did not converge): it doesn't count, and goes to `writeWarn` (the CLI: stderr), once per tick.
+   */
+  warn(line: string): void {
+    if (this.warned.has(line)) return;
+    this.warned.add(line);
+    this.writeWarn(line);
   }
 
   flush(ctx: IssueContext): void {
@@ -108,8 +123,9 @@ export class Tick {
     readonly rt: Runtime,
     write: (line: string) => void,
     note?: (line: string) => void,
+    warn?: (line: string) => void,
   ) {
-    this.out = new Printer(write, summaryContext(rt), note);
+    this.out = new Printer(write, summaryContext(rt), note, warn ?? note);
   }
 
   /** The issue's context, under the issue lock for the rest of the tick; undefined while another tick holds it. */
@@ -205,7 +221,7 @@ export class Tick {
         this.out.flush(ctx);
       }
     }
-    this.out.print(`${ctx.issue}: the journal kept moving; left for the next tick`);
+    this.out.warn(`${ctx.issue}: the journal kept moving; left for the next tick`);
   }
 
   /** `retrying` for work that awaits (a door's effect). */
@@ -220,7 +236,7 @@ export class Tick {
         this.out.flush(ctx);
       }
     }
-    this.out.print(`${ctx.issue}: the journal kept moving; left for the next tick`);
+    this.out.warn(`${ctx.issue}: the journal kept moving; left for the next tick`);
   }
 
   private isOpen(ctx: IssueContext): boolean {
@@ -321,7 +337,7 @@ export class Tick {
     const at = evidenceHead(ctx, readHistory(ctx.journal.entries));
     const head = at ? branchHead(ctx) : undefined;
     if (at && head !== undefined && head !== at.head) {
-      this.out.print(
+      this.out.warn(
         `${ctx.issue}: ${storyBranch(ctx.issue)} moved after ${at.run} ended (${at.head.slice(0, 7)} -> ${head.slice(0, 7)}): its evidence is for ${at.head.slice(0, 7)}, the later commits are checked and reviewed as a new change`,
       );
     }
@@ -365,7 +381,7 @@ export class Tick {
         this.out.flush(ctx);
       }
     }
-    this.out.print(`${ctx.issue}: settle did not converge in ${SETTLE_ROUNDS} rounds`);
+    this.out.warn(`${ctx.issue}: settle did not converge in ${SETTLE_ROUNDS} rounds`);
   }
 
   /** The backstop again, right before a worktree door: true (and noted) while an ended run's tree is still there. */
@@ -442,17 +458,24 @@ export class Tick {
 
 /**
  * One tick. `write` gets each line as it happens; `note` (default `write`) gets the lines the tick says again
- * every time until someone acts. Returns how many lines were printed, notes not counted.
+ * every time until someone acts; `warn` (default `note`) the lines about the state of things that are no entry,
+ * each once. Returns how many lines were printed, notes and warnings not counted.
  */
-export async function tick(rt: Runtime, write: (line: string) => void, note?: (line: string) => void): Promise<number> {
-  const t = new Tick(rt, write, note);
+export async function tick(
+  rt: Runtime,
+  write: (line: string) => void,
+  note?: (line: string) => void,
+  warn?: (line: string) => void,
+): Promise<number> {
+  const t = new Tick(rt, write, note, warn);
   try {
     const skipped = t.observe();
     for (const ctx of t.open()) await t.retryingAsync(ctx, () => t.reconcile(ctx));
     for (const ctx of t.open()) await t.settle(ctx);
     for (const ctx of t.open()) {
       const launched = await launchIssue(rt, ctx, { print: (l) => t.out.print(l), note: (l) => t.out.note(l), flush: () => t.out.flush(ctx) });
-      if (launched) await t.settle(ctx);
+      // SPEC §12 step 4: only after a synchronous harness returns; a detached run is the reconciler's next tick
+      if (launched === "returned") await t.settle(ctx);
     }
     writeWaiting(rt, skipped);
     return t.out.lines;

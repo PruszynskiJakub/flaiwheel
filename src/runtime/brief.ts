@@ -17,6 +17,7 @@
  * repo.md and status.md. Nothing is ever cut to fit: a brief over 8 KB is refused (`{ ok: false, bytes }`), and the
  * launcher doesn't start the run.
  */
+import { pluginSkills } from "../adapters/harness-claude.ts";
 import { howToEndOf, outputsOf } from "../vocab/index.ts";
 import { storyBranch } from "./context.ts";
 import { capBytes, DO_EXCERPT, DO_INLINE, hasRework, inputFiles, REWORK_LINES, shortIds, type RunState } from "./inputs.ts";
@@ -26,8 +27,8 @@ export const BRIEF_LIMIT = 8 * 1024;
 /** The issue title in Your job, at most (characters). */
 const TITLE_CHARS = 200;
 
-/** flaiwheel's plugin skills (SPEC §10.5): a hint for one of them is namespaced `flaiwheel:<name>`. */
-export const PLUGIN_SKILLS: readonly string[] = ["flaiwheel-spec", "flaiwheel-build", "flaiwheel-review", "flaiwheel-pr", "review-security"];
+/** flaiwheel's plugin skills (SPEC §10.5), the plugin's skill folders: a hint for one is namespaced `flaiwheel:<name>`. */
+export const PLUGIN_SKILLS: readonly string[] = pluginSkills();
 
 /** The commands a run may use (SPEC §11), on one line. */
 export const ALLOWED_COMMANDS = "flaiwheel brief | status | why <goal> | check <name> | ask '<question>' | end ok|waiting|stuck [--note '<text>']";

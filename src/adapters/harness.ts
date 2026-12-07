@@ -74,6 +74,8 @@ export interface Harness {
   available(): boolean;
   /** Why it is not available, for the `cannot launch` line. */
   unavailableReason(): string;
+  /** Its own files for the run, written before `run.started` (SPEC §12 step 4: claude's hook settings). */
+  prepare?(run: RunSpec): void;
   start(run: RunSpec): Promise<HarnessResult>;
   /** Whether the run's process is still there. */
   alive(run: Pick<RunSpec, "run" | "state">): boolean;

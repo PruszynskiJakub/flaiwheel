@@ -15,8 +15,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readJournal } from "../journal/index.ts";
 import { readHistory } from "../kernel/index.ts";
-import type { FlatGoal, FlatGraph } from "../schema/index.ts";
-import { deliveredOf } from "../vocab/index.ts";
+import type { FlatGoal } from "../schema/index.ts";
+import { checksOnCode, deliveredOf } from "../vocab/index.ts";
 import { statePaths } from "../util/fs.ts";
 
 /** Blocks per run before the Stop hook lets the turn end. */
@@ -34,11 +34,7 @@ export interface HookRun {
 /** The other ways to end, as SPEC §10.6's reason has them. */
 const OR_ELSE = "(or ask / end stuck --note)";
 
-/** The checks a graph runs on code, for a `commits: true` goal's reason. */
-export function checksOnCode(graph: FlatGraph): string[] {
-  const code = new Set(graph.goals.filter((g) => g.keyword === "by" && g.delivers?.commits).map((g) => g.name));
-  return graph.goals.filter((g) => g.keyword === "check" && g.on.some((t) => code.has(t))).map((g) => g.target);
-}
+export { checksOnCode };
 
 /** The one-line reason a block gives: how this goal ends, as its delivered modules say it. */
 export function stopReason(goal: FlatGoal, checks: readonly string[]): string {

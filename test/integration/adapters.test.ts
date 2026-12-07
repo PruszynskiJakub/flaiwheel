@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Forge } from "../../src/adapters/forge.ts";
+import { ClaudeHarness, hookSettings, PLUGIN_DIR, pluginSkills } from "../../src/adapters/harness-claude.ts";
 import { LocalForge } from "../../src/adapters/forge-local.ts";
 import type { Remote } from "../../src/adapters/remote.ts";
 import type { Tracker } from "../../src/adapters/tracker.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
+import { statePaths } from "../../src/util/fs.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 import { makeDoorWorld as makeWorld, type DoorWorld as World } from "../helpers/git-repo.ts";
@@ -195,5 +197,28 @@ describe("local adapters through the interfaces (src/adapters/registry.ts)", () 
     expect(r.fetchBase("main")).toBe(sha);
     expect(r.contains(sha, before)).toBe(true);
     expect(r.contains(before, sha)).toBe(false);
+  });
+});
+
+describe("claude harness files (SPEC §10.5, §10.6, §12 step 4)", () => {
+  let tmp: ReturnType<typeof makeTmp>;
+  beforeEach(() => (tmp = makeTmp()));
+  afterEach(() => tmp.cleanup());
+
+  test("prepare writes the run's hook settings (launch calls it before run.started)", () => {
+    const h = new ClaudeHarness(undefined, "claude", "/nonexistent");
+    const p = statePaths(tmp.dir).run("issue-1-r1");
+    expect(existsSync(p.settings)).toBe(false);
+    h.prepare({ run: "issue-1-r1", state: tmp.dir });
+    expect(readFileSync(p.settings, "utf8")).toBe(`${hookSettings()}\n`);
+  });
+
+  test("the plugin's skills are its skills/ folders, sorted; a plugin without skills/ has none", () => {
+    expect(pluginSkills()).toEqual(readdirSync(join(PLUGIN_DIR, "skills")).sort());
+    mkdirSync(join(tmp.dir, "skills", "b-skill"), { recursive: true });
+    mkdirSync(join(tmp.dir, "skills", "a-skill"));
+    writeFileSync(join(tmp.dir, "skills", "README.md"), "not a skill");
+    expect(pluginSkills(tmp.dir)).toEqual(["a-skill", "b-skill"]);
+    expect(pluginSkills(join(tmp.dir, "none"))).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkEnv, checkEvidence, LOG_CAP, runCheck } from "../../src/vocab/check.io.ts";
 import { git } from "../../src/util/git.ts";
@@ -82,6 +82,43 @@ describe("checks (SPEC §9)", () => {
     const old = runCheck(w.ctx, req(t0));
     expect(old.ok).toBe(false);
     expect(old.versions).toEqual({ code: t0 });
+  });
+
+  test("checks out the commit at the branch head; an older tree, the newest commit with it", () => {
+    w = makeWorld({ checks: { tests: "git rev-parse HEAD" } });
+    const t1 = w.build({ "ok.txt": "ok\n" }, "one");
+    const c1 = w.branchHead();
+    w.build({ "ok.txt": "ko\n" }, "two");
+    w.build({ "ok.txt": "ok\n" }, "three"); // back to t1, as a new commit
+    const head = w.branchHead();
+    expect(w.branchTree()).toBe(t1);
+    expect(head).not.toBe(c1);
+    expect(readFileSync(runCheck(w.ctx, req(t1)).detail.log, "utf8")).toBe(`${head}\n`);
+    const t0 = git(["rev-parse", "main^{tree}"], { cwd: w.repo });
+    const c0 = git(["rev-parse", "main"], { cwd: w.repo });
+    expect(readFileSync(runCheck(w.ctx, req(t0)).detail.log, "utf8")).toBe(`${c0}\n`);
+  });
+
+  test("no hook of the home runs for the checkout: neither .git/hooks nor a core.hooksPath of its config", () => {
+    w = makeWorld();
+    const tree = w.build({ "ok.txt": "ok\n" });
+    const marker = join(w.root, "hook-ran");
+    const hook = `#!/bin/sh\necho "$0" >> ${JSON.stringify(marker)}\n`;
+    const hooks = join(w.repo, ".git", "hooks");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(join(hooks, "post-checkout"), hook, { mode: 0o755 });
+    // the hook is live: a plain worktree add of the home runs it
+    git(["worktree", "add", "-q", "--detach", join(w.root, "probe"), "HEAD"], { cwd: w.repo });
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+    expect(runCheck(w.ctx, req(tree)).ok).toBe(true);
+    expect(existsSync(marker)).toBe(false);
+    const own = join(w.root, "own-hooks");
+    mkdirSync(own);
+    writeFileSync(join(own, "post-checkout"), hook, { mode: 0o755 });
+    git(["config", "core.hooksPath", own], { cwd: w.repo });
+    expect(runCheck(w.ctx, req(tree)).ok).toBe(true);
+    expect(existsSync(marker)).toBe(false);
   });
 
   test("a tree with no commit on the branch fails without running", () => {

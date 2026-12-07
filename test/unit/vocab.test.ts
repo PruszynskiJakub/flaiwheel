@@ -10,6 +10,8 @@ import {
   PREDICATES,
   STARTS,
 } from "../../src/vocab/index.ts";
+import { recordedAt } from "../../src/loader/index.ts";
+import { graphOf, load } from "../helpers/load.ts";
 
 const issue = (labels: string[], assignee: string | null = "you") => ({ number: 1, title: "t", labels, assignee });
 
@@ -39,13 +41,34 @@ describe("versions (SPEC §5)", () => {
     expect(APPROVE_RULES).toEqual({ makes: "decision", reads: { code: "diff", text: "hash" } });
     expect(DOORS["open-pr"]).toMatchObject({ makes: "receipt", reads: { text: "hash" }, implied: ["head"], receiptVersion: "head" });
     expect(DOORS["update-branch"]).toMatchObject({ makes: "receipt", reads: { code: "tree" }, readsBase: true, implied: ["tree"], receiptVersion: "base" });
-    expect(DOORS["mark-ready"]).toMatchObject({ makes: "receipt", reads: { decision: "whole" } });
+    expect(DOORS["mark-ready"]).toMatchObject({
+      makes: "receipt",
+      reads: { code: "whole", text: "hash", decision: "whole", receipt: "whole", value: "whole" },
+    });
     expect(DOORS["mark-ready"]!.implied).toBeUndefined();
     expect(DOORS["mark-ready"]!.receiptVersion).toBeUndefined();
     expect(DOORS.comment).toMatchObject({ makes: "receipt", reads: { text: "hash" } });
     expect(DOORS.comment!.implied).toBeUndefined();
     expect(DOORS.comment!.receiptVersion).toBeUndefined();
     for (const o of Object.values(OBSERVATIONS)) expect(o).toMatchObject({ makes: "value", reads: {} });
+  });
+});
+
+describe("mark-ready records its on: at each goal's version (SPEC §5)", () => {
+  test("a home policy's ready: { door: mark-ready, on: [pr] } loads", () => {
+    const r = load({ policies: { "story.yaml": "policy: story\nextends: story\ngoals:\n  ready: { door: mark-ready, on: [pr], needs: [ready-approved, up-to-date, comments] }\n" } });
+    expect(r.refusals).toEqual([]);
+    expect(graphOf(r, "story").goals.find((g) => g.name === "ready")).toMatchObject({ keyword: "door", target: "mark-ready", on: ["pr"] });
+  });
+
+  test("on: a receipt, a decision, a text, code, a value: each at its own version", () => {
+    const ready = { keyword: "door" as const, target: "mark-ready" };
+    expect(recordedAt(ready, { keyword: "door", target: "open-pr" })).toBe("whole");
+    expect(recordedAt(ready, { keyword: "approve", target: "owner" })).toBe("whole");
+    expect(recordedAt(ready, { keyword: "by", target: "writer", delivers: { files: ["pr.md"] } })).toBe("hash");
+    expect(recordedAt(ready, { keyword: "by", target: "coder", delivers: { commits: true } })).toBe("whole");
+    expect(recordedAt(ready, { keyword: "observe", target: "pr-merged" })).toBe("whole");
+    expect(recordedAt(ready, "base")).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 /**
- * A check, IO half (SPEC §9): `sh -c <checks[name]>` in a fresh detached checkout of the commit with the tree, never in
+ * A check, IO half (SPEC §9): `sh -c <checks[name]>` in a fresh detached checkout of the commit at the branch head (with
+ * the tree asked for; if the branch moved on, the newest commit with it), no hook of the home running, never in
  * a run's worktree or copy, with a time limit (10 minutes). The log goes to `logs/<run or issue>-<check>-<n>.log`,
  * capped at 64 KB (the tail is kept). Versions are keyed by the goal's `on:` targets, at the tree (`{ code: <tree> }`).
  */
@@ -32,7 +33,7 @@ export interface CheckRequest {
   /** The goal's `on:` targets; each is versioned at the tree. */
   on: readonly string[];
   tree: string;
-  /** The commit to check out; default: the newest commit on the story branch with that tree. */
+  /** The commit to check out; default: the story branch head when its tree is `tree`, else the newest commit with it. */
   commit?: string;
   /** Names the log: the asking run, else the issue. */
   logOwner: string;

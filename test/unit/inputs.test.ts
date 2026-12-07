@@ -7,6 +7,7 @@ import {
   checkCause,
   checksOnCode,
   commentCause,
+  deliveredReads,
   findingCause,
   hasFindings,
   inputFiles,
@@ -19,6 +20,8 @@ import {
   type RunState,
 } from "../../src/runtime/inputs.ts";
 import type { FlatGraph } from "../../src/schema/index.ts";
+import { goalStates, readHistory } from "../../src/kernel/index.ts";
+import { Sim, storyGraph } from "../helpers/kernel-sim.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
 const ST = "/state";
@@ -179,5 +182,31 @@ describe("inputs: ids", () => {
     expect(shortId("a".repeat(64))).toBe("a".repeat(12));
     expect(shortId("issue-1-r1")).toBe("issue-1-r1");
     expect(shortIds(`at ${SHA("b")} and ${"c".repeat(64)}`)).toBe(`at ${"b".repeat(12)} and ${"c".repeat(12)}`);
+  });
+});
+
+describe("inputs: the delivered files a run reads (SPEC §10.2)", () => {
+  test("named at runs/<run>/out/<file> of the run whose evidence is current: the spec's rework, not its first run", () => {
+    const sim = new Sim(storyGraph());
+    sim.start();
+    sim.tick(); // spec r1
+    sim.reject("spec-approved", "say what an empty file means");
+    sim.tick(); // spec r2, the rework
+    sim.approve("spec-approved");
+    sim.tick(); // code r3
+    const h = readHistory(sim.entries);
+    const states = goalStates(sim.entries, sim.graph);
+    const review = sim.goal("review");
+    const out = (r: string) => `/state/runs/${r}/out`;
+    expect(deliveredReads(h, sim.graph, review, states, out)).toEqual([{ goal: "spec", path: "/state/runs/issue-1-r2/out/spec.md" }]);
+  });
+
+  test("a goal with no current evidence names none", () => {
+    const sim = new Sim(storyGraph());
+    sim.start();
+    sim.settle(); // spec planned, never produced
+    const h = readHistory(sim.entries);
+    const states = goalStates(sim.entries, sim.graph);
+    expect(deliveredReads(h, sim.graph, sim.goal("code"), states, (r) => r)).toEqual([]);
   });
 });

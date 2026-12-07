@@ -44,6 +44,16 @@ export const WRITE_TOOLS = ["Edit", "Write", "NotebookEdit"] as const;
 /** flaiwheel's plugin (SPEC §10.5), passed to every claude run with `--plugin-dir`. */
 export const PLUGIN_DIR = resolve(import.meta.dir, "..", "plugin");
 
+/** The plugin's skill names: the folders under its `skills/` (SPEC §10.5), sorted. */
+export function pluginSkills(dir: string = PLUGIN_DIR): string[] {
+  const skills = join(dir, "skills");
+  if (!existsSync(skills)) return [];
+  return readdirSync(skills, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+}
+
 function shellQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
@@ -328,12 +338,18 @@ export class ClaudeHarness implements Harness {
     return runAlive(run.state, run.run);
   }
 
+  /** The run's hook settings (SPEC §10.6), written before `run.started` (SPEC §12 step 4). */
+  prepare(spec: Pick<RunSpec, "run" | "state">): void {
+    const p = statePaths(spec.state).run(spec.run);
+    ensureDir(p.dir);
+    writeFileAtomic(p.settings, `${hookSettings()}\n`);
+  }
+
   async start(spec: RunSpec): Promise<HarnessResult> {
     const p = statePaths(spec.state).run(spec.run);
     ensureDir(p.dir);
     const briefPath = spec.env.FLAIWHEEL_BRIEF ?? p.brief;
     const brief = readFileSync(briefPath, "utf8");
-    writeFileAtomic(p.settings, `${hookSettings()}\n`);
     const { cmd, env, cwd } = claudeCommand({
       cwd: spec.cwd,
       env: spec.env,

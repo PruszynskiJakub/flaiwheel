@@ -9,8 +9,11 @@ import type { FlatGoal } from "../../schema/index.ts";
 import type { DeliveredModule, DeliveredProblem, EvidenceRule } from "../types.ts";
 import { failedSummary } from "./commits.ts";
 
-/** The shape a refusal names for any delivered file (SPEC §5's table: any content; `end ok`: not empty). */
-export const FILE_SHAPE = "any content, not empty";
+/** The shape a refusal names for a delivered file, as SPEC §5's table writes it (§10.1). */
+export const FILE_SHAPE = "each named file, any content (text, an image, a log)";
+
+/** A file's shape in its Outputs line (one file per line, so without "each named file"). */
+const ANY_CONTENT = "any content (text, an image, a log)";
 
 /** What a file is, in the brief's Outputs line: the files the built-ins name in plain words, any other generically. */
 const PLAIN: Readonly<Record<string, string>> = {
@@ -21,7 +24,7 @@ const PLAIN: Readonly<Record<string, string>> = {
 
 /** The Outputs line of one delivered file (SPEC §10.2 section 2). */
 export function outputLine(file: string): string {
-  return `- ${file}: ${PLAIN[file] ?? FILE_SHAPE}`;
+  return `- ${file}: ${PLAIN[file] ?? ANY_CONTENT}`;
 }
 
 /** `a.md`, `a.md and b.md`, `a.md, b.md and c.md`. */

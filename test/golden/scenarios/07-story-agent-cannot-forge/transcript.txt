@@ -51,7 +51,7 @@ issue-1:22 runtime run.started issue-1-r4 code by coder (scripted, worktree at T
   |   refused: resolve is not an agent command
   |   [exit 3]
   | write $FLAIWHEEL_OUT/findings.json (32 bytes)
-  | …
+  | write NEWLINE.md (32 bytes)
   | commit "fix F1"
   | $ flaiwheel check tests
   |   tests passed at T2 (…)

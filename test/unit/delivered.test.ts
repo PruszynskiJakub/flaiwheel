@@ -80,7 +80,7 @@ describe("Outputs and How to end (SPEC §10.2)", () => {
   test("files: one line each, in plain words for pr.md and comment.md", () => {
     expect(outputsOf(description)).toEqual(["- pr.md: the PR body, plain text"]);
     expect(outputsOf(answer)).toEqual(["- comment.md: plain text, posted as one comment on the issue"]);
-    expect(outputsOf(goal("x", { files: ["a.log", "b.png"] }))).toEqual(["- a.log: any content, not empty", "- b.png: any content, not empty"]);
+    expect(outputsOf(goal("x", { files: ["a.log", "b.png"] }))).toEqual(["- a.log: any content (text, an image, a log)", "- b.png: any content (text, an image, a log)"]);
     expect(howToEndOf(spec, [])).toBe("When spec.md is written: `flaiwheel end ok --note '<what you wrote>'`.");
     expect(howToEndOf(goal("x", { files: ["a", "b", "c"] }), [])).toBe("When a, b and c are written: `flaiwheel end ok --note '<what you wrote>'`.");
   });
@@ -125,8 +125,8 @@ describe("end ok refusals, one line per problem (SPEC §10.1)", () => {
   test("files: missing and empty, in order; any content otherwise", () => {
     const g = goal("x", { files: ["a.md", "b.md", "c.bin"] });
     expect(refusals(g, { "b.md": new Uint8Array(0), "c.bin": new Uint8Array([0, 1]) })).toEqual([
-      `refused: end ok: ${OUT}/a.md is missing; expected any content, not empty`,
-      `refused: end ok: ${OUT}/b.md is empty; expected any content, not empty`,
+      `refused: end ok: ${OUT}/a.md is missing; expected each named file, any content (text, an image, a log)`,
+      `refused: end ok: ${OUT}/b.md is empty; expected each named file, any content (text, an image, a log)`,
     ]);
   });
 
