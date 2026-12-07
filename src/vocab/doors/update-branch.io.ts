@@ -5,7 +5,7 @@
  */
 import type { Versions } from "../../schema/index.ts";
 import { baseRef, storyBranch, type DoorEffect, type DoorResult, type DoorRequest, type IssueContext } from "../context.io.ts";
-import { git, gitRaw, revParse, treeOf } from "../../util/git.ts";
+import { git, gitRaw, revParse, treeOf, userIdentity } from "../../util/git.ts";
 import { branchExists, ensureWorktree } from "../../util/worktree.ts";
 
 /** Versions with the tree-based ones (the implied `tree`, and `code` read as a tree) moved to the new tree. */
@@ -56,7 +56,8 @@ export const updateBranchEffect: DoorEffect = {
     // forbid scan); a local commit the remote lacks would reach it unscanned
     if (r.head(branch) !== head) return fail(req, `${branch} has commits open-pr has not pushed`);
     const wt = ensureWorktree(ctx.repo, ctx.paths.worktree(ctx.issue), branch, baseRef(ctx));
-    const m = gitRaw(["merge", "--no-edit", "--no-ff", "-m", `Merge ${ctx.config.base} into ${branch}`, base], { cwd: wt });
+    // the merge commit is pushed to the world: it is the owner's, as the runs' commits are (live run 7, finding 7)
+    const m = gitRaw(["merge", "--no-edit", "--no-ff", "-m", `Merge ${ctx.config.base} into ${branch}`, base], { cwd: wt, env: userIdentity(wt) });
     if (m.code !== 0) {
       const conflicts = git(["diff", "--name-only", "--diff-filter=U"], { cwd: wt })
         .split("\n")

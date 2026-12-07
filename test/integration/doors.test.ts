@@ -343,6 +343,15 @@ describe("update-branch (SPEC §8)", () => {
     expect(git(["show", "HEAD:other.txt"], { cwd: w.worktree() })).toBe("x");
   });
 
+  test("the merge commit is the owner's (git's user.name and user.email), not flaiwheel's (live run 7, finding 7)", async () => {
+    git(["config", "user.name", "Ada Owner"], { cwd: w.repo });
+    git(["config", "user.email", "ada@example.com"], { cwd: w.repo });
+    const c2 = w.remote.commitOnBase("main", { "other.txt": "x" }, "base moves");
+    const [, fin] = await cross(w.ctx, updateBranch(2, c2));
+    expect(fin.data.ok).toBe(true);
+    expect(git(["log", "-1", "--format=%an <%ae>|%cn <%ce>", "refs/heads/story/issue-1"], { cwd: w.repo })).toBe("Ada Owner <ada@example.com>|Ada Owner <ada@example.com>");
+  });
+
   test("a conflict: the merge is aborted and the door fails with the conflicted paths", async () => {
     const head = w.branchHead();
     const t1 = w.branchTree();

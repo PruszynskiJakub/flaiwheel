@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Forge } from "../../src/adapters/forge.ts";
 import { ClaudeHarness, hookSettings, PLUGIN_DIR, pluginSkills } from "../../src/adapters/harness-claude.ts";
 import { LocalForge } from "../../src/adapters/forge-local.ts";
+import { LocalRemote } from "../../src/adapters/remote-local.ts";
 import type { Remote } from "../../src/adapters/remote.ts";
 import type { Tracker } from "../../src/adapters/tracker.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
@@ -146,6 +147,56 @@ describe("local remote (SPEC §3)", () => {
     expect(w.remote.fetchBase("main")).toBe(sha);
     expect(w.remote.contains(sha, before)).toBe(true);
     expect(w.remote.contains(before, sha)).toBe(false);
+  });
+});
+
+describe("the remote's round trips (live run 7, finding 1)", () => {
+  let w: World;
+  let wrap: ReturnType<typeof makeTmp>;
+  let path: string | undefined;
+  beforeEach(() => {
+    w = makeWorld();
+    // a git on PATH that logs each call, then runs the real git
+    wrap = makeTmp();
+    const real = Bun.which("git")!;
+    writeFileSync(join(wrap.dir, "git"), `#!/bin/sh\necho "$*" >> "${join(wrap.dir, "calls.log")}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    path = process.env.PATH;
+    process.env.PATH = `${wrap.dir}:${path}`;
+  });
+  afterEach(() => {
+    process.env.PATH = path;
+    wrap.cleanup();
+    w.cleanup();
+  });
+  const calls = (verb: string) => {
+    const log = join(wrap.dir, "calls.log");
+    return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((l) => l.split(" ").includes(verb)).length : 0;
+  };
+
+  test("the base is read from the remote once per instance, and fetched only when it moved", () => {
+    const moved = (() => {
+      const other = join(w.root, "other");
+      git(["clone", "-q", w.remoteDir, other], { cwd: w.root });
+      writeFileSync(join(other, "moved.txt"), "x");
+      git(["add", "-A"], { cwd: other });
+      git(["commit", "-q", "-m", "moved"], { cwd: other });
+      git(["push", "-q", "origin", "HEAD:refs/heads/main"], { cwd: other });
+      return revParse(other, "HEAD");
+    });
+    const r = new LocalRemote(w.repo, "origin");
+    const before = r.fetchBase("main");
+    // the tracking ref is already at the remote's main: one ls-remote, no fetch
+    expect([calls("ls-remote"), calls("fetch")]).toEqual([1, 0]);
+    expect(r.fetchBase("main")).toBe(before);
+    expect(r.fetchBase("main")).toBe(before);
+    expect([calls("ls-remote"), calls("fetch")]).toEqual([1, 0]);
+    // the base moves: this instance (one tick) keeps the base it read; the next one fetches the new base
+    const sha = moved();
+    expect(r.fetchBase("main")).toBe(before);
+    const next = new LocalRemote(w.repo, "origin");
+    expect(next.fetchBase("main")).toBe(sha);
+    expect([calls("ls-remote"), calls("fetch")]).toEqual([2, 1]);
+    expect(revParse(w.repo, "refs/remotes/origin/main")).toBe(sha);
   });
 });
 

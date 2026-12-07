@@ -42,9 +42,29 @@ export class GhError extends Error {
   ) {
     // the subcommand only (two words): arguments may carry a whole PR body
     const what = args.filter((a) => !a.startsWith("-")).slice(0, 2).join(" ");
-    super(maskTokens(`gh ${what} failed (${code ?? "no exit code"}): ${stderr.trim() || "no output"}`));
+    super(maskTokens(`gh ${what} failed (${code ?? "no exit code"}): ${oneLine(stderr) || "no output"}`));
     this.name = "GhError";
   }
+}
+
+/**
+ * gh's stderr as one line (live run 7, findings 6 and 10): its `hint:` blocks dropped (with the indented lines under
+ * them), the other lines trimmed and joined with spaces, so a warning built on the message stays one line.
+ */
+export function oneLine(stderr: string): string {
+  const out: string[] = [];
+  let inHint = false;
+  for (const raw of stderr.split(/\r?\n/)) {
+    if (/^\s*hint:/i.test(raw)) {
+      inHint = true;
+      continue;
+    }
+    if (inHint && /^\s+\S/.test(raw)) continue;
+    inHint = false;
+    const line = raw.trim();
+    if (line !== "") out.push(line);
+  }
+  return out.join(" ");
 }
 
 /** The binary `gh` runs as: `FLAIWHEEL_GH`, else `gh`. */
