@@ -1,6 +1,6 @@
 # How an issue picks its policy
 
-Status: proposed, not built. Written 2026-12-04 against [docs/SPEC.md](../../SPEC.md). Cases are runnable: [sim/match.mjs](sim/match.mjs) (`bun docs/wiki/explorations/sim/match.mjs`).
+Status: proposed, not built. Written 2026-12-04 against [docs/SPEC.md](../../SPEC.md); still open. Fan-out's ruling F2 (overlapping built-ins, [fanout.md](fanout.md)) is the same question; main answers it for now with an `except:` param on the `issue` trigger. Cases are runnable: [sim/match.mjs](sim/match.mjs) (`bun docs/wiki/explorations/sim/match.mjs`).
 
 ## Question
 
@@ -10,7 +10,7 @@ v1 says two things about picking a policy. §4.2: "when several policies' `start
 
 1. **"More labels" isn't a rule for the matchers v1 has.** `starts.issue` combines `labels`, `assignee` and `unlabelled`, and it's unclear whether `assignee` counts. A repo `docs: { labels: [flaiwheel, docs] }` and the built-in `story: { labels: [flaiwheel], assignee: owner }` both have two constraints. An issue labelled `flaiwheel, docs` and assigned to the owner matches both. Which wins?
 2. **A tie can't always be found at load.** `epic { flaiwheel, epic }` and `hotfix { flaiwheel, hotfix }` both count two labels and look disjoint until an issue has all three labels. Then the tie shows up during a tick, which "a tie is a load error" promised wouldn't happen.
-3. **One subject per issue, ever.** The subject id is `issue-<n>`, and the prototype took its dedupe (`issue:<n>:seen`) with it. So triage and then a story on the same issue can't happen: golden 10's `triage:accept` goes nowhere, and if the owner adds `flaiwheel` afterwards, the story would also be `issue-1`. The exploration's own test case "chain rounds (triage → fix)" can't be written.
+3. **One subject per issue, ever.** The subject id is `issue-<n>`, and the prototype took its dedupe (`issue:<n>:seen`) with it. So triage and then a story on the same issue can't happen: golden 10's `triage:accept` goes nowhere, and if the owner adds `flaiwheel` afterwards, the story would also be `issue-1`. The goal-policy model's own test case "chain rounds (triage → fix)" can't be written.
 4. **Nothing says when an issue is matched again.** Level-triggered intake with no dedupe would loop: a merged story whose issue stays open and labelled would match again. With the prototype's dedupe, an abandoned story can never be retried.
 5. **Repo policies and built-ins.** "Built-ins are always there." Can a repo replace `story`, or turn off `triage`? A repo policy with the same matcher as a built-in would be a tie, so a repo can't override a built-in by matching alone.
 6. **Changes after the start.** Labels added mid-flight (`hotfix` on a running story), the issue closed by a person, the policy's `if:`. Pinning covers the graph, but not whether the policy itself is still the right one.
@@ -56,7 +56,7 @@ The v1 built-ins pass: `hotfix` includes `story`, and `triage` can't overlap eit
 - **One open subject per issue.** While one is open, nothing else starts for that issue.
 - **Each policy runs at most once per issue.** A closed `story-7` doesn't start again because the issue is still labelled. `flaiwheel restart <issue> [--policy p]` (an owner entry) allows one more run.
 - So triage and then story works. `triage-7` closes and labels `triage:accept`. Once the owner adds `flaiwheel` and assigns it, the next tick starts `story-7`. And nothing loops.
-- **Subject ids become `<policy>-<n>`** (`story-7`, `triage-7`, `story-7.2` after a restart, and later `epic-7-s2` for slices). This replaces `issue-<n>`. Every golden's ids change, which is cheap now, before any code exists.
+- **Subject ids become `<policy>-<n>`** (`story-7`, `triage-7`, `story-7.2` after a restart, and later `epic-7-s2` for slices). This replaces `issue-<n>`. Every golden's ids change.
 
 ### 4. Repo policies and built-ins
 
@@ -66,7 +66,7 @@ The v1 built-ins pass: `hotfix` includes `story`, and `triage` can't overlap eit
 
 ### 5. After the start
 
-- **The policy is pinned with the graph.** A label change on an open subject writes `observed`, as today. If the issue now picks a different policy, `status` and `waiting.md` say so (`issue #7 now matches hotfix; story-7 is pinned`). Nothing switches by itself. To switch: `flaiwheel abandon story-7`, then `flaiwheel restart 7 --policy hotfix`. (`abandon` is also needed for fan-out and for a story with a bad spec; see [fanout-goals.md](fanout-goals.md) §5.)
+- **The policy is pinned with the graph.** A label change on an open subject writes `observed`, as today. If the issue now picks a different policy, `status` and `waiting.md` say so (`issue #7 now matches hotfix; story-7 is pinned`). Nothing switches by itself. To switch: `flaiwheel abandon story-7`, then `flaiwheel restart 7 --policy hotfix`. (`abandon` is also needed for fan-out and for a story with a bad spec; see [fanout.md](fanout.md), F4.)
 - **The issue is closed by a person while its subject is open:** the subject closes `abandoned` and a live run is stopped, unless a `done` goal holds. A merge whose PR says "Closes #7" closes the issue and the subject in the same tick; `done` is checked first.
 - **Policy-level `if:`** is evaluated once, on the winner, at start. False closes the subject `skipped`; it doesn't fall through to the next policy. For an issue trigger, a predicate that needs a diff (`paths`, `only-paths`, `size`) is a load error in a policy-level `if:`: at start there's no diff to read.
 

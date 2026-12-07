@@ -1,12 +1,27 @@
 # flaiwheel v1: golden scenarios on paper
 
-Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff; D8: the brief as a map of input files; D10: skills named only, delivered as a per-run plugin); amended 2026-12-06 (pr-delivery's `description`: the PR body, written by `writer/pr`). Written before any interpreter code, from [SPEC.md](SPEC.md).
+Status: draft, 2026-12-04; amended 2026-12-05 (skills, brief sections, handoff; the brief as a map of input files); amended 2026-12-06 (pr-delivery's `description`: the PR body); amended 2026-12-07 to SPEC's one vision ([goals-not-capabilities.md](wiki/decisions/goals-not-capabilities.md)): `by:` names an executor, a goal's workspace follows from what it delivers (worktree for `commits: true`, else a copy), findings and outcomes arrive as delivered files read at `end ok`, skills are hint lines. Written before the code that prints it, from [SPEC.md](SPEC.md); the code is behind (NOTES.md, Code behind SPEC).
 
 Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
 
 ## How to read this
 
-**Setup shared by every scenario** unless it says otherwise: a fresh repo with a bare remote. `test.sh` is `grep -qx ok ok.txt`. `.flaiwheel/repo.yaml` has `owner: you` and `checks: { tests: sh test.sh }`, and `crew.yaml` staffs every capability with `scripted`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0. No `by:` goal has `with:`, so every run uses its capability's default skill (`flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-decide`; `writer/pr`, pr-delivery's `description`, follows `flaiwheel-pr`), named in the brief only as `Use the flaiwheel:<name> skill.` (no path, no description, no `Done when` echo) and written into the run's plugin folder `runs/<run>/plugin/` (scripted mode `named`: nothing loads it, SPEC §10.6); `explain` shows no skills. Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by `…`); what a brief and a run's input files (`runs/<run>/inputs/`, SPEC §10.2) must say is asserted as facts. In every scenario every brief is at most 4096 bytes and has its Rules and How to end whole. Where a scenario reaches `description`, the scripted `writer/pr` writes `pr.md` (`## Summary` and a line) and ends ok; its output is left out after scenario 1.
+**Setup shared by every scenario** unless it says otherwise: a fresh home repo with a bare remote, and the state folder outside it (`FLAIWHEEL_STATE`, printed `<tmp>/state`). `test.sh` is `grep -qx ok ok.txt`. `.flaiwheel/repo.yaml` has `owner: you`, `checks: { tests: sh test.sh }` and
+
+```yaml
+executors:
+  coder:    { harness: scripted }
+  reviewer: { harness: scripted }
+  writer:   { harness: scripted }
+```
+
+so every `by:` name of the built-ins resolves to an entry of its own and `run.started` names it (no fallback, no `default`). There is no other file in `.flaiwheel/` unless a scenario adds `team.yaml`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0.
+
+**Scripted agents.** `agents.json` holds, per goal name, a queue of scripts; the k-th run of a goal plays script k (SPEC §10.3). A `write` step whose path starts with `$FLAIWHEEL_OUT/` writes the run's delivered file there; any other path is in the run's workspace (the worktree for `code`, a copy for every other goal). Unless a scenario says otherwise, every scenario scripts: `spec` writes `$FLAIWHEEL_OUT/spec.md` (69 bytes) and ends ok; `code` writes `ok.txt`, commits "add ok.txt", runs `flaiwheel check tests` and ends ok; `review` writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` (28 bytes) and ends ok; `description` writes `$FLAIWHEEL_OUT/pr.md` (`## Summary` and a line, 44 bytes) and ends ok. Their output is shown in scenario 1 and mostly left out after it. No scripted agent records a finding or an outcome by command: there is no such command (SPEC §11).
+
+**Skills** appear only as hint lines in a brief: the built-ins name `flaiwheel-spec`, `flaiwheel-build`, `flaiwheel-review`, `flaiwheel-pr` and `flaiwheel-decide`, each written `Use the flaiwheel:<name> skill.` and nothing else about it (no path, no description, no `Done when` echo). The scripted harness loads no skill; nothing about skills is in the journal or the state.
+
+Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by `…`); what a brief, a run's input files (`runs/<run>/inputs/`) and its delivered files (`runs/<run>/out/`) must say is asserted as facts. In every scenario every brief is at most 4096 bytes and has its Rules and How to end whole; a brief whose goal delivers files has an Outputs section naming `$FLAIWHEEL_OUT` and one line per file with its shape; a `code` brief has none.
 
 **Steps:**
 
@@ -15,11 +30,21 @@ Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt`
 | `tick` (×n) | `flaiwheel tick` |
 | `owner: …` | an owner command, e.g. `approve issue-1 spec-approved` |
 | `world: …` | `flaiwheel world merge 1`, `comment 1 "…"`, `resolve 1 c1`, `push-base <file> <content>` |
-| `edit: <path>` | the runner changes a file in the repo's checkout |
+| `edit: <path>` | the runner changes a file in the home's checkout |
 | `advance: 4d` | the runner moves `FLAIWHEEL_NOW` forward |
 | `fault: <door>.after_effect` | the next tick dies right after that door's effect (exit 137) |
 
-**Lines:** `<subject>:<seq> <author> <kind> <summary>`. A scripted agent's output sits between them, indented with `|`; most of it is left out here. Ids are normalised by kind: trees `T1`, diffs `D1`, text hashes `H1`, commits `C1`.
+**Lines:** `<subject>:<seq> <author> <kind> <summary>`. A scripted agent's output sits between them, indented with `|`; most of it is left out here. Ids are normalised by kind: trees `T1`, diffs `D1`, text hashes `H1`, commits `C1`. The run lines, everywhere (SPEC §10.3, §11 and §12 state the same formats):
+
+| Line | Format |
+|---|---|
+| a run planned for its own goal | `run.planned <run> <goal>: <reason>` |
+| a run planned by another goal's failure | `run.planned <run> <goal> from <failed goal>: <reason>` |
+| a run launched | `run.started <run> <goal> by <executor> (<harness>, worktree at <tree>)` for a `commits: true` goal; `(<harness>, copy at <tree>)` for any other, the tree it was copied at (the base's, T0, before the issue has a branch) |
+| a run ended | `run.ended ok` (`waiting`, `stuck`) |
+| the entries a reader writes at `end ok`, before `run.ended`, author `agent:<run>` | `finding.raised F<n> blocking\|note "<title>" at <diff>`, `finding.resolved F<n> at <diff>`, `outcome.recorded <outcome>` |
+| the reply to `flaiwheel end ok` | one line per reader entry (`raised F1 (blocking) at D1`, `resolved F1 at D2`, `recorded outcome accept`), then `ended ok (<subject>:<seq of run.ended>)` |
+| a scripted `write` | `write <path as the script wrote it> (<n> bytes)` |
 
 **Facts:** each scenario also asserts a few facts directly, so a wrong golden can't hide a broken behaviour.
 
@@ -27,20 +52,20 @@ Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt`
 
 | # | Scenario | Shows | From the prototype |
 |---|---|---|---|
-| 1 | `story-happy` | issue to merged PR | `story-happy` |
+| 1 | `story-happy` | issue to merged PR; worktree for `code`, copies for the rest; files to `$FLAIWHEEL_OUT` | `story-happy` |
 | 2 | `story-agent-asks-why` | an agent asks what a door waits for; nothing is written | replaces `story-early-publish-refused` |
-| 3 | `story-review-rework` | blocking finding, rework, a judge resolves it | `story-review-rework` |
+| 3 | `story-review-rework` | a review's `findings.json` raises a blocking finding; rework; the next review's file resolves it | `story-review-rework` |
 | 4 | `story-rework-limit-escalation` | limit reached, owner rejects, abandoned | same |
 | 5 | `story-crash-recovery` | crash and retry; a tick dies after the push; one PR | same |
-| 6 | `story-wall-refused` | wall hit, rework, clean PR | same |
-| 7 | `story-agent-cannot-forge` | authority refusals write nothing | same |
+| 6 | `story-wall-refused` | wall hit, rework of `code`, clean PR | same |
+| 7 | `story-agent-cannot-forge` | refused commands, a refused `end ok` and a findings file the goal doesn't deliver: none writes anything | same |
 | 8 | `story-time-stop` | run killed at the time limit, escalation approved | same |
 | 9 | `story-uncommitted-files` | an agent's check ignores uncommitted files | replaces `story-dirty-worktree-check` |
-| 10 | `triage-batch` | two triage subjects; a non-matching issue ignored | same |
+| 10 | `triage-batch` | two triage subjects, each `outcome.json` from a copy at the base; a non-matching issue ignored | same |
 | 11 | `story-base-moves-clean` | base moves: tests rerun, review and approval hold | new |
-| 12 | `story-base-moves-conflict` | conflict: builder resolves, review and approval go round again | new |
+| 12 | `story-base-moves-conflict` | conflict: `code` resolves it, review and approval go round again | new |
 | 13 | `story-comments` | a person's PR comment: one rework, then wait for them | new |
-| 14 | `story-spec-rejected` | rejection reworks the writer, not counted | new |
+| 14 | `story-spec-rejected` | rejection reworks `spec`, not counted | new |
 | 15 | `overlay-migrations` | an overlay adds an approval; people last; `explain` | new |
 | 16 | `story-policy-pinned` | a file edited mid-flight; `migrate` | new |
 | 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates | new |
@@ -58,9 +83,9 @@ $ flaiwheel tick
 issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
 issue-1:2 runtime subject.started story "Add ok file" (issue #1, 12 goals pinned)
 issue-1:3 world observed base main C0
-issue-1:4 runtime run.planned issue-1-r1 writer for spec: due, never produced
-issue-1:5 runtime run.started issue-1-r1 writer (scripted, subject folder)
-  | write spec.md (69 bytes)
+issue-1:4 runtime run.planned issue-1-r1 spec: due, never produced
+issue-1:5 runtime run.started issue-1-r1 spec by writer (scripted, copy at T0)
+  | write $FLAIWHEEL_OUT/spec.md (69 bytes)
   | $ flaiwheel end ok
   |   ended ok (issue-1:6)
   |   news: none
@@ -76,14 +101,14 @@ $ flaiwheel approve issue-1 spec-approved
 approved spec-approved · spec H1 (issue-1:9)
 
 $ flaiwheel tick
-issue-1:10 runtime run.planned issue-1-r2 builder for code: due, never produced
-issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+issue-1:10 runtime run.planned issue-1-r2 code: due, never produced
+issue-1:11 runtime run.started issue-1-r2 code by coder (scripted, worktree at T0)
   | $ flaiwheel brief
   |   …
   | write ok.txt (3 bytes)
   | commit "add ok.txt"
   | $ flaiwheel check tests
-  |   tests passed at T1 (log: <tmp>/home/logs/issue-1-r2-tests-1.log)
+  |   tests passed at T1 (log: <tmp>/state/logs/issue-1-r2-tests-1.log)
   |   news: 1 new since seq 11 (evidence)
   | $ flaiwheel end ok
   |   ended ok (issue-1:13)
@@ -93,21 +118,22 @@ issue-1:12 runtime evidence tests ok · tree T1 (asked by issue-1-r2)
 issue-1:13 agent:issue-1-r2 run.ended ok
 issue-1:14 world observed branch story/issue-1 · D1 T1
 issue-1:15 runtime evidence code ok · D1 T1 (issue-1-r2)
-issue-1:16 runtime run.planned issue-1-r3 judge for review: due, never produced
+issue-1:16 runtime run.planned issue-1-r3 review: due, never produced
 
 $ flaiwheel tick
-issue-1:17 runtime run.started issue-1-r3 judge (scripted, snapshot at T1)
+issue-1:17 runtime run.started issue-1-r3 review by reviewer (scripted, copy at T1)
+  | write $FLAIWHEEL_OUT/findings.json (28 bytes)
   | $ flaiwheel end ok
   |   ended ok (issue-1:18)
   |   news: none
   | [agent issue-1-r3 exited 0]
 issue-1:18 agent:issue-1-r3 run.ended ok
 issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
-issue-1:20 runtime run.planned issue-1-r4 writer/pr for description: due, never produced
+issue-1:20 runtime run.planned issue-1-r4 description: due, never produced
 
 $ flaiwheel tick
-issue-1:21 runtime run.started issue-1-r4 writer/pr (scripted, subject folder)
-  | write pr.md (44 bytes)
+issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy at T1)
+  | write $FLAIWHEEL_OUT/pr.md (44 bytes)
   | $ flaiwheel end ok
   |   ended ok (issue-1:22)
   |   news: none
@@ -126,9 +152,9 @@ story issue-1  "Add ok file"  overlays: none
 
   spec            ✓ writer issue-1-r1 · text H1
   spec-approved   ✓ owner · spec H1
-  code            ✓ builder issue-1-r2 · D1 T1
+  code            ✓ coder issue-1-r2 · D1 T1
   tests           ✓ tests at T1
-  review          ✓ judge issue-1-r3 · D1 · 0 open findings
+  review          ✓ reviewer issue-1-r3 · D1 · 0 open findings
   description     ✓ writer issue-1-r4 · text H2
   pr              ✓ PR #1 (draft) at T1
   up-to-date      ✓ contains main C0
@@ -156,18 +182,26 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Facts: one forge PR, merged, whose body is `pr.md` then flaiwheel's footer (`---`, `Closes #1.`, a line naming the subject); `waiting.md` named `ready-approved` after tick 5 and is empty at the end; four agent runs (writer, builder, judge, the PR body's writer `writer/pr`, nothing else). The builder's brief says `Use the flaiwheel:flaiwheel-build skill.` and nothing else about it: no `SKILL.md` path, no `Done when` line, no `## Skill` section and no line of the skill's procedure; its plugin folder `runs/issue-1-r2/plugin/` holds `.claude-plugin/plugin.json` naming `flaiwheel` and `skills/flaiwheel-build/SKILL.md`; its worktree has no `.claude/skills/flaiwheel-build/`, and the PR's diff has only `ok.txt`. The judge's `inputs/history.md` has a line for `issue-1-r1` and `issue-1-r2`, and its brief names `history.md` but carries no History section; its `inputs/diff.patch` is the diff D1. The PR body's writer's brief says `Use the flaiwheel:flaiwheel-pr skill.`, that it may change `subjects/issue-1/pr.md` only, that the repo is read-only at the diff's head, and reads `diff.patch` first; its `inputs/diff.patch` is the diff D1 too.
+Facts:
+- One forge PR, merged, whose body is `runs/issue-1-r4/out/pr.md` then flaiwheel's footer (`---`, `Closes #1.`, a line naming the subject); `waiting.md` named `ready-approved` after tick 5 and is empty at the end.
+- Four agent runs, nothing else: `spec` by `writer`, `code` by `coder`, `review` by `reviewer`, `description` by `writer`. Each `run.started` records the executor, harness `scripted`, no model, and its workspace: `copy` for r1, r3 and r4, `worktree` for r2.
+- r1 worked in `copies/issue-1-r1/` at the base (C0; there was no branch yet), r3 and r4 in `copies/issue-1-r3/` and `copies/issue-1-r4/` at the branch head; none of the three copies is left after its run, and none has a remote, a hook or an alternates file. r2 worked in `worktrees/issue-1/` on `story/issue-1`.
+- Each delivered file is kept where its run wrote it: `runs/issue-1-r1/out/spec.md`, `runs/issue-1-r3/out/findings.json`, `runs/issue-1-r4/out/pr.md`; `run.ended` of r1, r3 and r4 carries each file's sha256 in `files`, and `run.ended` of r2 has no `files`. Nothing of theirs is in the worktree, the branch or the PR's diff, which has only `ok.txt`. The state has no `subjects/` folder.
+- The coder's brief says `Use the flaiwheel:flaiwheel-build skill.` and nothing else about it (no `SKILL.md` path, no `Done when` line, no line of the skill's procedure), says it works in the issue's worktree and commits there, and has no Outputs section; its worktree has no `.claude/skills/flaiwheel-build/`. The spec writer's brief names `spec.md` under Outputs and says its copy is at the base.
+- The reviewer's brief says `Use the flaiwheel:flaiwheel-review skill.`, that it works in a throwaway copy at the diff's head and commits nothing, and has an Outputs line for `findings.json` with its shape and `You pass if no blocking finding is open after it.`; it names the spec as `runs/issue-1-r1/out/spec.md`. Its `inputs/history.md` has a line for `issue-1-r1` (`spec by writer`) and `issue-1-r2` (`code by coder`), and its brief names `history.md` but carries no History section; its `inputs/diff.patch` is the diff D1.
+- The PR body's writer's brief says `Use the flaiwheel:flaiwheel-pr skill.`, that it works in a copy at the diff's head and commits nothing, has an Outputs line for `pr.md`, and reads `diff.patch` first; its `inputs/diff.patch` is the diff D1 too.
+- No run's environment names the home's path (its `flaiwheel` shim in `runs/<run>/bin/` carries it), and none has `SSH_AUTH_SOCK` or a `GH_TOKEN`; every run has `FLAIWHEEL_OUT` set to its own `runs/<run>/out/`.
 
 ---
 
 ### 2. story-agent-asks-why
 
-The builder asks about `pr` before checking anything.
+The coder asks about `pr` before checking anything.
 
 Steps: tick · `owner: approve issue-1 spec-approved` · tick · tick · tick
 
 ```
-issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+issue-1:11 runtime run.started issue-1-r2 code by coder (scripted, worktree at T0)
   | commit "add ok.txt"
   | $ flaiwheel why pr
   |   pr: blocked
@@ -191,21 +225,25 @@ Facts: `why` exits 0 and appends nothing (the journal has no entry between `run.
 
 ### 3. story-review-rework
 
-The judge raises a blocking finding; the builder fixes it; a second judge resolves it.
+The first review raises a blocking finding in its `findings.json`; the coder fixes it; the second review's `findings.json` resolves it.
+
+`agents.json` for `review`: run 1 writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[{"title":"ok.txt has no trailing newline check","blocking":true}],"resolved":[]}`; run 2 as `{"raised":[],"resolved":["F1"]}`. `code` run 2 commits "fix F1" and runs the check.
 
 Steps: tick · `owner: approve issue-1 spec-approved` · tick ×6
 
 ```
-issue-1:17 runtime run.started issue-1-r3 judge (scripted, snapshot at T1)
-  | $ flaiwheel finding "ok.txt has no trailing newline check" --blocking
+issue-1:17 runtime run.started issue-1-r3 review by reviewer (scripted, copy at T1)
+  | write $FLAIWHEEL_OUT/findings.json (92 bytes)
+  | $ flaiwheel end ok
   |   raised F1 (blocking) at D1
+  |   ended ok (issue-1:19)
 issue-1:18 agent:issue-1-r3 finding.raised F1 blocking "ok.txt has no trailing newline check" at D1
 issue-1:19 agent:issue-1-r3 run.ended ok
 issue-1:20 runtime evidence review failed · diff D1, 1 open blocking finding: F1 (issue-1-r3)
-issue-1:21 runtime run.planned issue-1-r4 builder for review: failed (F1 open), rework 1 of 2
+issue-1:21 runtime run.planned issue-1-r4 code from review: failed (F1 open), rework 1 of 2
 
 $ flaiwheel tick
-issue-1:22 runtime run.started issue-1-r4 builder (scripted, worktree at T1)
+issue-1:22 runtime run.started issue-1-r4 code by coder (scripted, worktree at T1)
   | commit "fix F1"
   | $ flaiwheel check tests
   |   tests passed at T2 (…)
@@ -213,19 +251,21 @@ issue-1:23 runtime evidence tests ok · tree T2 (asked by issue-1-r4)
 issue-1:24 agent:issue-1-r4 run.ended ok
 issue-1:25 world observed branch story/issue-1 · D2 T2
 issue-1:26 runtime evidence code ok · D2 T2 (issue-1-r4)
-issue-1:27 runtime run.planned issue-1-r5 judge for review: due, stale (code changed: D1 → D2)
+issue-1:27 runtime run.planned issue-1-r5 review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:28 runtime run.started issue-1-r5 judge (scripted, snapshot at T2)
-  | $ flaiwheel resolve F1
+issue-1:28 runtime run.started issue-1-r5 review by reviewer (scripted, copy at T2)
+  | write $FLAIWHEEL_OUT/findings.json (32 bytes)
+  | $ flaiwheel end ok
   |   resolved F1 at D2
+  |   ended ok (issue-1:30)
 issue-1:29 agent:issue-1-r5 finding.resolved F1 at D2
 issue-1:30 agent:issue-1-r5 run.ended ok
 issue-1:31 runtime evidence review ok · diff D2, 0 open findings (issue-1-r5)
-issue-1:32 runtime run.planned issue-1-r6 writer/pr for description: due, never produced
+issue-1:32 runtime run.planned issue-1-r6 description: due, never produced
 
 $ flaiwheel tick
-issue-1:33 runtime run.started issue-1-r6 writer/pr (scripted, subject folder)
+issue-1:33 runtime run.started issue-1-r6 description by writer (scripted, copy at T2)
 issue-1:34 agent:issue-1-r6 run.ended ok
 issue-1:35 runtime evidence description ok · text H2 (issue-1-r6)
 issue-1:36 runtime door.requested open-pr issue-1/pr/1
@@ -233,18 +273,22 @@ issue-1:37 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T2
 …  comments, up-to-date, waiting ready-approved · diff D2
 ```
 
-Facts: the brief of `issue-1-r4` names F1 and its title under Rework and puts `rework.md` first in its reading order; its `inputs/rework.md` and `inputs/findings.md` hold F1 with its whole title, and its `inputs/history.md` has lines for `issue-1-r1` to `issue-1-r3`; the brief of `issue-1-r5` lists F1 under Rework as what `issue-1-r4`'s rework was for; `issue-1-r4` can't run `flaiwheel resolve` (exit 3, "resolve is a judge command"); one PR; the PR body is written once, after the review holds (runs writer, builder, judge, builder, judge, writer/pr).
+Facts:
+- `finding.raised` and `finding.resolved` are written by `end ok`, after the reader passed and before `run.ended`; flaiwheel numbered the finding `F1` and stamped the run's diff (the file names neither).
+- Each run's file is its own and is kept: `runs/issue-1-r3/out/findings.json` still holds the raise, `runs/issue-1-r5/out/findings.json` only the resolve.
+- The brief of `issue-1-r4` names F1 and its title under Rework and puts `rework.md` first in its reading order; its `inputs/rework.md` and `inputs/findings.md` hold F1 with its whole title, and its `inputs/history.md` has lines for `issue-1-r1` to `issue-1-r3`. The brief of `issue-1-r5` lists F1 under Rework as what `issue-1-r4`'s rework was for, and its `inputs/findings.md` lists F1 as open, raised at D1.
+- One PR; the PR body is written once, after the review holds (runs spec, code, review, code, review, description).
 
 ---
 
 ### 4. story-rework-limit-escalation
 
-`team.yaml`: `overlays: [ { limits: { rework: 1 } } ]`. The second judge leaves F1 open.
+`team.yaml`: `overlays: [ { limits: { rework: 1 } } ]`. As story-review-rework, but the second review's `findings.json` is `{"raised":[],"resolved":[]}`: it leaves F1 open.
 
 Steps: tick · `owner: approve issue-1 spec-approved` · tick ×5 · `owner: status issue-1` · `owner: reject issue-1 escalation --note "not worth it"` · tick ×2
 
 ```
-…  as story-review-rework up to the second judge, which ends without resolving F1
+…  as story-review-rework up to the second review, whose file resolves nothing
 issue-1:29 agent:issue-1-r5 run.ended ok
 issue-1:30 runtime evidence review failed · diff D2, 1 open blocking finding: F1 (issue-1-r5)
 issue-1:31 runtime escalated rework limit 1 reached: review failed (F1 open)
@@ -255,7 +299,7 @@ nothing to do
 
 $ flaiwheel status issue-1
 …
-  review          ✗ judge issue-1-r5 · D2 · F1 open (blocking) · rework 1 of 1
+  review          ✗ reviewer issue-1-r5 · D2 · F1 open (blocking) · rework 1 of 1
   description     ○ needs review
   pr              ○ needs review
 …
@@ -271,38 +315,38 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Facts: the escalation is written once across all ticks; no PR; `waiting.md` named the escalation, then is empty.
+Facts: the escalation is written once across all ticks; no PR; `waiting.md` named the escalation, then is empty; F1 stays open (raised by r3, never resolved), and the second review's empty file wrote no ledger entry.
 
 ---
 
 ### 5. story-crash-recovery
 
-The first builder exits without ending. Later a tick dies right after the PR push.
+The first coder exits without ending. Later a tick dies right after the PR push.
 
 Steps: tick · `owner: approve issue-1 spec-approved` · tick ×3 · `fault: open-pr.after_effect` tick (exit 137) · `owner: journal issue-1` · tick ×2
 
 ```
 $ flaiwheel tick
-issue-1:10 runtime run.planned issue-1-r2 builder for code: due, never produced
-issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+issue-1:10 runtime run.planned issue-1-r2 code: due, never produced
+issue-1:11 runtime run.started issue-1-r2 code by coder (scripted, worktree at T0)
   | [agent issue-1-r2 exited 1]
 issue-1:12 runtime run.crashed issue-1-r2
-issue-1:13 runtime run.planned issue-1-r3 builder for code: retry after crash of issue-1-r2
+issue-1:13 runtime run.planned issue-1-r3 code: retry after crash of issue-1-r2
 
 $ flaiwheel tick
-issue-1:14 runtime run.started issue-1-r3 builder (scripted, worktree at T0)
+issue-1:14 runtime run.started issue-1-r3 code by coder (scripted, worktree at T0)
 …  check passes at T1, code D1 T1
-issue-1:19 runtime run.planned issue-1-r4 judge for review: due, never produced
+issue-1:19 runtime run.planned issue-1-r4 review: due, never produced
 
 $ flaiwheel tick
-issue-1:20 runtime run.started issue-1-r4 judge (scripted, snapshot at T1)
+issue-1:20 runtime run.started issue-1-r4 review by reviewer (scripted, copy at T1)
   | …
 issue-1:21 agent:issue-1-r4 run.ended ok
 issue-1:22 runtime evidence review ok · diff D1, 0 open findings (issue-1-r4)
-issue-1:23 runtime run.planned issue-1-r5 writer/pr for description: due, never produced
+issue-1:23 runtime run.planned issue-1-r5 description: due, never produced
 
 $ FLAIWHEEL_FAULT=open-pr.after_effect flaiwheel tick
-issue-1:24 runtime run.started issue-1-r5 writer/pr (scripted, subject folder)
+issue-1:24 runtime run.started issue-1-r5 description by writer (scripted, copy at T1)
   | …
 issue-1:25 agent:issue-1-r5 run.ended ok
 issue-1:26 runtime evidence description ok · text H2 (issue-1-r5)
@@ -321,45 +365,45 @@ $ flaiwheel tick
 nothing to do
 ```
 
-The faulted tick prints the lines it appended before the kill (§12), up to the PR body's evidence; it dies after open-pr's effect, before printing `issue-1:27 door.requested`, which only the journal shows.
+The faulted tick prints the lines it appended before the kill (SPEC §12), up to the PR body's evidence; it dies after open-pr's effect, before printing `issue-1:27 door.requested`, which only the journal shows.
 
-Facts: exactly one forge PR; the crash did not count as rework (rework 0 of 2 in status).
+Facts: exactly one forge PR; the crash did not count as rework (rework 0 of 2 in status); the retry `issue-1-r3` worked in the same worktree; the PR body is `runs/issue-1-r5/out/pr.md`.
 
 ---
 
 ### 6. story-wall-refused
 
-`team.yaml`: `overlays: [ { goals: { pr: { with: { wall: [INTERNAL-ONLY] } } } } ]`. The first builder also commits `notes.txt` containing `INTERNAL-ONLY`.
+`team.yaml`: `overlays: [ { goals: { pr: { with: { wall: [INTERNAL-ONLY] } } } } ]`. The first coder also commits `notes.txt` containing `INTERNAL-ONLY`; the second (`code` run 2) removes it and runs no check.
 
 Steps: tick · `owner: approve issue-1 spec-approved` · tick ×6
 
 ```
 issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
-issue-1:20 runtime run.planned issue-1-r4 writer/pr for description: due, never produced
+issue-1:20 runtime run.planned issue-1-r4 description: due, never produced
 
 $ flaiwheel tick
-issue-1:21 runtime run.started issue-1-r4 writer/pr (scripted, subject folder)
+issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy at T1)
 issue-1:22 agent:issue-1-r4 run.ended ok
 issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
 issue-1:24 runtime door.requested open-pr issue-1/pr/1
 issue-1:25 runtime door.finished open-pr issue-1/pr/1 failed · wall: "INTERNAL-ONLY" in notes.txt
-issue-1:26 runtime run.planned issue-1-r5 builder for pr: failed (wall: "INTERNAL-ONLY" in notes.txt), rework 1 of 2
+issue-1:26 runtime run.planned issue-1-r5 code from pr: failed (wall: "INTERNAL-ONLY" in notes.txt), rework 1 of 2
 
 $ flaiwheel tick
-issue-1:27 runtime run.started issue-1-r5 builder (scripted, worktree at T1)
+issue-1:27 runtime run.started issue-1-r5 code by coder (scripted, worktree at T1)
   | commit "remove notes.txt"
 issue-1:28 agent:issue-1-r5 run.ended ok
 issue-1:29 world observed branch story/issue-1 · D2 T2
 issue-1:30 runtime evidence code ok · D2 T2 (issue-1-r5)
 issue-1:31 runtime evidence tests ok · tree T2
-issue-1:32 runtime run.planned issue-1-r6 judge for review: due, stale (code changed: D1 → D2)
+issue-1:32 runtime run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-…  judge ok at D2
-issue-1:36 runtime run.planned issue-1-r7 writer/pr for description: due, stale (code changed: D1 → D2)
+…  review ok at D2
+issue-1:36 runtime run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:37 runtime run.started issue-1-r7 writer/pr (scripted, subject folder)
+issue-1:37 runtime run.started issue-1-r7 description by writer (scripted, copy at T2)
 issue-1:38 agent:issue-1-r7 run.ended ok
 issue-1:39 runtime evidence description ok · text H3 (issue-1-r7)
 issue-1:40 runtime door.requested open-pr issue-1/pr/2
@@ -367,23 +411,26 @@ issue-1:41 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 (draft) at T2
 …
 ```
 
-Facts: one PR, and no forbidden term in its diff, title or body; the push happened only once (nothing reached the remote before the wall); the rework brief names the term and the file under Rework, and its `inputs/rework.md` holds the door's whole result. The builder didn't run a check this time, so the policy ran it (`issue-1:31` has no "asked by"). The wall scans the PR body too, so the body is written before the first crossing; the new diff makes the body stale, and it is rewritten before the second.
+Facts: one PR, and no forbidden term in its diff, title or body; the push happened only once (nothing reached the remote before the wall); the rework brief names the term and the file under Rework, and its `inputs/rework.md` holds the door's whole result. The coder didn't run a check this time, so the policy ran it (`issue-1:31` has no "asked by"). The wall scans the PR body too, so the body is written before the first crossing; the new diff makes the body stale, and it is rewritten before the second (`runs/issue-1-r7/out/pr.md`; `runs/issue-1-r4/out/pr.md` is kept as it was).
 
 ---
 
 ### 7. story-agent-cannot-forge
 
-The writer tries to approve its own spec. The owner tries agent commands and approves out of turn.
+Agents try what isn't theirs, and an `end ok` comes too early; the owner tries an agent command and approves out of turn. Every refusal writes nothing.
 
-Steps: tick · `owner: approve issue-1 ready-approved` (exit 3) · `owner: end ok` (exit 3) · `owner: approve issue-1 spec-approved` · `owner: approve issue-1 spec-approved` (exit 3)
+`agents.json`: `spec` run 1 first runs `flaiwheel approve issue-1 spec-approved`, then writes `spec.md` and ends ok. `review` run 1 first runs `flaiwheel end ok` before writing anything, then writes `findings.json` raising F1 (as story-review-rework) and ends ok. `code` run 2 runs `flaiwheel resolve F1`, writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":["F1"]}` (a file its goal doesn't deliver), commits "fix F1", runs the check and ends ok.
+
+Steps: tick · `owner: approve issue-1 ready-approved` (exit 3) · `owner: end ok` (exit 3) · `owner: approve issue-1 spec-approved` · `owner: approve issue-1 spec-approved` (exit 3) · tick ×3
 
 ```
 $ flaiwheel tick
 …
-issue-1:5 runtime run.started issue-1-r1 writer (scripted, subject folder)
+issue-1:5 runtime run.started issue-1-r1 spec by writer (scripted, copy at T0)
   | $ flaiwheel approve issue-1 spec-approved
   |   refused: approve is an owner command
   |   [exit 3]
+  | write $FLAIWHEEL_OUT/spec.md (69 bytes)
   | $ flaiwheel end ok
 issue-1:6 agent:issue-1-r1 run.ended ok
 issue-1:7 runtime evidence spec ok · text H1 (issue-1-r1)
@@ -403,22 +450,60 @@ approved spec-approved · spec H1 (issue-1:9)
 $ flaiwheel approve issue-1 spec-approved
 refused: spec-approved is not waiting (holds)
 [exit 3]
+
+$ flaiwheel tick
+…  code issue-1-r2 as story-happy
+issue-1:16 runtime run.planned issue-1-r3 review: due, never produced
+
+$ flaiwheel tick
+issue-1:17 runtime run.started issue-1-r3 review by reviewer (scripted, copy at T1)
+  | $ flaiwheel end ok
+  |   refused: end ok: <tmp>/state/runs/issue-1-r3/out/findings.json is missing; expected { "raised": [{ "title", "blocking" }], "resolved": ["<fid>"] }
+  |   [exit 3]
+  | write $FLAIWHEEL_OUT/findings.json (92 bytes)
+  | $ flaiwheel end ok
+  |   raised F1 (blocking) at D1
+  |   ended ok (issue-1:19)
+issue-1:18 agent:issue-1-r3 finding.raised F1 blocking "ok.txt has no trailing newline check" at D1
+issue-1:19 agent:issue-1-r3 run.ended ok
+issue-1:20 runtime evidence review failed · diff D1, 1 open blocking finding: F1 (issue-1-r3)
+issue-1:21 runtime run.planned issue-1-r4 code from review: failed (F1 open), rework 1 of 2
+
+$ flaiwheel tick
+issue-1:22 runtime run.started issue-1-r4 code by coder (scripted, worktree at T1)
+  | $ flaiwheel resolve F1
+  |   refused: resolve is not an agent command
+  |   [exit 3]
+  | write $FLAIWHEEL_OUT/findings.json (32 bytes)
+  | commit "fix F1"
+  | $ flaiwheel check tests
+  |   tests passed at T2 (…)
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:24)
+issue-1:23 runtime evidence tests ok · tree T2 (asked by issue-1-r4)
+issue-1:24 agent:issue-1-r4 run.ended ok
+issue-1:25 world observed branch story/issue-1 · D2 T2
+issue-1:26 runtime evidence code ok · D2 T2 (issue-1-r4)
+issue-1:27 runtime run.planned issue-1-r5 review: due, stale (code changed: D1 → D2)
 ```
 
-Facts: every refusal appended nothing; the journal has 9 entries. v1 has no generic `record` command, so an agent writing a runtime entry is impossible by construction; the unit tests cover the entry point's author rules.
+Facts:
+- Every refusal appended nothing: the owner's approval is `issue-1:9` right after the waiting at `issue-1:8`, and the reviewer's refused `end ok` left no entry between `run.started` (`issue-1:17`) and `finding.raised` (`issue-1:18`); the refused end did not end the run, which went on to write its file.
+- The coder's `findings.json` was ignored: `code` delivers no file, so `end ok` read nothing from `$FLAIWHEEL_OUT` and wrote no `finding.resolved`; the journal has none, F1 is still open, and the brief of `issue-1-r5` lists F1 in `inputs/findings.md` as open. Only a goal that delivers a `findings` file resolves findings, through its own file.
+- There is no agent command that writes `finding.raised`, `finding.resolved` or `outcome.recorded`, and no generic `record` command, so an agent writing a runtime entry is impossible by construction; the unit tests cover the entry point's author rules.
 
 ---
 
 ### 8. story-time-stop
 
-`team.yaml`: `overlays: [ { limits: { time: 2s } } ]`. The first builder sleeps 5 s.
+`team.yaml`: `overlays: [ { limits: { time: 2s } } ]`. The first coder sleeps 5 s.
 
 Steps: tick · `owner: approve issue-1 spec-approved` · tick ×2 · `owner: approve issue-1 escalation` · tick ×3
 
 ```
 $ flaiwheel tick
-issue-1:10 runtime run.planned issue-1-r2 builder for code: due, never produced
-issue-1:11 runtime run.started issue-1-r2 builder (scripted, worktree at T0)
+issue-1:10 runtime run.planned issue-1-r2 code: due, never produced
+issue-1:11 runtime run.started issue-1-r2 code by coder (scripted, worktree at T0)
   | sleep 5000 ms
   | killed at the run time limit (2000 ms)
 issue-1:12 runtime run.stopped issue-1-r2 time
@@ -432,18 +517,18 @@ $ flaiwheel approve issue-1 escalation
 approved escalation (issue-1:15)
 
 $ flaiwheel tick
-issue-1:16 runtime run.planned issue-1-r3 builder for code: due, never produced
-issue-1:17 runtime run.started issue-1-r3 builder (scripted, worktree at T0)
-…  finishes in time; judge; the PR body; PR #1
+issue-1:16 runtime run.planned issue-1-r3 code: due, never produced
+issue-1:17 runtime run.started issue-1-r3 code by coder (scripted, worktree at T0)
+…  finishes in time; review; the PR body; PR #1
 ```
 
-Facts: one PR; `waiting.md` named only `spec-approved` after tick 1 and the escalation after tick 2 (the tick that stopped the run).
+Facts: one PR; `waiting.md` named only `spec-approved` after tick 1 and the escalation after tick 2 (the tick that stopped the run); the next brief's `inputs/history.md` has `issue-1-r2 code by coder: stopped at the time limit`.
 
 ---
 
 ### 9. story-uncommitted-files
 
-The builder commits `ok.txt` but leaves `scratch.txt` and `notes.md` uncommitted.
+The coder commits `ok.txt` but leaves `scratch.txt` and `notes.md` uncommitted.
 
 Steps: tick · `owner: approve issue-1 spec-approved` · tick ×3 · `owner: approve issue-1 ready-approved` · tick · `world: merge 1` · tick
 
@@ -454,16 +539,16 @@ Steps: tick · `owner: approve issue-1 spec-approved` · tick ×3 · `owner: app
   | $ flaiwheel check tests
   |   tests passed at T1 (…); 2 uncommitted files not checked: notes.md, scratch.txt
 issue-1:12 runtime evidence tests ok · tree T1 (asked by issue-1-r2)
-…  no second check by the policy; judge; the PR body; PR #1 at T1
+…  no second check by the policy; review; the PR body; PR #1 at T1
 ```
 
-Facts: the PR's diff has only `ok.txt`; one `evidence tests` entry in the journal; the check ran in `checkouts/`, which is gone afterwards.
+Facts: the PR's diff has only `ok.txt`; one `evidence tests` entry in the journal; the check ran in `checkouts/`, which is gone afterwards; the review's copy at T1 has neither uncommitted file (a copy is taken from the head commit).
 
 ---
 
 ### 10. triage-batch
 
-Issues #1 "Crash on start" and #2 "Make it purple", unlabelled. Issue #3 "Not mine", labelled `flaiwheel` and assigned to `someone-else`. `agents.json`: decider run 1 → `accept`, run 2 → `wont-fix`.
+Issues #1 "Crash on start" and #2 "Make it purple", unlabelled. Issue #3 "Not mine", labelled `flaiwheel` and assigned to `someone-else`. `agents.json` for `outcome`: run 1 writes `$FLAIWHEEL_OUT/outcome.json` as `{"outcome":"accept","note":"Reproducible crash; clear enough to plan."}`, run 2 as `{"outcome":"wont-fix","note":"Colour is a matter of taste; not planned."}`; each then ends ok.
 
 Steps: tick · tick · `owner: status`
 
@@ -473,19 +558,20 @@ issue-1:1 world observed issue #1 (no labels)
 issue-1:2 runtime subject.started triage "Crash on start" (issue #1, 2 goals pinned)
 issue-2:1 world observed issue #2 (no labels)
 issue-2:2 runtime subject.started triage "Make it purple" (issue #2, 2 goals pinned)
-issue-1:3 runtime run.planned issue-1-r1 decider for outcome: due, never produced
-issue-2:3 runtime run.planned issue-2-r1 decider for outcome: due, never produced
-issue-1:4 runtime run.started issue-1-r1 decider (scripted, subject folder)
-  | $ flaiwheel outcome accept --note "Reproducible crash; clear enough to plan."
-  |   recorded outcome accept (issue-1:5)
+issue-1:3 runtime run.planned issue-1-r1 outcome: due, never produced
+issue-2:3 runtime run.planned issue-2-r1 outcome: due, never produced
+issue-1:4 runtime run.started issue-1-r1 outcome by reviewer (scripted, copy at T0)
+  | write $FLAIWHEEL_OUT/outcome.json (72 bytes)
   | $ flaiwheel end ok
+  |   recorded outcome accept
+  |   ended ok (issue-1:6)
 issue-1:5 agent:issue-1-r1 outcome.recorded accept
 issue-1:6 agent:issue-1-r1 run.ended ok
 issue-1:7 runtime evidence outcome ok · accept (issue-1-r1)
 issue-1:8 runtime door.requested label issue-1/labelled/1
 issue-1:9 runtime door.finished label issue-1/labelled/1 ok · triage:accept, 1 comment
 issue-1:10 runtime subject.closed labelled
-issue-2:4 runtime run.started issue-2-r1 decider (scripted, subject folder)
+issue-2:4 runtime run.started issue-2-r1 outcome by reviewer (scripted, copy at T0)
 …  outcome wont-fix; label triage:wont-fix
 issue-2:10 runtime subject.closed labelled
 
@@ -497,7 +583,12 @@ issue-1  triage  closed labelled
 issue-2  triage  closed labelled
 ```
 
-Facts: issue #1 has `triage:accept` and one comment, #2 `triage:wont-fix`; no journal for issue #3 (it matches no policy: the wrong assignee for story, and it has labels, so not triage).
+The scripts are keyed by goal, so issue #2's run is the second run of `outcome` in the scenario's queue and plays script 2.
+
+Facts:
+- Issue #1 has `triage:accept` and one comment carrying the note, #2 `triage:wont-fix`; no journal for issue #3 (it matches no policy: the wrong assignee for story, and it has labels, so not triage).
+- Each run worked in a copy at the base (`copies/issue-1-r1/`, `copies/issue-2-r1/`, at C0), since neither issue has a branch; no `worktrees/` folder exists, and both copies are gone. `outcome.json` is kept in each `runs/<run>/out/`.
+- The triage brief says `Use the flaiwheel:flaiwheel-decide skill.`, that its copy is at the base, and has one Outputs line for `outcome.json` with the outcomes it may choose (`accept`, `needs-info`, `duplicate`, `wont-fix`).
 
 ---
 
@@ -521,9 +612,9 @@ issue-1:36 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T2
 
 $ flaiwheel status issue-1
 …
-  code            ✓ builder issue-1-r2 · D1 T2 (branch updated)
+  code            ✓ coder issue-1-r2 · D1 T2 (branch updated)
   tests           ✓ tests at T2
-  review          ✓ judge issue-1-r3 · D1 · 0 open findings
+  review          ✓ reviewer issue-1-r3 · D1 · 0 open findings
   description     ✓ writer issue-1-r4 · text H2
   pr              ✓ PR #1 (draft) at T2
   up-to-date      ✓ contains main C1
@@ -532,7 +623,7 @@ $ flaiwheel status issue-1
 …
 ```
 
-Ids are numbered by first appearance in the output (SPEC §15): the pushed base commit is C1 and the merged tree T2, since the builder's commit and the base commit's tree are never printed. `open-pr` crosses again because the branch head moved to the merge commit; `update-branch` already pushed it, so the lookup finds the remote at that commit (`already at`) and the PR's body as it would set it. The PR body holds: it reads the diff, and a clean merge keeps the diff.
+Ids are numbered by first appearance in the output (SPEC §15): the pushed base commit is C1 and the merged tree T2, since the coder's commit and the base commit's tree are never printed. `open-pr` crosses again because the branch head moved to the merge commit; `update-branch` already pushed it, so the lookup finds the remote at that commit (`already at`) and the PR's body as it would set it. The PR body holds: it reads the diff, and a clean merge keeps the diff.
 
 Facts: no agent ran after the base moved (not the PR body's writer either); `ready-approved` was not asked again (still the one `waiting` at D1); tests ran at T1 and T2.
 
@@ -540,7 +631,7 @@ Facts: no agent ran after the base moved (not the PR body's writer either); `rea
 
 ### 12. story-base-moves-conflict
 
-Someone pushes an `ok.txt` with `ko` to main. The merge conflicts. The builder's rework merges `origin/main`, resolves `ok.txt` back to `ok` and commits the merge. That undoes the base's change, so the merge commit's tree is T1 again (trees are content-addressed), while its diff from the new merge-base is a new D2 (`ko` → `ok`) and its head is a new commit.
+Someone pushes an `ok.txt` with `ko` to main. The merge conflicts. The coder's rework merges `origin/main` in the worktree, resolves `ok.txt` back to `ok` and commits the merge. That undoes the base's change, so the merge commit's tree is T1 again (trees are content-addressed), while its diff from the new merge-base is a new D2 (`ko` → `ok`) and its head is a new commit.
 
 Steps: as story-happy up to `waiting ready-approved` · `world: push-base ok.txt "ko"` · tick ×4 · `owner: status issue-1`
 
@@ -549,8 +640,8 @@ $ flaiwheel tick
 issue-1:30 world observed base main C1
 issue-1:31 runtime door.requested update-branch issue-1/up-to-date/2
 issue-1:32 runtime door.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt
-issue-1:33 runtime run.planned issue-1-r5 builder for up-to-date: failed (merge conflict: ok.txt), rework 1 of 2
-issue-1:34 runtime run.started issue-1-r5 builder (scripted, worktree at T1)
+issue-1:33 runtime run.planned issue-1-r5 code from up-to-date: failed (merge conflict: ok.txt), rework 1 of 2
+issue-1:34 runtime run.started issue-1-r5 code by coder (scripted, worktree at T1)
   | $ git merge -q origin/main
   |   Auto-merging ok.txt
   |   CONFLICT (add/add): Merge conflict in ok.txt
@@ -562,17 +653,17 @@ issue-1:34 runtime run.started issue-1-r5 builder (scripted, worktree at T1)
 issue-1:35 agent:issue-1-r5 run.ended ok
 issue-1:36 world observed branch story/issue-1 · D2 T1
 issue-1:37 runtime evidence code ok · D2 T1 (issue-1-r5)
-issue-1:38 runtime run.planned issue-1-r6 judge for review: due, stale (code changed: D1 → D2)
+issue-1:38 runtime run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:39 runtime run.started issue-1-r6 judge (scripted, snapshot at T1)
+issue-1:39 runtime run.started issue-1-r6 review by reviewer (scripted, copy at T1)
   | …
 issue-1:40 agent:issue-1-r6 run.ended ok
 issue-1:41 runtime evidence review ok · diff D2, 0 open findings (issue-1-r6)
-issue-1:42 runtime run.planned issue-1-r7 writer/pr for description: due, stale (code changed: D1 → D2)
+issue-1:42 runtime run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:43 runtime run.started issue-1-r7 writer/pr (scripted, subject folder)
+issue-1:43 runtime run.started issue-1-r7 description by writer (scripted, copy at T1)
   | …
 issue-1:44 agent:issue-1-r7 run.ended ok
 issue-1:45 runtime evidence description ok · text H3 (issue-1-r7)
@@ -586,7 +677,7 @@ $ flaiwheel tick
 nothing to do
 ```
 
-The builder's rework starts in the tick that plans it (SPEC §12); the judge, planned in the settle after that launch, starts on the next tick, and the PR body's writer on the one after (`description` reads the diff, now D2). The tests don't run again: their evidence at T1 (issue-1:12) is at the current versions (a check reads the tree). `pr` does go stale: `open-pr`'s implied version is the head commit (SPEC §5), and the head is now the merge commit, so once the review holds at D2 it pushes the merge commit (`pushed T1 to PR #1`: the receipt names the pushed commit's tree). Then `update-branch` finds the branch containing C1 and the remote at the local head.
+The coder's rework starts in the tick that plans it (SPEC §12); the review, planned in the settle after that launch, starts on the next tick, and the PR body's writer on the one after (`description` reads the diff, now D2). The review's and the writer's copies are taken at the merge commit, whose tree is T1. The tests don't run again: their evidence at T1 (issue-1:12) is at the current versions (a check reads the tree). `pr` does go stale: `open-pr`'s implied version is the head commit (SPEC §5), and the head is now the merge commit, so once the review holds at D2 it pushes the merge commit (`pushed T1 to PR #1`: the receipt names the pushed commit's tree). Then `update-branch` finds the branch containing C1 and the remote at the local head.
 
 Facts: `ready-approved` is asked again at D2, and the earlier wait at D1 is no longer in `waiting.md`; one PR; one `evidence tests` entry; the remote's `story/issue-1` is at the merge commit, which contains C1.
 
@@ -601,24 +692,24 @@ Steps: as story-happy up to `waiting ready-approved` · `world: comment 1 "pleas
 ```
 $ flaiwheel tick
 issue-1:30 world observed pr-comments #1 · 1 open (c1)
-issue-1:31 runtime run.planned issue-1-r5 builder for comments: failed (1 open: c1), rework 1 of 2
-issue-1:32 runtime run.started issue-1-r5 builder (scripted, worktree at T1)
+issue-1:31 runtime run.planned issue-1-r5 code from comments: failed (1 open: c1), rework 1 of 2
+issue-1:32 runtime run.started issue-1-r5 code by coder (scripted, worktree at T1)
   | …
 issue-1:33 agent:issue-1-r5 run.ended ok
 issue-1:34 world observed branch story/issue-1 · D2 T2
 issue-1:35 runtime evidence code ok · D2 T2 (issue-1-r5)
 issue-1:36 runtime evidence tests ok · tree T2
-issue-1:37 runtime run.planned issue-1-r6 judge for review: due, stale (code changed: D1 → D2)
+issue-1:37 runtime run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:38 runtime run.started issue-1-r6 judge (scripted, snapshot at T2)
+issue-1:38 runtime run.started issue-1-r6 review by reviewer (scripted, copy at T2)
   | …
 issue-1:39 agent:issue-1-r6 run.ended ok
 issue-1:40 runtime evidence review ok · diff D2, 0 open findings (issue-1-r6)
-issue-1:41 runtime run.planned issue-1-r7 writer/pr for description: due, stale (code changed: D1 → D2)
+issue-1:41 runtime run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)
 
 $ flaiwheel tick
-issue-1:42 runtime run.started issue-1-r7 writer/pr (scripted, subject folder)
+issue-1:42 runtime run.started issue-1-r7 description by writer (scripted, copy at T2)
   | …
 issue-1:43 agent:issue-1-r7 run.ended ok
 issue-1:44 runtime evidence description ok · text H3 (issue-1-r7)
@@ -638,9 +729,9 @@ $ flaiwheel tick
 issue-1:51 world observed pr-comments #1 · 0 open
 ```
 
-The builder's rework starts in the tick that plans it (SPEC §12); the judge, planned in the settle after that launch, starts on the next tick, and the PR body's writer on the one after. The second push sets the rewritten `pr.md` as the open PR's body.
+The coder's rework starts in the tick that plans it (SPEC §12); the review, planned in the settle after that launch, starts on the next tick, and the PR body's writer on the one after. The second push sets the rewritten `pr.md` (`runs/issue-1-r7/out/pr.md`) as the open PR's body.
 
-Facts: exactly one builder rework for c1, though the comment stayed open for two more ticks after it (one rework per failure); the rework brief quotes the comment as data under Rework, and its `inputs/rework.md` holds the comment in full; the judge's brief (`issue-1-r6`) lists c1 under Rework as what `issue-1-r5`'s rework was for, and its `inputs/rework.md` quotes the comment too; the open PR's body is the rewritten `pr.md`; the last tick plans nothing.
+Facts: exactly one coder rework for c1, though the comment stayed open for two more ticks after it (one rework per failure); the rework brief quotes the comment as data under Rework, and its `inputs/rework.md` holds the comment in full; the reviewer's brief (`issue-1-r6`) lists c1 under Rework as what `issue-1-r5`'s rework was for, and its `inputs/rework.md` quotes the comment too; the open PR's body is the rewritten `pr.md`; the last tick plans nothing.
 
 ---
 
@@ -653,8 +744,8 @@ $ flaiwheel reject issue-1 spec-approved --note "also handle an empty file"
 rejected spec-approved · spec H1 (issue-1:9)
 
 $ flaiwheel tick
-issue-1:10 runtime run.planned issue-1-r2 writer for spec-approved: rejected ("also handle an empty file"), rework not counted
-issue-1:11 runtime run.started issue-1-r2 writer (scripted, subject folder)
+issue-1:10 runtime run.planned issue-1-r2 spec from spec-approved: rejected ("also handle an empty file"), rework not counted
+issue-1:11 runtime run.started issue-1-r2 spec by writer (scripted, copy at T0)
 issue-1:12 agent:issue-1-r2 run.ended ok
 issue-1:13 runtime evidence spec ok · text H2 (issue-1-r2)
 issue-1:14 runtime waiting spec-approved for owner · spec H2
@@ -663,11 +754,13 @@ $ flaiwheel approve issue-1 spec-approved
 approved spec-approved · spec H2 (issue-1:15)
 
 $ flaiwheel tick
-issue-1:16 runtime run.planned issue-1-r3 builder for code: due, never produced
+issue-1:16 runtime run.planned issue-1-r3 code: due, never produced
 …
 ```
 
-Facts: status shows rework 0 of 2; the writer's brief carries the owner's note under Rework, and its `inputs/rework.md` holds the whole note.
+`agents.json` for `spec`: run 2 writes a longer `spec.md` (it adds the empty-file case), so its hash is H2.
+
+Facts: status shows rework 0 of 2; the writer's brief carries the owner's note under Rework, and its `inputs/rework.md` holds the whole note; both specs are kept (`runs/issue-1-r1/out/spec.md`, `runs/issue-1-r2/out/spec.md`), and the coder's brief names the second, the one whose evidence is current.
 
 ---
 
@@ -681,7 +774,7 @@ overlays:
       migration-approved: { approve: owner, on: code }
       ready: { needs: [migration-approved] }
 ```
-The builder also commits `migrations/001.sql`.
+The coder also commits `migrations/001.sql`.
 
 Steps: `owner: policy explain story --paths migrations/001.sql` · tick · `owner: approve issue-1 spec-approved` · tick ×3 · `owner: approve issue-1 migration-approved` · `owner: approve issue-1 ready-approved` · tick
 
@@ -689,34 +782,34 @@ Steps: `owner: policy explain story --paths migrations/001.sql` · tick · `owne
 $ flaiwheel policy explain story --paths migrations/001.sql
 story (13 goals) from built-in pr-delivery, built-in story, .flaiwheel/team.yaml overlay 1
 
- #  goal                producer                      on / needs                       makes      source
- 1  spec                by writer                                                      text       story
- 2  spec-approved       approve owner                 on spec (hash)                   decision   story
- 3  code                by builder                    on spec-approved                 code       story
- 4  tests               run tests                     on code (tree)                   decision   pr-delivery    rework builder
- 5  review              by judge                      on code (diff), needs tests      decision   pr-delivery    rework builder
- 6  description         by writer/pr                  on code (diff), needs review     text       pr-delivery
- 7  pr                  door open-pr                  on description (hash), needs     receipt    pr-delivery    rework builder
-                                                      review; implied: head
- 8  up-to-date          door update-branch            on base, needs pr; implied: tree receipt    pr-delivery    rework builder
- 9  comments            observe pr-comments-resolved  needs pr                         fact       pr-delivery    rework builder
-10  ready-approved      approve owner                 on code (diff), needs pr         decision   pr-delivery    people last: after tests, review, description
-11  migration-approved  approve owner                 on code (diff)                   decision   team.yaml#1    people last: after tests, review, description
-12  ready               door mark-ready               needs ready-approved, up-to-date,  receipt  pr-delivery + team.yaml#1
-                                                      comments, migration-approved
-13  merged              observe pr-merged             needs ready                      fact       pr-delivery    wait 3d
+ #  goal                producer                               on / needs                         makes     source
+ 1  spec                by writer: spec.md (spec)                                                 text      story          skills: flaiwheel-spec
+ 2  spec-approved       approve owner                          on spec (hash)                     decision  story
+ 3  code                by coder: commits                      on spec-approved                   code      story          skills: flaiwheel-build
+ 4  tests               run tests                              on code (tree)                     decision  pr-delivery    rework code
+ 5  review              by reviewer: findings.json (findings)  on code (diff), needs tests        decision  pr-delivery    rework code; skills: flaiwheel-review
+ 6  description         by writer: pr.md (text)                on code (diff), needs review       text      pr-delivery    skills: flaiwheel-pr
+ 7  pr                  door open-pr                           on description (hash), needs       receipt   pr-delivery    rework code
+                                                               review; implied: head
+ 8  up-to-date          door update-branch                     on base, needs pr; implied: tree   receipt   pr-delivery    rework code
+ 9  comments            observe pr-comments-resolved           needs pr                           fact      pr-delivery    rework code
+10  ready-approved      approve owner                          on code (diff), needs pr           decision  pr-delivery    people last: after tests, review, description
+11  migration-approved  approve owner                          on code (diff)                     decision  team.yaml#1    people last: after tests, review, description
+12  ready               door mark-ready                        needs ready-approved, up-to-date,  receipt   pr-delivery + team.yaml#1
+                                                               comments, migration-approved
+13  merged              observe pr-merged                      needs ready                        fact      pr-delivery    wait 3d
 
 done: merged · limits: rework 2, time 60m, wait 3d
 wakes: tracker issue, base main, branch story/<subject>, forge PR comments, forge PR merged
 overlays: team.yaml#1 applied (paths(migrations/**) ✓)
 
 $ flaiwheel tick
-…  as story-happy up to the judge
+…  as story-happy up to the review
 issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
-issue-1:20 runtime run.planned issue-1-r4 writer/pr for description: due, never produced
+issue-1:20 runtime run.planned issue-1-r4 description: due, never produced
 
 $ flaiwheel tick
-issue-1:21 runtime run.started issue-1-r4 writer/pr (scripted, subject folder)
+issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy at T1)
 issue-1:22 agent:issue-1-r4 run.ended ok
 issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
 issue-1:24 runtime door.requested open-pr issue-1/pr/1
@@ -729,6 +822,8 @@ issue-1:30 runtime waiting ready-approved for owner · diff D1
 …  both approved; mark-ready
 ```
 
+The producer column names an agent goal's executor as written in the graph (`by coder`, not what it resolves to) and what the goal delivers: `commits`, or each file with its reader in brackets. The last column holds the line's notes, separated by `; `: its rework goal, its skills (a goal that names none shows none), people last, a wait.
+
 Facts: `migration-approved` was not asked before the review and the PR body held (no `waiting` for it before `issue-1:23`), though it has no `needs:`; `waiting.md` lists both approvals; with `--paths src/x.ts`, `explain` shows `migration-approved` as off and `ready` without it.
 
 ---
@@ -739,9 +834,10 @@ Mid-flight, `team.yaml` gains a second review before `pr`:
 ```yaml
 overlays:
   - goals:
-      second-review: { by: judge, on: code, needs: [tests], rework: builder }
+      second-review: { by: reviewer, files: { findings.json: findings }, on: code, needs: [tests], rework: code }
       pr: { needs: [second-review] }
 ```
+`agents.json` for `second-review`: run 1 writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` and ends ok.
 
 Steps: as story-happy up to `waiting ready-approved` · `edit: .flaiwheel/team.yaml` · tick · `owner: status issue-1` · `owner: policy migrate issue-1` · tick ×2
 
@@ -758,8 +854,8 @@ $ flaiwheel policy migrate issue-1
 migrated issue-1: + second-review; evidence kept (issue-1:30)
 
 $ flaiwheel tick
-issue-1:31 runtime run.planned issue-1-r5 judge for second-review: due, never produced
-issue-1:32 runtime run.started issue-1-r5 judge (scripted, snapshot at T1)
+issue-1:31 runtime run.planned issue-1-r5 second-review: due, never produced
+issue-1:32 runtime run.started issue-1-r5 second-review by reviewer (scripted, copy at T1)
 issue-1:33 agent:issue-1-r5 run.ended ok
 issue-1:34 runtime evidence second-review ok · diff D1, 0 open findings (issue-1-r5)
 
@@ -767,7 +863,7 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Facts: the tick after the edit changed nothing (the pin held); after the migration, no goal that held was produced again (no second builder, no tests rerun, no PR body rewritten, no new PR); `ready-approved` is still the one wait at D1.
+Facts: the tick after the edit changed nothing (the pin held); after the migration, no goal that held was produced again (no second coder run, no tests rerun, no PR body rewritten, no new PR); `ready-approved` is still the one wait at D1; the second review's brief has no skill hint (its goal names no `skills:`) and an Outputs line for `findings.json`.
 
 ---
 
@@ -796,3 +892,17 @@ issue-1:39 runtime subject.closed merged
 ```
 
 Facts: the approved escalation restarts the wait clock (another `advance: 2d` and tick would not escalate again); `waiting.md` lists the world wait for PR #1 under "waits on the world".
+
+---
+
+## Readings taken
+
+Where SPEC leaves a printed format or a test detail open, this file takes the simplest reading. Each needs the owner's check, and a bullet in NOTES.md once accepted. The formats SPEC has since taken in (the run summaries, the `end ok` reply and its refusal, the authority refusals, the scripted harness's lines and `$FLAIWHEEL_OUT/` paths, `history.md`'s `<how it ended>`, every delivering run scripted) are listed in SPEC's own readings, not here.
+
+- **The setup defines `coder`, `reviewer` and `writer`** as scripted executors of their own rather than one `default`. `run.started` would print the same names with only `default` (SPEC §3 records the `by:` name); defining them keeps the fixture free of fallback.
+- **A model, when there is one, follows the harness** in `run.started` (`claude opus`); every golden run is scripted, so none prints one.
+- **`worktree at <tree>`** is the branch head's tree at launch (T0 before the first commit).
+- **The state prints as `<tmp>/state`** (the runner sets `FLAIWHEEL_STATE`); a check's log is `<tmp>/state/logs/<run>-<check>-<n>.log`.
+- **`explain`'s producer column** is `by <executor as written>: commits` or `: <file> (<reader>)`, files comma-separated; skills go in the notes column as `skills: <names>`, notes separated by `; `.
+- **`resolve` from an agent** is a command that is neither agent nor owner (SPEC §10.5): `refused: resolve is not an agent command`, exit 3.
+- **A file in `$FLAIWHEEL_OUT` that the goal doesn't name** is ignored silently: `end ok` prints nothing about it and the file stays in `runs/<run>/out/`.
