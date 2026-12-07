@@ -4,7 +4,8 @@
    No fan-out branch exists in the kernel below: everything epic- or slice-specific lives in
    vocabulary modules (the `split` and `merge-into-parent` doors, the `deps-merged`,
    `children-merged` and `integrated-tree` observations, the `child-of` trigger, the
-   `writer/slice` capability's end check). The explanation is in ../fanout-goals.md.
+   `writer/slice` end check, written in the old capability words; the `slices` reader now).
+   The explanation is in ../fanout.md.
 
    Run: bun docs/wiki/explorations/sim/fanout.mjs            (all scenarios)
         bun docs/wiki/explorations/sim/fanout.mjs replace    (one, by name)  */

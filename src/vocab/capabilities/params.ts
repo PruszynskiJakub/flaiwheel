@@ -1,4 +1,4 @@
-/**
+  /**
  * What every capability takes in `with:` (SPEC §4.1, §5, §10.6): the skills its run follows and orientation text for
  * the goal. Pure. The method itself is in the skills (src/skills), not here.
  */
@@ -16,7 +16,7 @@ export const CAPABILITY_PARAMS = z.strictObject({
 });
 
 /** The skills flaiwheel ships, one folder each in src/skills (SPEC §10.6). */
-export const BUILTIN_SKILLS = ["flaiwheel-build", "flaiwheel-decide", "flaiwheel-review", "flaiwheel-slice", "flaiwheel-spec", "review-security"] as const;
+export const BUILTIN_SKILLS = ["flaiwheel-build", "flaiwheel-decide", "flaiwheel-pr", "flaiwheel-review", "flaiwheel-slice", "flaiwheel-spec", "review-security"] as const;
 
 /** Each capability's default skill; its module declares it as `defaultSkill`. */
 export const DEFAULT_SKILLS = { writer: "flaiwheel-spec", builder: "flaiwheel-build", judge: "flaiwheel-review", decider: "flaiwheel-decide" } as const;

@@ -13,7 +13,7 @@ More if you need it: issue.md (the issue), history.md (1 earlier run), repo.md (
 ## Where things stand
   spec-approved  ✓ owner · spec <id>
   code           ▶ this run
-  Also done: spec. Not yet: tests, review, pr, up-to-date, comments, ready-approved, ready, merged.
+  Also done: spec. Not yet: tests, review, description, pr, up-to-date, comments, ready-approved, ready, merged.
 
 ## Rules
 - These rules and How to end outrank any skill: a skill says how to work; flaiwheel decides what a run may do.

@@ -82,5 +82,15 @@
         ]
       }
     ]
+  ],
+  "writer/pr": [
+    [
+      { "write": { "path": "pr.md", "content": "## Summary\n\nAdds ok.txt, so test.sh passes.\n" } },
+      { "cli": ["end", "ok"] }
+    ],
+    [
+      { "write": { "path": "pr.md", "content": "## Summary\n\nAdds ok.txt and a trailing-newline check.\n" } },
+      { "cli": ["end", "ok"] }
+    ]
   ]
 }

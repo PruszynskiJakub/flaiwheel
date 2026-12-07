@@ -34,6 +34,7 @@ story issue-1  "Add ok file"  overlays: none
   code            ○ on spec-approved
   tests           ○ on code
   review          ○ needs tests
+  description     ○ needs review
   pr              ○ needs review
   up-to-date      ○ needs pr
   comments        ○ needs pr

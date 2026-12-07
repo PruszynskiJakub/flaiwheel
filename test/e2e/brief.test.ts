@@ -1,6 +1,6 @@
 /**
  * The brief and the run's input files (SPEC §10.2, §10.6; NOTES, Rulings 2026-12-05, D8) through the CLI: each
- * capability's brief and input folder compared with snapshots in test/integration/briefs/ (temp paths, commits,
+ * capability's brief and input folder compared with snapshots in test/e2e/briefs/ (temp paths, commits,
  * diff ids and hashes normalised), measured with a 70-character home; the skills named only, `Use the
  * flaiwheel:<name> skill.`, and written into the run's plugin folder (D10); the
  * reading order; Rework and a judge's re-review naming their causes; the 4096-byte target; the 8 KB refusal.
@@ -102,6 +102,7 @@ function commentRound(cw: CliWorld): void {
   cw.ok(["approve", "issue-1", "spec-approved"]);
   cw.tick();
   cw.tick();
+  cw.tick();
   cw.ok(["world", "comment", "1", "please also check for a trailing newline"]);
   cw.tick();
   cw.tick();
@@ -123,13 +124,14 @@ const SECURITY = "overlays:\n  - goals:\n      review: { with: { skills: [review
 const roundTwo = () => new CliWorld({ homeLength: HOME, team: SECURITY, agents: { ...HAPPY, builder: [HAPPY.builder![0]!, REWORK_BUILDER], judge: [NOTING_JUDGE, [{ cli: ["end", "ok"] }]] } });
 
 describe("brief and input-folder snapshots, one per capability (70-character home)", () => {
-  test("writer, builder and judge of GOLDENS 1", () => {
+  test("writer, builder, judge and the PR body's writer of GOLDENS 1", () => {
     w = new CliWorld({ homeLength: HOME, agents: { ...HAPPY, builder: [[...HAPPY.builder![0]!.slice(0, -1), { cli: ["end", "ok", "--note", "added ok.txt; test.sh passes"] }]] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     w.tick();
     w.tick();
-    matchSnapshots(w, { writer: "issue-1-r1", builder: "issue-1-r2", judge: "issue-1-r3" });
+    w.tick();
+    matchSnapshots(w, { writer: "issue-1-r1", builder: "issue-1-r2", judge: "issue-1-r3", "pr-writer": "issue-1-r4" });
   }, 60_000);
   test("a decider of triage", () => {
     w = new CliWorld({
@@ -143,8 +145,8 @@ describe("brief and input-folder snapshots, one per capability (70-character hom
   test("round 2 of a PR comment: the rework builder, and the judge with flaiwheel-review and review-security", () => {
     w = roundTwo();
     commentRound(w);
-    expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.data as { capability: string }).capability)).toEqual(["writer", "builder", "judge", "builder", "judge"]);
-    matchSnapshots(w, { "builder-rework": "issue-1-r4", "judge-round-2": "issue-1-r5" });
+    expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.data as { capability: string }).capability)).toEqual(["writer", "builder", "judge", "writer/pr", "builder", "judge", "writer/pr"]);
+    matchSnapshots(w, { "builder-rework": "issue-1-r5", "judge-round-2": "issue-1-r6" });
   }, 90_000);
 });
 
@@ -153,26 +155,26 @@ describe("the brief is a map of input files (D8)", () => {
     w = roundTwo();
     expect(w.home.length).toBe(HOME);
     commentRound(w);
-    const b = brief(w, "issue-1-r5");
+    const b = brief(w, "issue-1-r6");
     expectWellFormed(b);
     // both skills by name only, one line each, and nothing else about them
-    expect(b).toContain(`You work in ${join(w.home, "snapshots", "issue-1-r5")}, a read-only checkout`);
+    expect(b).toContain(`You work in ${join(w.home, "snapshots", "issue-1-r6")}, a read-only checkout`);
     expect(b).toContain("\n\nUse the flaiwheel:flaiwheel-review skill.\nUse the flaiwheel:review-security skill.\n\nThen read, in this order");
     expect(b).not.toContain("every open finding is resolved"); // flaiwheel-review's Done when
     // the doors are denied and the brief says why; the judge's Bash runs read-only commands and the checks
     expect(b).toContain("git push, git remote, gh, curl, wget, ssh, scp, rsync and nc are denied: flaiwheel makes every outward effect through a door, under a receipt.");
     expect(b).toContain("\nBash runs read-only commands (ls, cat, grep, rg, find, git log|diff|show), `flaiwheel` called bare (nothing before it) and the checks (`sh test.sh`) without asking; anything else is refused, not asked.\n");
     // problem 3: the judge sees the comment that caused the change, under Rework and in its own rework.md
-    expect(b).toContain('\n## Rework\nThis diff is issue-1-r4\'s rework for:\n- comment c1 (data): "please also check for a trailing newline"\n');
+    expect(b).toContain('\n## Rework\nThis diff is issue-1-r5\'s rework for:\n- comment c1 (data): "please also check for a trailing newline"\n');
     expect(b).toContain("1. rework.md: why the code changed (PR comment c1); the diff should answer it.\n");
-    expect(input(w, "issue-1-r5", "rework.md")).toContain("# This diff is issue-1-r4's rework for\n\n## PR #1, comment c1 (data)\n\n> please also check for a trailing newline\n");
+    expect(input(w, "issue-1-r6", "rework.md")).toContain("# This diff is issue-1-r5's rework for\n\n## PR #1, comment c1 (data)\n\n> please also check for a trailing newline\n");
     // the finding and the handoff are files, named in the reading order
     expect(b).toContain("2. findings.md: 1 open finding (F1); resolve each this diff fixes, don't raise them again.\n");
     expect(b).toContain("3. handoff.md: what issue-1-r3 left for the next run of `review`; pick up from its Resume.\n");
-    expect(input(w, "issue-1-r5", "findings.md")).toContain("- F1 (note), raised by issue-1-r3 at diff ");
-    expect(input(w, "issue-1-r5", "handoff.md")).toContain("check F1 again once the README changes");
+    expect(input(w, "issue-1-r6", "findings.md")).toContain("- F1 (note), raised by issue-1-r3 at diff ");
+    expect(input(w, "issue-1-r6", "handoff.md")).toContain("check F1 again once the README changes");
     expect(b).not.toContain("check F1 again once the README changes");
-    expect(inputNames(w, "issue-1-r5")).toEqual(["diff.patch", "findings.md", "handoff.md", "history.md", "issue.md", "repo.md", "rework.md", "status.md"]);
+    expect(inputNames(w, "issue-1-r6")).toEqual(["diff.patch", "findings.md", "handoff.md", "history.md", "issue.md", "repo.md", "rework.md", "status.md"]);
   }, 90_000);
 
   test("a finding's title is data in the Rework line: one line, JSON-quoted, marked, so it can't forge a heading", () => {

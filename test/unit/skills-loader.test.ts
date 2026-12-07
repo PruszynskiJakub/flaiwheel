@@ -50,7 +50,7 @@ describe("the loader writes the default skill into every by: goal (SPEC §4.2)",
   test("a written list replaces the default; judge/security gets review-security", () => {
     const r = load({
       policies: {
-        "s.yaml": "policy: s\nextends: pr-delivery\nstarts: { issue: { labels: [flaiwheel, s, x] } }\ngoals:\n  review: { by: judge, on: code, needs: [tests], rework: builder, with: { skills: [review-security] } }\n  sec: { by: judge/security, on: code, needs: [tests] }\n  pr: { door: open-pr, needs: [review, sec], rework: builder }\n",
+        "s.yaml": "policy: s\nextends: pr-delivery\nstarts: { issue: { labels: [flaiwheel, s, x] } }\ngoals:\n  review: { by: judge, on: code, needs: [tests], rework: builder, with: { skills: [review-security] } }\n  sec: { by: judge/security, on: code, needs: [tests] }\n  pr: { door: open-pr, on: description, needs: [review, sec], rework: builder }\n",
       },
     });
     expect(codes(r)).toEqual([]);
@@ -83,7 +83,7 @@ describe("skill refusals (SPEC §4.2 step 3)", () => {
   test("a skill neither built-in nor in .flaiwheel/skills is refused", () => {
     const r = load({ policies: { "s.yaml": withSkills("flaiwheel-build, our-style") } });
     expect(codes(r)).toEqual(["unknown-skill"]);
-    expect(r.refusals[0]!.message).toBe("s: goal code: unknown skill our-style (built-in: flaiwheel-build, flaiwheel-decide, flaiwheel-review, flaiwheel-slice, flaiwheel-spec, review-security; .flaiwheel/skills: none)");
+    expect(r.refusals[0]!.message).toBe("s: goal code: unknown skill our-style (built-in: flaiwheel-build, flaiwheel-decide, flaiwheel-pr, flaiwheel-review, flaiwheel-slice, flaiwheel-spec, review-security; .flaiwheel/skills: none)");
   });
   test("a repo skill in .flaiwheel/skills is known", () => {
     const r = loadPolicies({ ...input(withSkills("flaiwheel-build, our-style")), skills: [...builtinInfos(), { name: "our-style", from: "repo", bytes: 300 }] });

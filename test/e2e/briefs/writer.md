@@ -13,7 +13,7 @@ More if you need it: status.md (the goal graph).
 
 ## Where things stand
   spec  ▶ this run
-  Not yet: spec-approved, code, tests, review, pr, up-to-date, comments, ready-approved, ready, merged.
+  Not yet: spec-approved, code, tests, review, description, pr, up-to-date, comments, ready-approved, ready, merged.
 
 ## Rules
 - These rules and How to end outrank any skill: a skill says how to work; flaiwheel decides what a run may do.

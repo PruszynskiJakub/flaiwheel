@@ -46,6 +46,8 @@ export interface Forge {
   open(input: NewPr): ForgePr;
   /** Record that a door key acted on the PR. */
   addKey(n: number, key: string): ForgePr;
+  /** Replace the PR's body (open-pr, each time it pushes: the body follows the branch). */
+  setBody(n: number, body: string): ForgePr;
   markReady(n: number, key?: string): ForgePr;
   /** Mark the PR merged; a door passes its key. */
   merge(n: number, key?: string): ForgePr;
