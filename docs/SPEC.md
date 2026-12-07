@@ -464,7 +464,7 @@ This diff is issue-1-r4's rework for:
 When findings.json is written: `flaiwheel end ok --note '<what you checked>'`.
 Can't go on: `flaiwheel ask '<question>'`, then `flaiwheel end waiting`; or `flaiwheel end stuck --note '<why>'`.
 Run `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history. Use single quotes: in double quotes a backtick or `$(` runs a command.
-Commands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | check <name> | ask '<question>' | end ok|waiting|stuck [--note '<text>']
+Commands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | ask '<question>' | end ok|waiting|stuck [--note '<text>']
 Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.
 ```
 
@@ -614,7 +614,7 @@ A tick with nothing new appends nothing and prints `nothing to do`. It prints on
 `FLAIWHEEL_STATE` (default `~/.local/state/flaiwheel/<home-id>/`, where `<home-id>` is the home folder's name and the first 8 hex digits of the sha256 of its real path). One state per home, outside every repo. Nothing is written into a repo except through a door.
 
 ```
-journals/<issue>.jsonl  journals/<issue>.lock
+journals/<issue>.jsonl  journals/<issue>.lock  journals/<issue>.printed (the tick's print cursor)
 worktrees/<issue>/                branch story/<issue>; for commits: true goals
 copies/<run>/                     a throwaway copy at the head or the base (§10.1); removed after the run
 checkouts/<issue>-<tree7>/        fresh checkout for a check, removed after

@@ -141,8 +141,6 @@ The readings the spec took are listed at the end of [SPEC.md](docs/SPEC.md) and 
 
 ## Spec questions
 
-- **SPEC §10.2's review brief example** still lists `check <name>` on its Commands line. The brief offers `check` only to a `commits: true` goal: a check runs on the committed head (§9), which a copy run never changes (live run 6, finding 6). The command stays allowed (§9, §11). Update the example?
-- **SPEC §13 doesn't list `journals/<issue>.printed`**, the tick's print cursor (how many of the issue's entries were printed; never in the journal), a state file like `journals/<issue>.tick.lock`. List it?
 
 - **Files SPEC §14's layout doesn't list:** `src/config/` (`read.ts`, the loader's only IO), `src/policies/builtin/`; `runtime/` beyond §14's phases (`repo.ts`, `authority.ts`, `owner.ts`, `agent.ts`, `status.ts`, `why.ts`, `migrate.ts`, `init.ts`, `world.ts`, `confine.ts`, …); `adapters/` `tracker.ts`, `forge.ts`, `harness.ts`, `journals.ts`, `registry.ts`, `remote.ts`, `remote-local.ts`, `run-hooks.ts`; `vocab/` `context.io.ts`, `check.ts`, `check.io.ts`, `approve.ts`, `glob.ts`, `types.ts`; `util/` `clock.ts`, `proctree.ts`, `worktree.ts`. Kept. Open: list them, or read §14 as indicative.
 
