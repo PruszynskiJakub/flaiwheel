@@ -159,6 +159,8 @@ The readings the spec took are listed at the end of [SPEC.md](docs/SPEC.md) and 
 
 ## Spec questions
 
+- **A known issue that leaves the tracker's list** (closed or unassigned on GitHub without a PR, live run 8: issues #11, #12) keeps its journal open for good: `observe()` only watches its base, and waiting.md keeps asking the owner. SPEC §12 step 1 doesn't say what happens. Close it (reason?) or keep waiting?
+
 
 - **Files SPEC §14's layout doesn't list:** `src/config/` (`read.ts`, the loader's only IO), `src/policies/builtin/`; `runtime/` beyond §14's phases (`repo.ts`, `authority.ts`, `owner.ts`, `agent.ts`, `status.ts`, `why.ts`, `migrate.ts`, `init.ts`, `world.ts`, `confine.ts`, …); `adapters/` `tracker.ts`, `forge.ts`, `harness.ts`, `journals.ts`, `registry.ts`, `remote.ts`, `remote-local.ts`, `run-hooks.ts`; `vocab/` `context.io.ts`, `check.ts`, `check.io.ts`, `approve.ts`, `glob.ts`, `types.ts`; `util/` `clock.ts`, `proctree.ts`, `worktree.ts`. Kept. Open: list them, or read §14 as indicative.
 
