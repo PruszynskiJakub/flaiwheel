@@ -184,6 +184,29 @@ describe("checks (SPEC §9)", () => {
       FLAIWHEEL_NOW: "2026-12-04T10:00:00.000Z",
     };
     expect(checkEnv("lint", env)).toEqual({ PATH: "/bin", HOME: "/home/you", FLAIWHEEL_NOW: "2026-12-04T10:00:00.000Z", FLAIWHEEL_CHECK: "lint" });
+    // with its tmp folder: TMPDIR, TMP and TEMP over the caller's, the rest the same
+    expect(checkEnv("lint", { ...env, TMPDIR: "/var/folders/x" }, "/c/tmp")).toEqual({
+      PATH: "/bin",
+      HOME: "/home/you",
+      FLAIWHEEL_NOW: "2026-12-04T10:00:00.000Z",
+      FLAIWHEEL_CHECK: "lint",
+      TMPDIR: "/c/tmp",
+      TMP: "/c/tmp",
+      TEMP: "/c/tmp",
+    });
+  });
+
+  test("a check has its own TMPDIR inside its checkout container, removed with it", () => {
+    w = makeWorld({ checks: { tests: 'echo "$TMPDIR $TMP $TEMP"; touch "$TMPDIR/x"' } });
+    const tree = w.build({ "ok.txt": "ok\n" });
+    const container = w.ctx.paths.checkout("issue-1", tree.slice(0, 7));
+    const out = runCheck(w.ctx, req(tree));
+    expect(out.ok).toBe(true);
+    const [tmp, tmp2, tmp3] = readFileSync(out.detail.log, "utf8").trim().split(" ");
+    expect(tmp!.startsWith(`${container}/`)).toBe(true);
+    expect([tmp2, tmp3]).toEqual([tmp, tmp]);
+    expect(existsSync(tmp!)).toBe(false);
+    expect(existsSync(container)).toBe(false);
   });
 
   test("the CLI refuses a check's code every command (§10.4)", () => {
@@ -245,6 +268,16 @@ describe("setup before a check (ruling R19)", () => {
     expect(out.ok).toBe(true);
     expect(out.detail).not.toHaveProperty("setup");
     expect(readFileSync(out.detail.log, "utf8")).toBe("setup as tests\nchecked\n");
+  });
+
+  test("setup sees the check's TMPDIR, the one the check gets", () => {
+    w = makeWorld({ checks: { tests: 'echo "$TMPDIR"' } });
+    const tree = w.build({ "ok.txt": "ok\n" });
+    const out = runCheck(withSetup('echo "$TMPDIR"; test -d "$TMPDIR"'), req(tree));
+    expect(out.ok).toBe(true);
+    const [a, b] = readFileSync(out.detail.log, "utf8").trim().split("\n");
+    expect(a).toBe(b!);
+    expect(a!.startsWith(`${w.ctx.paths.checkout("issue-1", tree.slice(0, 7))}/`)).toBe(true);
   });
 
   test("a failing setup fails the check without running it: setup: false, the log ends with why", () => {

@@ -53,7 +53,8 @@ const NAMES_HOME = new Set(["FLAIWHEEL_REPO", "FLAIWHEEL_HOME"]);
 
 /**
  * The run's env (SPEC §10.3): the user's env as is, nothing removed but what names the home, plus
- * `FLAIWHEEL_STATE`, `RUN`, `ISSUE`, `BRIEF`, `OUT`, and the shim first on PATH. (The claude adapter removes the
+ * `FLAIWHEEL_STATE`, `RUN`, `ISSUE`, `BRIEF`, `OUT`, the shim first on PATH, and `TMPDIR`, `TMP` and `TEMP` set to the
+ * run's `tmp/` over the user's, for every harness. (The claude adapter removes the
  * calling session's `CLAUDECODE` / `CLAUDE_CODE_*` itself.)
  */
 export function runEnv(rt: Runtime, ctx: IssueContext, run: string): Record<string, string> {
@@ -68,6 +69,9 @@ export function runEnv(rt: Runtime, ctx: IssueContext, run: string): Record<stri
     FLAIWHEEL_BRIEF: p.brief,
     FLAIWHEEL_OUT: p.out,
     PATH: `${p.bin}:${env.PATH ?? "/usr/bin:/bin"}`,
+    TMPDIR: p.tmp,
+    TMP: p.tmp,
+    TEMP: p.tmp,
   };
 }
 
@@ -158,6 +162,8 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     // a copy at the branch head, or at the base when the issue has no branch yet (SPEC §10.1)
     if (workspace === "worktree") cwd = ensureIssueWorktree(ctx);
     else cwd = makeCopy(ctx, r.run, baseValue(h) ?? baseRef(ctx)).cwd;
+    // the run's TMPDIR, before setup and the harness use it; kept after the run
+    ensureDir(p.tmp);
     // repo.yaml's `setup:` before anything runs in it (ruling R19): a failure is recorded and said, the run still launches
     const setup = setupTree(ctx, r.run, cwd, runEnv(rt, ctx, r.run));
 
