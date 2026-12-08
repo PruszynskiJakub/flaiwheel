@@ -1,7 +1,7 @@
 name: release
 
 # Publishes @pruszynskijakub/flaiwheel to GitHub Packages when a v* tag is pushed.
-# The tag must equal v<package.json version>; typecheck and test:local must pass first.
+# The tag must equal v<package.json version>; test:local (with the typecheck) and test:e2e must pass first.
 
 on:
   push:
@@ -14,6 +14,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -38,6 +39,7 @@ jobs:
           git config --global init.defaultBranch main
       - run: bun install --frozen-lockfile
       - run: bun run test:local
+      - run: bun run test:e2e
       - run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
