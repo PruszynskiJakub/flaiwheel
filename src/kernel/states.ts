@@ -7,6 +7,7 @@ import type { PredicateInputs } from "../vocab/index.ts";
 import {
   escalationApprovedFor,
   last,
+  isUnlisted,
   latestObserved,
   questions,
   runPhase,
@@ -81,7 +82,8 @@ export interface Analysis {
 /** What `if:` conditions read: the issue's labels, the branch's changed paths and size, the policy. */
 export function inputsOf(h: History, graph: FlatGraph): PredicateInputs {
   const inputs: PredicateInputs = { policy: graph.policy, extends: graph.extends ?? [] };
-  const issue = latestObserved(h, OBSERVED.issue)?.data.value;
+  // the latest value with the issue's fields: `{ listed: false }` (it left the list) carries none
+  const issue = [...(h.observed.get(OBSERVED.issue) ?? [])].reverse().find((e) => !isUnlisted(e.data.value))?.data.value;
   if (issue !== null && typeof issue === "object" && !Array.isArray(issue)) {
     const labels = (issue as Record<string, unknown>).labels;
     if (Array.isArray(labels) && labels.every((l) => typeof l === "string")) inputs.labels = labels as string[];

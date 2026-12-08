@@ -15,6 +15,7 @@ import {
   last,
   lastApprovedEscalation,
   latestObserved,
+  leftTheList,
   openEscalation,
   questions,
   readHistory,
@@ -454,6 +455,10 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Act
     const g = graph.goals.find((x) => x.name === d);
     if (g && ownEvidenceHolds(a, g)) return [{ kind: "close", reason: d }];
   }
+
+  // the issue left the tracker's list (closed or unassigned on GitHub, its file gone): after a done goal, so a merge
+  // whose `Closes #<n>` closed the issue still closes by the done goal; before an escalation and fixed behaviour (rebuild-rulings R18)
+  if (leftTheList(h)) return [{ kind: "close", reason: "withdrawn" }];
 
   // an escalation decided: rejected closes; approved resets (derived from the journal)
   if (escalationDecision(h)?.data.verdict === "reject") return [{ kind: "close", reason: "abandoned" }];

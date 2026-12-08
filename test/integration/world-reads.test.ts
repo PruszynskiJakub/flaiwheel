@@ -37,10 +37,18 @@ describe("issue", () => {
   test("listing for intake: the issues, and malformed issues as errors", () => {
     w.tracker.write(2, { title: "Make it purple" });
     writeFileSync(join(w.tracker.dir, "3.json"), "[]");
-    const l = listIssues(w.ctx);
+    const { listings: l, whole } = listIssues(w.ctx);
+    expect(whole).toBe(true);
     expect(l[0]).toEqual({ ok: true, issue: { number: 1, title: "Add ok file", body: "Please add ok.txt.", labels: ["flaiwheel"], assignee: "you" } });
     expect(l[1]).toMatchObject({ ok: true, issue: { number: 2, labels: [], assignee: null } });
     expect(l[2]).toMatchObject({ ok: false, number: 3 });
+  });
+
+  test("a whole list: the folder read is whole (a malformed file is in it); no folder is not (R18)", () => {
+    rmSync(w.tracker.path(1));
+    expect(listIssues(w.ctx)).toEqual({ listings: [], whole: true });
+    rmSync(w.tracker.dir, { recursive: true });
+    expect(listIssues(w.ctx)).toEqual({ listings: [], whole: false });
   });
 });
 

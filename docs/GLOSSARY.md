@@ -47,6 +47,7 @@ Every goal is made true in exactly one of five ways, and the keyword says which.
 | **skill** | A method an AI follows, named by a goal as a hint and loaded by its harness; it never changes where a run works or what it delivers. |
 | **brief** | What a run is told when it starts: its goal, the files to read, the files to deliver and the rules. |
 | **tick** | One pass of flaiwheel over every open issue: look at the world, decide, act, launch. |
+| **withdrawn** | How an issue ends when it leaves the tracker's list before it is done: you closed it or unassigned yourself on GitHub, or deleted its file on the local tracker. A run still going is stopped; the PR and branch are left as they are. Putting the issue back on the list doesn't start it again: open a new one. |
 
 ## Tracker, forge and remote
 

@@ -82,6 +82,46 @@ describe("github tracker: list (R11)", () => {
   });
 });
 
+describe("github tracker: a whole list (R18: an issue that left the list)", () => {
+  test("a successful list is whole: an issue closed or unassigned since is missing from it", () => {
+    expect(t.whole()).toBe(false); // before any list
+    t.list();
+    expect(t.whole()).toBe(true);
+    fake.update((s) => {
+      s.issues.find((i) => i.number === 1)!.state = "CLOSED";
+      s.issues.find((i) => i.number === 6)!.assignees = ["bob"];
+    });
+    const next = new GithubTracker("you/home", makeGh(fake.env), "you");
+    expect(next.list()).toEqual([]);
+    expect(next.whole()).toBe(true);
+  });
+
+  test("gh's failure: no list, not whole (nothing is taken as gone)", () => {
+    fake.update((s) => s.failures.push({ match: "issue list", stderr: "HTTP 502: Bad gateway" }));
+    expect(() => t.list()).toThrow(/HTTP 502/);
+    expect(t.whole()).toBe(false);
+  });
+
+  test("a list at the limit may be cut short: not whole", () => {
+    fake.update((s) => {
+      s.issues = Array.from({ length: 1000 }, (_, i) => fakeIssue(i + 1, { assignees: ["you"] }));
+    });
+    expect(t.list()).toHaveLength(1000);
+    expect(t.whole()).toBe(false);
+  });
+
+  test("an entry with no number can't say which issue it is: not whole; a malformed entry with its number is", () => {
+    const stub = (canned: unknown[]): GithubTracker =>
+      new GithubTracker("you/home", { bin: "stub", run: () => "", json: <T>() => canned as T, graphql: <T>() => ({}) as T }, "you");
+    const noNumber = stub([{ title: "No number" }]);
+    noNumber.list();
+    expect(noNumber.whole()).toBe(false);
+    const numbered = stub([{ number: 10, title: 42 }]);
+    expect(numbered.list()).toMatchObject([{ ok: false, number: 10 }]);
+    expect(numbered.whole()).toBe(true);
+  });
+});
+
 describe("github tracker: read and get", () => {
   test("any issue by number: closed, someone else's, nobody's; assignee the owner when among them, else the first", () => {
     expect(t.get(2)).toMatchObject({ number: 2, title: "Not mine", assignee: "bob" });

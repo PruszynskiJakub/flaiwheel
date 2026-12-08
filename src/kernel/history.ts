@@ -199,6 +199,19 @@ export function latestObserved(h: History, name: string): EntryOf<"observed"> | 
   return last(h.observed.get(name));
 }
 
+/** The `observed issue` value the runtime writes when a known issue is missing from a whole tracker list (SPEC §12 step 1). */
+export const UNLISTED = { listed: false } as const;
+
+/** Whether an `observed issue` value says the issue left the tracker's list (`{ listed: false }`). */
+export function isUnlisted(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && (value as { listed?: unknown }).listed === false;
+}
+
+/** Whether the issue's latest `observed issue` says it left the tracker's list: it closes `withdrawn` (SPEC §7.3). */
+export function leftTheList(h: History): boolean {
+  return isUnlisted(latestObserved(h, OBSERVED.issue)?.data.value);
+}
+
 /**
  * A run's phase as the journal shows it: `planned` (run.planned, nothing after), `live` (run.started, no end),
  * `ended` (run.ended, run.crashed or run.stopped; how is `r.end`). What only the state folder knows about a run (its

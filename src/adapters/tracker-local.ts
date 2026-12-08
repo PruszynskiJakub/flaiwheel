@@ -26,15 +26,28 @@ export class LocalTracker implements Tracker {
     return join(this.dir, `${n}.json`);
   }
 
-  /** Every issue file, by number, malformed ones included as errors. */
+  private listedWhole = false;
+
+  /**
+   * Every issue file, by number, malformed ones included as errors (a malformed file is there: not gone). No folder
+   * lists nothing and is not a whole list: a folder gone or misnamed withdraws nothing.
+   */
   list(): TrackerRead[] {
+    this.listedWhole = false;
     if (!existsSync(this.dir)) return [];
-    return readdirSync(this.dir)
+    const out = readdirSync(this.dir)
       .map((f) => FILE_RE.exec(f))
       .filter((m): m is RegExpExecArray => m !== null)
       .map((m) => Number(m[1]))
       .sort((a, b) => a - b)
       .map((n) => this.read(n)!);
+    this.listedWhole = true;
+    return out;
+  }
+
+  /** Whether the latest `list()` read the folder: an issue whose file is not in it is gone (SPEC §12 step 1). */
+  whole(): boolean {
+    return this.listedWhole;
   }
 
   /** One issue; undefined when there is no file. */

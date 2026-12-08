@@ -670,6 +670,68 @@ describe("§7.3 one step", () => {
   });
 });
 
+describe("§7.3 withdrawn: the issue left the tracker's list (rebuild-rulings R18)", () => {
+  const unlisted = (s: Sim) => s.add("observed", "world", { name: "issue", key: "1", value: { listed: false } });
+
+  test("observed issue { listed: false } closes withdrawn, mid-story; closed, it steps to nothing", () => {
+    const s = new Sim(story());
+    s.start();
+    s.tick();
+    s.tick();
+    expect(names(s.step())).toEqual([]); // waiting spec-approved
+    unlisted(s);
+    expect(s.step()).toEqual([{ kind: "close", reason: "withdrawn" }]);
+    s.exec(s.step()[0]!);
+    expect(s.step()).toEqual([]);
+  });
+
+  test("withdrawn while a run is live: the close alone (the runtime stops the run)", () => {
+    const s = atCode();
+    started(s, "issue-1-r9", "review");
+    unlisted(s);
+    expect(s.step()).toEqual([{ kind: "close", reason: "withdrawn" }]);
+  });
+
+  test("withdrawn closes while an escalation is open, before a rejected one closes abandoned", () => {
+    const s = atReadyApproved();
+    s.failDoor.ready = "the forge said no";
+    s.approve("ready-approved");
+    s.settle();
+    expect(names(s.step())).toEqual([]); // escalation open
+    unlisted(s);
+    expect(s.step()).toEqual([{ kind: "close", reason: "withdrawn" }]);
+    s.reject("escalation", "not worth it");
+    expect(s.step()).toEqual([{ kind: "close", reason: "withdrawn" }]);
+  });
+
+  test("a done goal holding wins: a merge whose `Closes #1` took the issue off the list closes merged", () => {
+    const s = atReadyCrossed();
+    s.merge();
+    unlisted(s);
+    s.observe();
+    expect(s.step()).toEqual([{ kind: "close", reason: "merged" }]);
+  });
+
+  test("not without the fact: a known issue whose labels or assignee changed (or a list that wasn't whole) doesn't close", () => {
+    const s = new Sim(story());
+    s.start();
+    s.tick();
+    s.add("observed", "world", { name: "issue", key: "1", value: { labels: ["flaiwheel"], assignee: "bob" } });
+    expect(s.step().some((a) => a.kind === "close")).toBe(false);
+  });
+
+  test("listed again before the close: the latest value counts, nothing closes; if: reads the labels past { listed: false }", () => {
+    const guarded = { ...hotfixGraph(), policy: "guarded", if: ["not labels(skip)"] };
+    const s = new Sim(guarded);
+    s.labels = ["flaiwheel", "hotfix"];
+    s.start();
+    unlisted(s);
+    expect(s.step()).toEqual([{ kind: "close", reason: "withdrawn" }]);
+    s.add("observed", "world", { name: "issue", key: "1", value: { labels: ["flaiwheel", "hotfix"], assignee: "you" } });
+    expect(names(s.step())).toEqual(["plan_run code"]);
+  });
+});
+
 describe("§7.4 record_evidence: what each delivered key makes", () => {
   test("files only: version.text is the file's hash from run.ended.files; agent evidence names its run", () => {
     const s = new Sim(story());

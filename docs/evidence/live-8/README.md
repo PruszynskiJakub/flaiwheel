@@ -52,6 +52,7 @@ R14, R15, R16 and R17 all behave as ruled on real GitHub, and gh calls dropped a
    - Every base move still writes `observed base` for them (issue-11:9-13, issue-12:9-13).
    - The cause is in `src/runtime/tick.ts` `observe()`: a known issue missing from the open list only watches its base ("an issue whose file is gone still watches its base"). Its issue state is never read.
    - SPEC §12 step 1 says nothing about a known issue leaving the list. This looks like a spec gap for NOTES.md.
+   - Settled by ruling R18 ([rebuild-rulings.md](../../wiki/decisions/rebuild-rulings.md)): such an issue now closes `withdrawn`.
 2. **Possible spec question.** An abandoned issue leaves its draft PR open on GitHub (#19). That is consistent with R16 and the kept note, but no one is told the PR is still open.
 3. **Minor costs:**
    - mark-ready on a draft still costs 2 calls (`pr edit` then `pr ready`), as the integrator noted.
