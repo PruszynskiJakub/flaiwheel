@@ -107,10 +107,17 @@ function readingLines(s: RunState, files: Readonly<Record<string, string>>): str
   }
   if (has("findings.md") && s.findings.length > 0) {
     const ids = s.findings.map((f) => f.fid);
-    const list = `${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ", …" : ""}`;
+    const notes = s.findings.filter((f) => !f.blocking).map((f) => f.fid);
+    const listOf = (xs: string[]) => `${xs.slice(0, 5).join(", ")}${xs.length > 5 ? ", …" : ""}`;
+    const list = listOf(ids);
     if (s.goal?.delivers?.findings) {
       const what = ids.length === 1 ? "resolve it if this diff fixes it, don't raise it again" : "resolve each this diff fixes, don't raise them again";
       add("findings.md", `findings.md: ${plural(ids.length, "open finding")} (${list}); ${what}.`);
+    } else if (notes.length > 0 && s.goal?.delivers?.files?.includes("pr.md")) {
+      // the PR body names the open notes, so a person reads them (SPEC §10.2)
+      add("findings.md", `findings.md: ${plural(notes.length, "open note")} (${listOf(notes)}); list each in pr.md under \`## Open notes\`, one line each: id, title, the diff it was raised at; no open note, no section.`);
+    } else if (notes.length === ids.length) {
+      add("findings.md", `findings.md: ${plural(ids.length, "open note")} (${list}); a note need not be fixed.`);
     } else {
       add("findings.md", `findings.md: ${plural(ids.length, "open finding")} (${list}); fix each blocking one.`);
     }

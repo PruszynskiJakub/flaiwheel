@@ -7,7 +7,8 @@ Use the flaiwheel:flaiwheel-build skill.
 
 Then read, in this order, from <state>/runs/issue-1-r5/inputs/:
 1. rework.md: what sent this back (PR comment c1); deal with each first.
-2. The spec: <state>/runs/issue-1-r1/out/spec.md.
+2. findings.md: 1 open note (F1); a note need not be fixed.
+3. The spec: <state>/runs/issue-1-r1/out/spec.md.
 More if you need it: issue.md (the issue), history.md (4 earlier runs), repo.md (checks, docs, full ids), status.md (the goal graph).
 
 ## Rework

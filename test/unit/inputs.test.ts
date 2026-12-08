@@ -82,10 +82,18 @@ describe("inputs: which files are written for which run", () => {
     expect(inputFiles(stateFor("story", "review"))["findings.md"]).toContain("None is open.");
   });
 
-  test("findings.md for another run only while a blocking finding is open", () => {
+  test("findings.md for another run while any finding, blocking or note, is open", () => {
     const note = { fid: "F1", blocking: false, title: "a note", diff: SHA("d") };
-    expect(hasFindings(stateFor("story", "description", { findings: [note] }))).toBe(false);
+    expect(hasFindings(stateFor("story", "description", { findings: [note] }))).toBe(true);
     expect(hasFindings(stateFor("story", "code", { findings: [{ ...note, blocking: true }] }))).toBe(true);
+    expect(hasFindings(stateFor("story", "description"))).toBe(false);
+  });
+
+  test("a description run with one open note gets findings.md listing it; with none open, no findings.md", () => {
+    const note = { fid: "F2", blocking: false, title: "README.md: slugify is not mentioned", diff: SHA("d"), run: "issue-1-r3" };
+    const f = inputFiles(stateFor("story", "description", { findings: [note] }))["findings.md"];
+    expect(f).toContain(`- F2 (note), raised by issue-1-r3 at diff ${SHA("d")}:\n  README.md: slugify is not mentioned\n`);
+    expect(names(stateFor("story", "description"))).not.toContain("findings.md");
   });
 
   test("rework.md for a round with a cause, answers.md with questions, do.md past 600 bytes", () => {

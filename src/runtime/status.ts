@@ -2,10 +2,13 @@
  * `flaiwheel status` (SPEC §11): every issue with its policy and state, or one issue's goal graph in graph
  * order with each goal's state and what it rests on, the reason for each run, and what waits for the owner.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   branchValue,
   goalStates,
   openEscalation,
+  openFindings,
   readHistory,
   reworkCount,
   runPhase,
@@ -18,7 +21,7 @@ import { deliveredOf, DOORS, OBSERVATIONS } from "../vocab/index.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { openNotesAt, versionsText, withOpenNotes } from "./summary.ts";
-import { openQuestion } from "./waiting.ts";
+import { notesText, openQuestion, ownerApproveWaits } from "./waiting.ts";
 
 export function renderIssues(rt: Runtime): string {
   const rows = knownIssues(rt.paths).map((s) => {
@@ -198,7 +201,10 @@ export function renderStatus(rt: Runtime, issue: string, opts: { forAgent?: bool
   if (differs) out.push(`  ${differs}`);
   out.push("");
   const w = Math.max(16, ...graph.goals.map((g) => g.name.length + 2));
-  for (const [name, s] of goalStates(entries, graph)) out.push(`  ${name.padEnd(w)}${goalDetail(rt, issue, entries, h, graph, s)}`);
+  const states = goalStates(entries, graph);
+  for (const [name, s] of states) out.push(`  ${name.padEnd(w)}${goalDetail(rt, issue, entries, h, graph, s)}`);
+  const notes = ownerApproveWaits(states) ? openFindings(h).filter((f) => !f.data.blocking).map((f) => f.data.fid) : [];
+  if (notes.length > 0) out.push(`  ${"notes".padEnd(w)}${notesText(notes)} (${notes.join(", ")}): read ${findingsPath(rt, h) ?? `flaiwheel journal ${issue}`}`);
   const esc = openEscalation(h);
   if (esc) {
     const reason = esc.data.reason.split(": ")[0];
@@ -207,6 +213,15 @@ export function renderStatus(rt: Runtime, issue: string, opts: { forAgent?: bool
   const q = openQuestion(h);
   if (q) out.push(`  ${"question".padEnd(w)}⏸ ${q.run} asks ${JSON.stringify(q.question)} -> flaiwheel answer ${issue} <text>`);
   return (opts.forAgent ? out.map((l) => l.replace(/ -> flaiwheel .*$/, "")) : out).join("\n");
+}
+
+/** The newest run's `findings.md`, where the open findings are listed with their titles; none if no run got one. */
+function findingsPath(rt: Runtime, h: History): string | undefined {
+  for (const r of [...h.runs].reverse()) {
+    const p = join(rt.paths.run(r.run).inputs, "findings.md");
+    if (existsSync(p)) return p;
+  }
+  return undefined;
 }
 
 /** `status <issue> --json`: the issue and its goals with state, versions, blockers and why each is due. */

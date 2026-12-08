@@ -170,10 +170,10 @@ describe("brief and input-folder snapshots, one per built-in goal (70-character 
     matchSnapshots(w, { answer: "issue-1-r1" });
   }, 60_000);
 
-  test("a PR comment's round: code's rework, and the review of the reworked diff with two skills and a finding", () => {
+  test("a PR comment's round: the description with an open note, code's rework, and the review of the reworked diff with two skills and a finding", () => {
     w = commentRound();
     expect(w.entries().filter((e) => e.kind === "run.started").map((e) => (e.data as { goal: string }).goal)).toEqual(["spec", "code", "review", "description", "code", "review"]);
-    matchSnapshots(w, { "code-rework": "issue-1-r5", "review-round-2": "issue-1-r6" });
+    matchSnapshots(w, { "description-notes": "issue-1-r4", "code-rework": "issue-1-r5", "review-round-2": "issue-1-r6" });
   }, 120_000);
 });
 
