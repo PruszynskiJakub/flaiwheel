@@ -4,13 +4,16 @@
  * `findings.json` becomes `finding.raised` / `finding.resolved` (author the run, at the run's diff), then
  * `run.ended` carries each delivered file's sha256. A file the goal doesn't name is ignored.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentCommand } from "../../src/runtime/agent.ts";
 import { issueContext, openRuntime, type Runtime } from "../../src/runtime/repo.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: World;
 afterEach(() => w.cleanup());

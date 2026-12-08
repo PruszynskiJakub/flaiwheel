@@ -3,7 +3,7 @@
  * the marker, keys and bodies rewritten keeping it, ready and back, the state GitHub gives, review threads as PR
  * comments, the world's side refused, reads cached per instance. Then the doors over it, as a tick crosses them.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRANCHES_PER_QUERY, GithubForge, parseMarker, withMarker } from "../../src/adapters/forge-github.ts";
@@ -16,6 +16,8 @@ import { readPrMerged } from "../../src/vocab/observe/pr-merged.io.ts";
 import { fakeGh, fakePr, type FakeGh } from "../helpers/fake-gh.ts";
 import { makeDoorWorld, type DoorWorld } from "../helpers/git-repo.ts";
 import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let fake: FakeGh;
 afterEach(() => {
@@ -394,7 +396,7 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
     expect(same.data.result).toEqual({ summary: `PR #1 already at ${t2}`, pr: 1, tree: t2 });
     expect(fake.state().prs).toHaveLength(1);
     expect(forge().read(1)!.keys).toEqual(["issue-1/pr/1", "issue-1/pr/2"]);
-  }, SPAWNING);
+  });
 
   test("open-pr replay after a crash between the effect and the journal: one PR, finished from what is on GitHub", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -402,7 +404,7 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
     const [rep] = await replay();
     expect(rep!.data).toMatchObject({ key: "issue-1/pr/1", ok: true, replayed: true, result: { pr: 1, opened: true } });
     expect(fake.state().prs).toHaveLength(1);
-  }, SPAWNING);
+  });
 
   test("mark-ready and its undo: gh pr ready, --undo; replays find the PR ready or a draft", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -422,7 +424,7 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
     const [rep] = await replay();
     expect(rep!.data).toMatchObject({ key: "issue-1/ready/3", ok: true, replayed: true });
     expect(fake.calls().filter((c) => c.args[1] === "ready").length).toBe(n);
-  }, SPAWNING);
+  });
 
   test("mark-ready on a PR someone merged on GitHub fails; pr-merged observes the merge", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -433,7 +435,7 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
     const fin = await cross(ready(1));
     expect(fin.data).toMatchObject({ ok: false, result: { error: "PR #1 is merged" } });
     expect(readPrMerged(ctxNow())).toMatchObject({ key: "1", value: "merged" });
-  }, SPAWNING);
+  });
 
   test("pr-comments-resolved observes unresolved review threads, and none once resolved on GitHub", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -447,5 +449,5 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
       s.prs[0]!.threads[0]!.isResolved = true;
     });
     expect(readPrComments(ctxNow())).toMatchObject({ key: "1", value: { open: [] } });
-  }, SPAWNING);
+  });
 });

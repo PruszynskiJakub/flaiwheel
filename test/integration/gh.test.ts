@@ -14,9 +14,12 @@ import type { GithubTracker } from "../../src/adapters/tracker-github.ts";
 import type { RepoContext } from "../../src/runtime/context.ts";
 import { RepoFile } from "../../src/schema/index.ts";
 import { git } from "../../src/util/git.ts";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { GhError, ghBin, makeGh, maskTokens } from "../../src/adapters/gh.ts";
 import { fakeGh, fakeIssue, fakePr, type FakeGh } from "../helpers/fake-gh.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let fake: FakeGh;
 

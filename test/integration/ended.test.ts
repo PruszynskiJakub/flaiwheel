@@ -3,12 +3,15 @@
  * never killed; one still there after it is killed; nothing is left either way. The waits yield to the event loop,
  * so a child of this very process is reaped (an unreaped zombie would still hold its group).
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { readHistory } from "../../src/kernel/history.ts";
 import { stopEndedRunsGently } from "../../src/runtime/ended.ts";
 import { issueContext, openRuntime, type Runtime } from "../../src/runtime/repo.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: World;
 afterEach(() => w.cleanup());
