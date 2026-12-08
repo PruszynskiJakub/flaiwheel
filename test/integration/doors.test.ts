@@ -305,7 +305,7 @@ describe("update-branch (SPEC §8)", () => {
     const [, fin] = await cross(w.ctx, updateBranch(1, base));
     expect(fin.data).toMatchObject({ ok: true, replayed: false, versions: { code: tree, base, tree } });
     expect(fin.data.result).toEqual({ summary: `already contains ${base}`, base, tree, merged: false });
-  });
+  }, SPAWNING);
 
   test("already contains the base, by the effect (not the lookup): nothing is pushed", async () => {
     const base = w.remote.head("main")!;
@@ -316,7 +316,7 @@ describe("update-branch (SPEC §8)", () => {
     expect(fin.data).toMatchObject({ ok: true, versions: { tree: t2, base } });
     expect(fin.data.result).toEqual({ summary: `already contains ${base}`, base, tree: t2, merged: false });
     expect(w.remote.head("story/issue-1")).toBe(pushed);
-  });
+  }, SPAWNING);
 
   test("a merge over commits the remote lacks fails without merging or pushing", async () => {
     const pushed = w.remote.head("story/issue-1");
@@ -327,7 +327,7 @@ describe("update-branch (SPEC §8)", () => {
     expect(fin.data).toMatchObject({ ok: false, result: { error: "story/issue-1 has commits open-pr has not pushed" } });
     expect(w.branchHead()).toBe(head);
     expect(w.remote.head("story/issue-1")).toBe(pushed);
-  });
+  }, SPAWNING);
 
   test("a clean merge: the branch gets the base, is pushed, and the new tree is in the versions", async () => {
     const t1 = w.branchTree();
@@ -351,7 +351,7 @@ describe("update-branch (SPEC §8)", () => {
     const [, fin] = await cross(w.ctx, updateBranch(2, c2));
     expect(fin.data.ok).toBe(true);
     expect(git(["log", "-1", "--format=%an <%ae>|%cn <%ce>", "refs/heads/story/issue-1"], { cwd: w.repo })).toBe("Ada Owner <ada@example.com>|Ada Owner <ada@example.com>");
-  });
+  }, SPAWNING);
 
   test("a conflict: the merge is aborted and the door fails with the conflicted paths", async () => {
     const head = w.branchHead();
@@ -366,7 +366,7 @@ describe("update-branch (SPEC §8)", () => {
     expect(w.branchTree()).toBe(t1);
     expect(gitRaw(["status", "--porcelain"], { cwd: w.worktree() }).stdout).toBe("");
     expect(existsSync(join(w.repo, ".git", "worktrees", "issue-1", "MERGE_HEAD"))).toBe(false);
-  });
+  }, SPAWNING);
 
   test("replay after a crash between the merge and the journal", async () => {
     const c2 = w.remote.commitOnBase("main", { "other.txt": "x" }, "base moves");
