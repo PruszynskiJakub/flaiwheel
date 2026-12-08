@@ -7,7 +7,7 @@
  * |---------------|--------------------------------------------------------------------------------------|
  * | `issue.md`    | every run                                                                            |
  * | `rework.md`   | a rework, retry or rejection; a run reviewing a diff a rework produced (its causes)  |
- * | `findings.md` | a goal with `findings: true`; any run with open blocking findings to fix             |
+ * | `findings.md` | a goal with `findings: true`; any run with open findings (blocking or notes)         |
  * | `history.md`  | a run with earlier runs                                                              |
  * | `answers.md`  | an issue with questions                                                              |
  * | `diff.patch`  | a copy run `on:` code                                                                |
@@ -565,8 +565,8 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
 // ---------------------------------------------------------------------------------------------------------------
 // The files (pure).
 
-/** Whether a run gets `findings.md`: a findings goal always; any other run when a blocking finding is open. */
-export const hasFindings = (s: RunState) => s.goal?.delivers?.findings === true || s.findings.some((f) => f.blocking);
+/** Whether a run gets `findings.md`: a findings goal always; any other run when a finding, blocking or note, is open. */
+export const hasFindings = (s: RunState) => s.goal?.delivers?.findings === true || s.findings.length > 0;
 /** Whether a run gets `rework.md`. */
 export const hasRework = (s: RunState) => s.causes.length > 0 || s.reReview !== undefined;
 

@@ -291,6 +291,26 @@ describe("brief: the reading order", () => {
     expect(textOf(stateFor("story", "description"))).toContain("1. diff.patch: the diff against the base.");
   });
 
+  test("the description run with open notes: list them in pr.md under ## Open notes, none, no section", () => {
+    const findings = [
+      { fid: "F1", blocking: false, title: "README.md: slugify is not mentioned", diff: SHA("d") },
+      { fid: "F3", blocking: false, title: "a long name", diff: SHA("e") },
+    ];
+    const t = textOf(stateFor("story", "description", { findings }));
+    expect(t).toContain(
+      "findings.md: 2 open notes (F1, F3); list each in pr.md under `## Open notes`, one line each: id, title, the diff it was raised at; no open note, no section.",
+    );
+    expect(t).not.toContain("fix each blocking one");
+  });
+
+  test("a code run with only notes is not told to fix a blocking one", () => {
+    const t = textOf(stateFor("story", "code", { findings: [{ fid: "F1", blocking: false, title: "a note", diff: SHA("d") }] }));
+    expect(t).toContain("findings.md: 1 open note (F1); a note need not be fixed.");
+    expect(t).not.toContain("fix each blocking one");
+    const both = textOf(stateFor("story", "code", { findings: [{ fid: "F1", blocking: false, title: "a", diff: SHA("d") }, { fid: "F2", blocking: true, title: "b", diff: SHA("d") }] }));
+    expect(both).toContain("findings.md: 2 open findings (F1, F2); fix each blocking one.");
+  });
+
   test("a first review lists findings.md under More, none open", () => {
     expect(textOf(stateFor("story", "review"))).toContain("findings.md (none open)");
   });
