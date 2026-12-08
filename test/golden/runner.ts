@@ -13,6 +13,7 @@ import { readJournal } from "../../src/journal/index.ts";
 import { authorRun, isIssueId, RunId } from "../../src/schema/index.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git, gitRaw } from "../../src/util/git.ts";
+import { HOME_GITCONFIG } from "../helpers/cli-world.ts";
 import { REPO } from "../helpers/load.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 import { Normalizer } from "./normalize.ts";
@@ -138,6 +139,7 @@ export function runScenario(dir: string): GoldenResult {
   const tracker = new LocalTracker(join(repo, "issues"));
   for (const [n, i] of Object.entries(scenario.issues ?? DEFAULT_ISSUES)) tracker.write(Number(n), Issue.parse(i));
 
+  writeFileSync(join(root, ".gitconfig"), HOME_GITCONFIG); // an identity for a script's own git (cli-world.ts)
   let offset = 0;
   const env = (extra: Record<string, string> = {}): Record<string, string> => {
     const e: Record<string, string> = {};
