@@ -357,11 +357,18 @@ describe("time stop (GOLDENS 8)", () => {
 });
 
 describe("reconcile (SPEC §12 step 2)", () => {
+  /**
+   * A script step that marks when it is inside its `sleep`: after it printed `$ …` to the tick. Killing the tick before
+   * that print breaks the pipe the print then writes to, and the script dies with it (a crash a loaded CI runner hit).
+   */
+  const SLEEP_MARKED = { sh: 'touch "$HOME/sleeping"; sleep 60' };
+
   async function killTickMidRun(world: CliWorld, run: string): Promise<number> {
     const proc = Bun.spawn([process.execPath, CLI, "tick"], { cwd: world.repo, env: world.env(), stdout: "ignore", stderr: "ignore" });
     const pidFile = `${world.state}/runs/${run}/pid`;
-    for (let i = 0; i < 200 && !existsSync(pidFile); i++) await Bun.sleep(50);
-    await Bun.sleep(300); // the script's `sh` step is running
+    const sleeping = join(world.root, "sleeping");
+    for (let i = 0; i < 400 && !existsSync(sleeping); i++) await Bun.sleep(50);
+    expect(existsSync(sleeping)).toBe(true);
     expect(world.kinds().at(-1)).toBe("run.started");
     proc.kill("SIGKILL");
     await proc.exited;
@@ -369,7 +376,7 @@ describe("reconcile (SPEC §12 step 2)", () => {
   }
 
   test("a live run whose process is gone without run.ended (the tick died mid-run) is a crash, retried", async () => {
-    w = new CliWorld({ agents: { ...HAPPY, code: [[{ sh: "sleep 60" }], CODE_RUN] } });
+    w = new CliWorld({ agents: { ...HAPPY, code: [[SLEEP_MARKED], CODE_RUN] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const pid = await killTickMidRun(w, "issue-1-r2");
@@ -386,7 +393,7 @@ describe("reconcile (SPEC §12 step 2)", () => {
   }, 60_000);
 
   test("a live run past the time limit is killed and stopped by the next tick", async () => {
-    w = new CliWorld({ policies: { "story.yaml": "policy: story\nextends: story\nlimits: { time: 2s }\n" }, agents: { ...HAPPY, code: [[{ sh: "sleep 60" }]] } });
+    w = new CliWorld({ policies: { "story.yaml": "policy: story\nextends: story\nlimits: { time: 2s }\n" }, agents: { ...HAPPY, code: [[SLEEP_MARKED]] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const pid = await killTickMidRun(w, "issue-1-r2");
