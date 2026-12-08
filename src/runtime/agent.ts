@@ -40,6 +40,8 @@ export function agentCommand(rt: Runtime, run: string, command: string, args: Ag
   const info = readHistory(ctx.journal.entries).runById.get(run);
   if (!info || runPhase(info) !== "live") return refused(`refused: ${run} is not a live run`);
   try {
+    // a check runs once, outside the retry: a conflict only redoes its evidence append (SPEC §9)
+    if (command === "check") return check(rt, ctx, info, args.positional[0], args.positional.slice(1));
     return withRetry(ctx, () => dispatch(rt, ctx, info, command, args));
   } finally {
     // the run's work stops at its end: once `run.ended` is in the journal a claude run's process tree is killed,
@@ -95,8 +97,6 @@ function dispatch(rt: Runtime, ctx: IssueContext, info: RunInfo, command: string
       const e = ctx.journal.append(author, { kind: "question.asked", data: { question }, run });
       return ok(`asked (${e.id}); now end with \`flaiwheel end waiting\``);
     }
-    case "check":
-      return check(rt, ctx, info, first, rest);
   }
   return failed(`unknown command: ${command}`, 2);
 }
@@ -131,7 +131,11 @@ function endOk(ctx: IssueContext, info: RunInfo, note: string | undefined): Comm
   const names = goal ? deliveredFiles(goal) : [];
   const bytes = readDelivered(outDir, names);
   const h = readHistory(ctx.journal.entries);
-  const open = new Set(openFindings(h).map((f) => f.data.fid));
+  // a retry after a JournalConflict sees the finding entries this run already wrote: decide as before them, and
+  // skip them below, so none is written twice and a fid the run itself resolved still counts as open
+  const own = ctx.journal.entries.filter((e) => e.run === run && (e.kind === "finding.raised" || e.kind === "finding.resolved"));
+  const before = own[0] ? own[0].seq - 1 : Infinity;
+  const open = new Set(openFindings(h, before).map((f) => f.data.fid));
   const problems = goal ? checkDelivered(goal, bytes, { openFids: open }) : [];
   if (problems.length > 0) return { code: 3, out: [], err: problems.map((p) => refusalLine(join(outDir, p.file), p)) };
 
@@ -139,9 +143,10 @@ function endOk(ctx: IssueContext, info: RunInfo, note: string | undefined): Comm
   if (goal?.delivers?.findings) {
     const parsed = parseFindings(bytes[FINDINGS_FILE], open);
     if (parsed.ok) {
-      const entries = findingsEntries(parsed.value, { nextFid: nextFid(h.raised.map((f) => f.data.fid)), diff: startDiff(ctx, info, goal), open });
-      for (const e of entries) {
-        ctx.journal.append(author, { ...e, run } as Parameters<typeof ctx.journal.append>[1]);
+      const fids = h.raised.filter((f) => f.seq <= before).map((f) => f.data.fid);
+      const entries = findingsEntries(parsed.value, { nextFid: nextFid(fids), diff: startDiff(ctx, info, goal), open });
+      for (const [i, e] of entries.entries()) {
+        if (i >= own.length) ctx.journal.append(author, { ...e, run } as Parameters<typeof ctx.journal.append>[1]);
         lines.push(e.kind === "finding.raised" ? `raised ${e.data.fid} (${e.data.blocking ? "blocking" : "note"}) at ${e.data.diff}` : `resolved ${e.data.fid} at ${e.data.diff}`);
       }
     }
@@ -173,6 +178,7 @@ function check(rt: Runtime, ctx: IssueContext, info: RunInfo, name: string | und
   const graph = readHistory(ctx.journal.entries).pinned;
   const goal = graph?.goals.find((g) => g.keyword === "check" && g.target === name);
   const worktree = info.started?.data.workspace === "worktree" ? info.started.data.cwd : undefined;
+  const startedAt = ctx.journal.entries.length;
   const out = runCheck(ctx, {
     check: name,
     goal: goal?.name ?? name,
@@ -182,8 +188,27 @@ function check(rt: Runtime, ctx: IssueContext, info: RunInfo, name: string | und
     logOwner: info.run,
     ...(worktree ? { uncommittedIn: worktree } : {}),
   });
-  if (goal) ctx.journal.append("runtime", checkEvidence(goal.name, out, info.run));
+  let skipped = "";
+  if (goal) {
+    // the journal as it is now: a conflict reloads and decides again whether the evidence still goes in
+    withRetry(ctx, () => {
+      skipped = evidenceSkipped(ctx, info.run, goal.name, out.versions, startedAt);
+      if (!skipped) ctx.journal.append("runtime", checkEvidence(goal.name, out, info.run));
+      return ok();
+    });
+  }
   const n = out.uncommitted.length;
   const ignored = n > 0 ? `; ${n} uncommitted file${n === 1 ? "" : "s"} not checked: ${out.uncommitted.join(", ")}` : "";
-  return ok(`${out.detail.summary} (log: ${out.detail.log})${ignored}`);
+  const notRecorded = skipped ? `; not recorded: ${skipped}` : "";
+  return ok(`${out.detail.summary} (log: ${out.detail.log})${ignored}${notRecorded}`);
+}
+
+/** Why a check's evidence no longer goes in: its run is no longer live, or evidence for the goal at the same versions came after the check began. */
+function evidenceSkipped(ctx: IssueContext, run: string, goal: string, versions: Record<string, string>, startedAt: number): string {
+  const entries = ctx.journal.entries;
+  const info = readHistory(entries).runById.get(run);
+  if (!info || runPhase(info) !== "live") return `${run} is no longer live`;
+  const same = (v: Record<string, string>) => Object.keys(v).length === Object.keys(versions).length && Object.entries(versions).every(([k, x]) => v[k] === x);
+  const newer = entries.slice(startedAt).some((e) => e.kind === "evidence" && e.data.goal === goal && same(e.data.versions));
+  return newer ? `newer evidence for ${goal} at ${Object.values(versions).join(", ")}` : "";
 }
