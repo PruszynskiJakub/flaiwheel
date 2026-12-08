@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRepo, issueBase, stateOf, statePathsFor } from "../../src/runtime/repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
 
 let w: World;
 beforeEach(() => (w = makeWorld()));
@@ -94,7 +95,7 @@ describe("branch", () => {
     expect(after.diff).toBe(before.diff);
     expect(after.paths).toEqual(["ok.txt"]);
     expect(after.tree).not.toBe(before.tree);
-  });
+  }, SPAWNING);
 
   test("the head commit tells a new commit at an earlier tree apart (R1)", () => {
     w.build({ "ok.txt": "ok\n" });

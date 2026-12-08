@@ -11,6 +11,7 @@ import { IssueJournal, type DoorRequest, type DoorResult, type IssueContext } fr
 import { DOOR_EFFECTS } from "../../src/vocab/doors/index.io.ts";
 import { openPrAt, openPrEffect } from "../../src/vocab/doors/open-pr.io.ts";
 import { makeDoorWorld, type DoorWorld } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
 
 let w: DoorWorld;
 afterEach(() => w.cleanup());
@@ -121,7 +122,7 @@ describe("open-pr (SPEC §8)", () => {
     expect(same.data.result).toEqual({ summary: `PR #1 already at ${t2}`, pr: 1, tree: t2 });
     expect(w.forge.list()).toHaveLength(1);
     expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1", "issue-1/pr/2"]);
-  });
+  }, SPAWNING);
 
   test("the body is pr.md, the description's text, then flaiwheel's footer; without pr.md, the footer alone", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -195,7 +196,7 @@ describe("open-pr (SPEC §8)", () => {
     expect(fin.data).toMatchObject({ ok: true, replayed: false, versions: { head: c2 } });
     expect(fin.data.result).toEqual({ summary: `pushed ${t1} to PR #1`, pr: 1, tree: t1 });
     expect(w.remote.head("story/issue-1")).toBe(c2);
-  });
+  }, SPAWNING);
 
   test("replay of a push to an existing PR is told apart from someone else's push", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -213,7 +214,7 @@ describe("open-pr (SPEC §8)", () => {
     expect(other!.data).toMatchObject({ key: "issue-1/pr/3", ok: true, replayed: true, versions: { head: w.branchHead() } });
     expect(other!.data.result).toEqual({ summary: `PR #1 already at ${t3}`, pr: 1, tree: t3 });
     expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1", "issue-1/pr/2"]);
-  });
+  }, SPAWNING);
 
   test("scans, pushes and records one commit: a commit made after the head was read is neither pushed nor recorded", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -255,7 +256,7 @@ describe("open-pr (SPEC §8)", () => {
     git(["push", "-q", "origin", "story/issue-1"], { cwd: w.repo });
     const [, fin] = await cross(w.ctx, openPr(2, { forbid: ["secret"] }));
     expect(fin.data).toMatchObject({ ok: false, result: { error: 'forbidden word "secret" in b.txt' } });
-  });
+  }, SPAWNING);
 
   test("replay when the effect never happened does it now", async () => {
     w.build({ "ok.txt": "ok\n" });
@@ -341,7 +342,7 @@ describe("update-branch (SPEC §8)", () => {
     expect(w.remote.contains("refs/heads/story/issue-1", c2)).toBe(true);
     expect(diffId(w.repo, "refs/remotes/origin/main", "refs/heads/story/issue-1")).toBe(d1);
     expect(git(["show", "HEAD:other.txt"], { cwd: w.worktree() })).toBe("x");
-  });
+  }, SPAWNING);
 
   test("the merge commit is the owner's (git's user.name and user.email), not flaiwheel's (live run 7, finding 7)", async () => {
     git(["config", "user.name", "Ada Owner"], { cwd: w.repo });
@@ -377,7 +378,7 @@ describe("update-branch (SPEC §8)", () => {
     expect(fin!.data.result).toMatchObject({ summary: `already contains ${c2}`, tree: t3 });
     // exactly one merge commit on the branch
     expect(git(["rev-list", "--merges", "--count", "refs/heads/story/issue-1"], { cwd: w.repo })).toBe("1");
-  });
+  }, SPAWNING);
 });
 
 describe("mark-ready (SPEC §8)", () => {

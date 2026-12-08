@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { checkEnv, checkEvidence, LOG_CAP, runCheck } from "../../src/vocab/check.io.ts";
 import { git } from "../../src/util/git.ts";
 import { makeDoorWorld as makeWorld, type DoorWorld as World } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
 
 let w: World;
 afterEach(() => w.cleanup());
@@ -97,7 +98,7 @@ describe("checks (SPEC §9)", () => {
     const t0 = git(["rev-parse", "main^{tree}"], { cwd: w.repo });
     const c0 = git(["rev-parse", "main"], { cwd: w.repo });
     expect(readFileSync(runCheck(w.ctx, req(t0)).detail.log, "utf8")).toBe(`${c0}\n`);
-  });
+  }, SPAWNING);
 
   test("no hook of the home runs for the checkout: neither .git/hooks nor a core.hooksPath of its config", () => {
     w = makeWorld();
@@ -220,7 +221,7 @@ describe("checks (SPEC §9)", () => {
     expect(readdirSync(join(w.state, "logs")).sort()).toEqual(["issue-1-outer-1.log", "issue-1-tests-1.log"]);
     expect(readdirSync(join(w.state, "checkouts"))).toEqual([]);
     expect(git(["worktree", "list", "--porcelain"], { cwd: w.repo })).not.toContain("checkouts");
-  });
+  }, SPAWNING);
 
   test("the log is capped at 64 KB, keeping the tail", () => {
     w = makeWorld({ checks: { tests: "seq 1 40000; exit 1" } });

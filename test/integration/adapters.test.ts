@@ -12,6 +12,7 @@ import { statePaths } from "../../src/util/fs.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 import { makeDoorWorld as makeWorld, type DoorWorld as World } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
 
 describe("local tracker (SPEC §3)", () => {
   let tmp: ReturnType<typeof makeTmp>;
@@ -252,7 +253,7 @@ describe("local adapters through the interfaces (src/adapters/registry.ts)", () 
     expect(r.fetchBase("main")).toBe(sha);
     expect(r.contains(sha, before)).toBe(true);
     expect(r.contains(before, sha)).toBe(false);
-  });
+  }, SPAWNING);
 });
 
 describe("claude harness files (SPEC §10.5, §10.6, §12 step 4)", () => {
