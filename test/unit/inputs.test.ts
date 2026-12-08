@@ -15,6 +15,7 @@ import {
   LOG_LINES,
   logTail,
   readsCode,
+  REWORK_LINE,
   shortId,
   shortIds,
   type RunState,
@@ -145,6 +146,27 @@ describe("inputs: content", () => {
     const f = inputFiles(stateFor("story", "review", { run: "issue-1-r6", reReview: { run: "issue-1-r5", causes: [c1] } }))["rework.md"]!;
     expect(f).toContain("# This diff is issue-1-r5's rework for");
     expect(f).toContain("## PR #1, comment c1 by alice (data)\n\n> Please also check for a trailing newline.\n> Thanks.");
+  });
+
+  test("a review thread's position and replies (ruling R15): in the heading and the brief line, replies quoted", () => {
+    const c = commentCause("12", {
+      id: "PRRT_kwDOa1",
+      author: "alice",
+      text: "Trim the slug.",
+      path: "src/slug.ts",
+      line: 14,
+      outdated: true,
+      replies: [{ author: "bob", text: "Agreed.\nAnd lower-case it." }],
+    });
+    expect(c.line).toBe('- comment PRRT_kwDOa1 on src/slug.ts:14 (outdated), 1 reply (data): "Trim the slug."');
+    expect(c.section).toBe("## PR #12, comment PRRT_kwDOa1 by alice on src/slug.ts:14 (outdated) (data)\n\n> Trim the slug.\n\nReply by bob:\n\n> Agreed.\n> And lower-case it.");
+    const f = inputFiles(stateFor("story", "code", { causes: [c] }))["rework.md"]!;
+    expect(f).toContain(c.section);
+    // a path without a line; a long path still keeps the line within 160 bytes
+    expect(commentCause("1", { id: "PRRT_b", author: "a", text: "x", path: "README.md" }).line).toBe('- comment PRRT_b on README.md (data): "x"');
+    const long = commentCause("1", { id: "PRRT_c", author: "a", text: "y".repeat(200), path: `${"dir/".repeat(40)}f.ts`, line: 3, replies: [{ author: "b", text: "z" }, { author: "c", text: "w" }] });
+    expect(Buffer.byteLength(long.line)).toBeLessThanOrEqual(REWORK_LINE);
+    expect(long.line.endsWith("…")).toBe(true);
   });
 
   test("a rejection's note and a door's whole result are in rework.md", () => {

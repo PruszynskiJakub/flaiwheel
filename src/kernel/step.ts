@@ -15,6 +15,7 @@ import {
   last,
   lastApprovedEscalation,
   latestObserved,
+  leftTheList,
   openEscalation,
   questions,
   readHistory,
@@ -362,9 +363,22 @@ function nonAgentActions(a: Analysis): Action[] {
 }
 
 /**
+ * What calls for an undo (SPEC §7.4, ruling R14): a goal in the door goal's needs closure (what it needs or is `on:`,
+ * directly or through others) failed, or a rework run is planned or live for one of them. A goal that is only stale,
+ * due or producing does not: a clean base move merges, pushes and retests under a ready PR without a flip.
+ */
+function undoCalledFor(a: Analysis, goal: string): boolean {
+  const up = a.upstream(goal);
+  for (const n of up) if (a.states.get(n)?.state === "failed") return true;
+  const r = activeRun(a.history);
+  return r !== undefined && up.has(r.goal) && (r.rework || r.from !== undefined);
+}
+
+/**
  * Fixed behaviour (SPEC §7.4): a door goal whose last crossing went through and was not undone, and which no longer
- * holds (a goal it needs stopped holding, or its versions went stale), has its effect taken back by its module's
- * undo. One per step, in graph order. It goes before an open escalation: it takes an effect back, it doesn't go on.
+ * holds because a goal in its needs closure failed or is being reworked (`undoCalledFor`), has its effect taken back
+ * by its module's undo. One per step, in graph order. It goes before an open escalation: it takes an effect back, it
+ * doesn't go on.
  */
 function undoAction(a: Analysis): Action | undefined {
   const h = a.history;
@@ -373,7 +387,7 @@ function undoAction(a: Analysis): Action | undefined {
   for (const g of a.graph.goals) {
     const s = a.states.get(g.name)!;
     if (s.state === "holds" || s.state === "producing" || s.state === "off") continue;
-    if (pendingUndo(h, g)?.kind !== "owed") continue;
+    if (pendingUndo(h, g)?.kind !== "owed" || !undoCalledFor(a, g.name)) continue;
     const d = doorOf(g);
     if (d.touchesWorktree && live) continue;
     return {
@@ -441,6 +455,10 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Act
     const g = graph.goals.find((x) => x.name === d);
     if (g && ownEvidenceHolds(a, g)) return [{ kind: "close", reason: d }];
   }
+
+  // the issue left the tracker's list (closed or unassigned on GitHub, its file gone): after a done goal, so a merge
+  // whose `Closes #<n>` closed the issue still closes by the done goal; before an escalation and fixed behaviour (rebuild-rulings R18)
+  if (leftTheList(h)) return [{ kind: "close", reason: "withdrawn" }];
 
   // an escalation decided: rejected closes; approved resets (derived from the journal)
   if (escalationDecision(h)?.data.verdict === "reject") return [{ kind: "close", reason: "abandoned" }];

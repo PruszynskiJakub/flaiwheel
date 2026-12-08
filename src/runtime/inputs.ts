@@ -209,11 +209,31 @@ export function findingCause(f: InputFinding): Cause {
   };
 }
 
-/** An open PR comment, as a cause. */
-export function commentCause(pr: string, c: { id: string; author: string; text: string }): Cause {
+/** A PR comment as the causes read it: a forge comment's id, author and text, and on GitHub its position and replies (ruling R15). */
+export interface CauseComment {
+  id: string;
+  author: string;
+  text: string;
+  path?: string;
+  line?: number;
+  outdated?: boolean;
+  replies?: { author: string; text: string }[];
+}
+
+/** Where a review comment was made: ` on src/slug.ts:14 (outdated)`; empty for one with no position (the local forge). */
+function positionOf(c: CauseComment): string {
+  const at = c.path ? ` on ${c.path}${c.line !== undefined ? `:${c.line}` : ""}` : "";
+  return `${at}${c.outdated ? " (outdated)" : ""}`;
+}
+
+/** An open PR comment, as a cause: its position in the brief line and the heading, its replies quoted in rework.md. */
+export function commentCause(pr: string, c: CauseComment): Cause {
+  const at = positionOf(c);
+  const replies = c.replies ?? [];
+  const more = replies.length > 0 ? `, ${replies.length} ${replies.length === 1 ? "reply" : "replies"}` : "";
   return {
-    line: line(`- comment ${c.id} (data): ${JSON.stringify(excerpt(c.text, EXCERPT))}`),
-    section: `## PR #${pr}, comment ${c.id} by ${c.author} (data)\n\n${quote(c.text)}`,
+    line: line(`- comment ${c.id}${at}${more} (data): ${JSON.stringify(excerpt(c.text, EXCERPT))}`),
+    section: [`## PR #${pr}, comment ${c.id} by ${c.author}${at} (data)`, "", quote(c.text), ...replies.flatMap((r) => ["", `Reply by ${r.author}:`, "", quote(r.text)])].join("\n"),
     label: `PR comment ${c.id}`,
   };
 }
@@ -237,7 +257,7 @@ export function checkCause(check: string, tree: string, summary: string, log: st
 
 /** What the IO half reads for the causes: a PR's comments, a log's text. */
 interface CauseReader {
-  prComments(pr: number): { id: string; author: string; text: string }[];
+  prComments(pr: number): CauseComment[];
   logText(path: string | undefined, kept: string | undefined): string;
 }
 

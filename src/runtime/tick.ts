@@ -19,12 +19,13 @@ import { GhError } from "../adapters/gh.ts";
 import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
-import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, step, type Action } from "../kernel/index.ts";
+import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, step, UNLISTED, type Action } from "../kernel/index.ts";
 import { compareIssues, type FlatGraph } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/check.io.ts";
 import { readDelivered, textHash } from "../vocab/delivered/index.io.ts";
 import { OBSERVATIONS } from "../vocab/observe/index.ts";
 import { OBSERVE_READERS } from "../vocab/observe/index.io.ts";
+import { issueNumberOf } from "../vocab/context.io.ts";
 import { readIssue, listIssues, type IssueListing } from "../vocab/starts/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
 import { writeFileAtomic } from "../util/fs.ts";
@@ -33,6 +34,7 @@ import { baseRef, storyBranch, type IssueContext, type RepoContext } from "./con
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
 import { branchHead, evidenceHead, stopEndedRunsGently } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
+import { cleanupClosed } from "./cleanup.ts";
 import { issueContext, knownIssues, type Runtime } from "./repo.ts";
 import { readBase, readBranchAt, lastObserved, recordObservation } from "./world-reads.ts";
 import { pidAlive, takeIssueLock } from "./issue-lock.ts";
@@ -206,11 +208,16 @@ export class Tick {
 
   observe(): IssueListing[] {
     let listings: IssueListing[] = [];
+    // only a list that succeeded and is whole shows an issue gone: a gh failure, a list cut short at its limit or an
+    // entry with no number withdraws nothing (rebuild-rulings R18)
+    let whole = false;
     this.reachable(undefined, () => {
-      listings = listIssues(this.rt);
+      ({ listings, whole } = listIssues(this.rt));
     });
     const known = new Set(knownIssues(this.rt.paths));
     const listed = new Set<string>();
+    // a malformed issue is still there: listed, never gone
+    for (const l of listings) if (!l.ok && l.number > 0) listed.add(`issue-${l.number}`);
     let loadNoted = false;
     for (const l of listings) {
       if (!l.ok) continue;
@@ -242,12 +249,17 @@ export class Tick {
       this.retrying(ctx, () => this.observeBase(ctx));
       this.out.flush(ctx);
     }
-    // an issue whose file is gone still watches its base
+    // a known open issue missing from a whole list left it (closed or unassigned on GitHub, its file gone): observed
+    // `{ listed: false }`, and the kernel closes it `withdrawn` in the settle. Missing from a list that isn't whole
+    // (or malformed), it still watches its base
     for (const issue of known) {
       if (listed.has(issue)) continue;
       const ctx = this.issue(issue);
       if (!ctx || !this.isOpen(ctx)) continue;
-      this.retrying(ctx, () => this.observeBase(ctx));
+      this.retrying(ctx, () => {
+        if (whole) recordObservation(ctx, { name: OBSERVED.issue, key: String(issueNumberOf(ctx)), value: UNLISTED });
+        else this.observeBase(ctx);
+      });
       this.out.flush(ctx);
     }
     return listings.filter((l) => !l.ok);
@@ -471,9 +483,20 @@ export class Tick {
   private async execute(ctx: IssueContext, graph: FlatGraph, a: Action): Promise<void> {
     const j = ctx.journal;
     switch (a.kind) {
-      case "close":
+      case "close": {
+        // a run still live stops with its issue (rebuild-rulings R18), as at the time limit: `run.stopped` recorded
+        // first, then its process tree killed and its copy dropped; a worktree is cleanup's (SPEC §13)
+        for (const r of readHistory(j.entries).runs) {
+          if (runPhase(r) !== "live" || !r.started) continue;
+          j.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "closed" } });
+          const pid = runPid(ctx, r.run);
+          if (groupAlive(pid)) killTree(pid);
+          dropCopy(ctx, r.run);
+          this.out.flush(ctx);
+        }
         j.append("runtime", { kind: "issue.closed", data: { reason: a.reason } });
         return;
+      }
       case "escalate":
         j.append("runtime", {
           kind: "escalated",
@@ -553,6 +576,8 @@ export async function tick(
         if (launched === "returned") await t.settle(ctx);
       });
     }
+    // SPEC §12 step 5, §13 cleanup on close: after the launches, under each issue's lock; appends nothing, never throws
+    cleanupClosed(rt, (issue) => t.issue(issue), (line) => t.out.warn(line));
     writeWaiting(rt, skipped);
     return t.out.lines;
   } finally {

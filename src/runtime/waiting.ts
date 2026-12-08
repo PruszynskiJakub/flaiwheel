@@ -1,5 +1,5 @@
 /**
- * `waiting.md` in the state (SPEC §12 step 5), rewritten at the end of every tick: every open wait for the owner,
+ * `waiting.md` in the state (SPEC §12 step 6), rewritten at the end of every tick: every open wait for the owner,
  * open question and escalation, newest first, each with the command that answers it; then the waits on the world;
  * then the issues skipped as malformed. Empty when nothing waits.
  */

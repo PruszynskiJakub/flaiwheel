@@ -3,7 +3,7 @@
  * `<issue>:<seq> <author> <kind> <summary>`. Ids are raw here; the golden runner normalises them.
  */
 import type { Entry, EntryOf, FlatGraph, Versions } from "../schema/index.ts";
-import { rulesOf } from "../kernel/index.ts";
+import { isUnlisted, rulesOf } from "../kernel/index.ts";
 import { deliveredOf } from "../vocab/index.ts";
 
 export interface SummaryContext {
@@ -78,6 +78,7 @@ function observedText(e: EntryOf<"observed">): string {
   const { name, key, value } = e.data;
   switch (name) {
     case "issue": {
+      if (isUnlisted(value)) return `issue #${key} (left the list)`;
       const v = value as { labels?: string[]; assignee?: string | null };
       const labels = v.labels && v.labels.length > 0 ? `labels ${v.labels.join(", ")}` : "no labels";
       return `issue #${key} (${labels}${v.assignee ? `, assignee ${v.assignee}` : ""})`;

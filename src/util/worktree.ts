@@ -33,6 +33,40 @@ export function dropWorktree(repo: string, path: string): void {
   git(["worktree", "prune"], { cwd: repo });
 }
 
+/**
+ * Remove the worktree at `path` as git does (`git worktree remove`, never forced): git refuses a locked worktree and one
+ * with uncommitted or untracked files, and the refusal is thrown as a GitError. A folder that is no worktree of `repo`
+ * any more (its registration pruned) is left alone and thrown too; a path that is gone is fine.
+ */
+export function removeWorktree(repo: string, path: string): void {
+  git(["worktree", "prune"], { cwd: repo });
+  if (!existsSync(path)) return;
+  git(["worktree", "remove", path], { cwd: repo });
+}
+
+/** The local branches under `prefix` (e.g. `story/`), as branch names. */
+export function branchesUnder(repo: string, prefix: string): string[] {
+  const out = git(["for-each-ref", "--format=%(refname)", `refs/heads/${prefix}`], { cwd: repo });
+  return out.split("\n").filter((r) => r !== "").map((r) => r.slice("refs/heads/".length));
+}
+
+/** The worktrees of `repo` that have `branch` checked out (the main checkout included), by path. */
+export function worktreesOn(repo: string, branch: string): string[] {
+  const out = git(["worktree", "list", "--porcelain"], { cwd: repo });
+  const paths: string[] = [];
+  let path = "";
+  for (const line of out.split("\n")) {
+    if (line.startsWith("worktree ")) path = line.slice("worktree ".length);
+    else if (line === `branch refs/heads/${branch}`) paths.push(path);
+  }
+  return paths;
+}
+
+/** Delete a local branch, only while its head is still `head` (git refuses the delete otherwise). */
+export function deleteBranch(repo: string, branch: string, head: string): void {
+  git(["update-ref", "-d", `refs/heads/${branch}`, head], { cwd: repo });
+}
+
 /** Git config that runs none of the home's hooks (its `.git/hooks` or a `core.hooksPath` of its own config). */
 const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"] as const;
 

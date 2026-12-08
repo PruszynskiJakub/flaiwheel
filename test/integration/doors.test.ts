@@ -404,6 +404,19 @@ describe("mark-ready (SPEC §8)", () => {
     expect(rep!.data).toMatchObject({ key: "issue-1/ready/3", ok: true, replayed: true, result: { summary: "PR #1 ready" } });
   });
 
+  test("a PR already ready is ok with no forge write: the lookup and the effect alike (ruling R14)", async () => {
+    await cross(w.ctx, openPr(1));
+    await cross(w.ctx, req(1));
+    const before = w.forge.get(1);
+    const [, fin] = await cross(w.ctx, req(2)); // ready crossed again after a clean base move
+    expect(fin.data).toMatchObject({ ok: true, result: { summary: "PR #1 ready", pr: 1 } });
+    // the effect checks first too: called directly on a ready PR, it writes nothing
+    const out = await DOOR_EFFECTS["mark-ready"]!.effect(w.ctx, req(3));
+    expect(out).toMatchObject({ ok: true, result: { summary: "PR #1 already ready", pr: 1 } });
+    expect(w.forge.get(1)).toEqual(before);
+    expect(w.forge.get(1).keys).toEqual(["issue-1/pr/1", "issue-1/ready/1"]);
+  });
+
   test("a closed PR is not 'ready': the lookup misses and the effect fails", async () => {
     await cross(w.ctx, openPr(1));
     w.forge.markReady(1);

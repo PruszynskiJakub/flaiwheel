@@ -4,7 +4,9 @@
  * comments, the world's side refused, reads cached per instance. Then the doors over it, as a tick crosses them.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { GithubForge, parseMarker, withMarker } from "../../src/adapters/forge-github.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { BRANCHES_PER_QUERY, GithubForge, parseMarker, withMarker } from "../../src/adapters/forge-github.ts";
 import { makeGh } from "../../src/adapters/gh.ts";
 import type { Entry, EntryOf, Json } from "../../src/schema/index.ts";
 import { IssueJournal, type DoorRequest, type DoorResult, type IssueContext } from "../../src/vocab/context.io.ts";
@@ -149,12 +151,27 @@ describe("github forge (SPEC §8.2)", () => {
     // all closed: the newest; no marker: the issue from the branch
     expect(forge().forIssue("issue-1")).toMatchObject({ number: 4, issue: "issue-1", state: "closed", keys: [] });
     expect(forge().forIssue("issue-2")).toBeUndefined();
+    // one GraphQL query a read, no listing
+    expect(fake.calls().every((c) => c.args.slice(0, 2).join(" ") === "api graphql")).toBe(true);
+  });
+
+  test("forIssue: when the newest three are closed and there are more, the branch is listed in full", () => {
+    fake.setState({
+      ...fake.state(),
+      prs: [
+        fakePr(2, { headRefName: "story/issue-1", state: "OPEN" }),
+        fakePr(3, { headRefName: "story/issue-1", state: "CLOSED" }),
+        fakePr(4, { headRefName: "story/issue-1", state: "CLOSED" }),
+        fakePr(5, { headRefName: "story/issue-1", state: "CLOSED" }),
+      ],
+    });
+    expect(forge().forIssue("issue-1")).toMatchObject({ number: 2, state: "open" });
     expect(fake.calls().find((c) => c.args[1] === "list")!.args).toEqual([
       "pr", "list", "--repo", "you/home", "--head", "story/issue-1", "--state", "all", "--json", "number,title,body,state,isDraft,headRefName,baseRefName,labels", "--limit", "100",
     ]);
   });
 
-  test("PR comments are review threads: id, first comment's author and text, resolved; conversation comments are not read", () => {
+  test("PR comments are review threads: id, first comment's author and text, resolved, later comments as replies; conversation comments are not read", () => {
     fake.setState({
       ...fake.state(),
       prs: [
@@ -171,13 +188,14 @@ describe("github forge (SPEC §8.2)", () => {
     const pr = forge().read(3)!;
     expect(pr.labels).toEqual(["bug"]);
     expect(pr.comments).toEqual([
-      { id: "PRRT_kwDOa1", author: "bob", text: "fix this", resolved: false },
+      { id: "PRRT_kwDOa1", author: "bob", text: "fix this", resolved: false, replies: [{ author: "you", text: "ok" }] },
       { id: "PRRT_kwDOa2", author: "ann", text: "nit", resolved: true },
     ]);
     const gql = fake.calls().find((c) => c.args[1] === "graphql")!.args;
     expect(gql).toContain("owner=you");
     expect(gql).toContain("name=home");
     expect(gql).toContain("number=3");
+    expect(fake.calls()).toHaveLength(1); // the PR and its threads in one query
     // GitHub's Resolve button (the fake's mutation plays it), seen by the next tick's instance
     makeGh(fake.env).graphql("mutation($threadId: ID!) { resolveReviewThread(input: { threadId: $threadId }) { thread { id } } }", { threadId: "PRRT_kwDOa1" });
     expect(forge().read(3)!.comments.every((c) => c.resolved)).toBe(true);
@@ -190,6 +208,75 @@ describe("github forge (SPEC §8.2)", () => {
     const lists = fake.calls().filter((c) => c.args.slice(0, 2).join(" ") === "pr list").length;
     expect(f.forIssue("issue-1")).toMatchObject({ number: made.number, draft: true, keys: ["issue-1/pr/1"] });
     expect(fake.calls().filter((c) => c.args.slice(0, 2).join(" ") === "pr list")).toHaveLength(lists);
+  });
+
+  test("review threads carry their position, outdated, and replies (ruling R15); outdated threads are still open", () => {
+    fake.setState({
+      ...fake.state(),
+      prs: [
+        fakePr(3, {
+          threads: [
+            { id: "PRRT_a", isResolved: false, path: "src/slug.ts", line: 14, originalLine: 12, comments: [{ author: "alice", body: "trim it" }, { author: "bob", body: "+1" }, { author: "alice", body: "and lower-case" }] },
+            { id: "PRRT_b", isResolved: false, isOutdated: true, path: "src/slug.ts", line: null, originalLine: 9, comments: [{ author: "alice", body: "old line" }] },
+            { id: "PRRT_c", isResolved: false, comments: [{ author: "dependabot[bot]", body: "  " }] },
+          ],
+        }),
+      ],
+    });
+    expect(forge().read(3)!.comments).toEqual([
+      { id: "PRRT_a", author: "alice", text: "trim it", resolved: false, path: "src/slug.ts", line: 14, replies: [{ author: "bob", text: "+1" }, { author: "alice", text: "and lower-case" }] },
+      { id: "PRRT_b", author: "alice", text: "old line", resolved: false, path: "src/slug.ts", line: 9, outdated: true },
+      { id: "PRRT_c", author: "dependabot[bot]", text: "(no text)", resolved: false },
+    ]);
+  });
+
+  test("more than a page of review threads: the rest are paged from the cursor", () => {
+    fake.setState({
+      ...fake.state(),
+      threadsPerPage: 2,
+      prs: [fakePr(3, { threads: [1, 2, 3, 4, 5].map((i) => ({ id: `PRRT_${i}`, isResolved: i === 2, comments: [{ author: "bob", body: `t${i}` }] })) })],
+    });
+    expect(forge().forIssue("issue-3")!.comments.map((c) => c.id)).toEqual(["PRRT_1", "PRRT_2", "PRRT_3", "PRRT_4", "PRRT_5"]);
+    expect(fake.calls()).toHaveLength(3); // the PR with two threads, then two more pages
+  });
+
+  test("batched reads: a tick over five open issues reads every PR in one gh call; closed issues are not read ahead", () => {
+    const state = join(fake.dir, "state");
+    mkdirSync(join(state, "journals"), { recursive: true });
+    for (let i = 1; i <= 6; i++) {
+      const closed = i === 6 ? `\n{"v":1,"seq":2,"kind":"issue.closed","data":{"reason":"merged"}}` : "";
+      writeFileSync(join(state, "journals", `issue-${i}.jsonl`), `{"v":1,"seq":1,"kind":"observed"}${closed}\n`);
+    }
+    fake.setState({
+      ...fake.state(),
+      prs: [1, 2, 3, 4, 6].map((i) => fakePr(10 + i, { headRefName: `story/issue-${i}`, threads: [{ id: `PRRT_${i}`, isResolved: false, comments: [{ author: "bob", body: "x" }] }] })),
+    });
+    const f = new GithubForge("you/home", makeGh(fake.env), state);
+    for (let i = 1; i <= 5; i++) {
+      const pr = f.forIssue(`issue-${i}`);
+      if (pr) expect(f.read(pr.number)).toBe(pr);
+    }
+    expect(f.forIssue("issue-5")).toBeUndefined();
+    expect(fake.calls()).toHaveLength(1);
+    const query = fake.calls()[0]!.args.find((a) => a.startsWith("query="))!;
+    expect([...query.matchAll(/headRefName: "([^"]+)"/g)].map((m) => m[1])).toEqual(["story/issue-1", "story/issue-2", "story/issue-3", "story/issue-4", "story/issue-5"]);
+    // a closed issue's PR is still read when asked: one more query
+    expect(f.forIssue("issue-6")).toMatchObject({ number: 16 });
+    expect(fake.calls()).toHaveLength(2);
+    // a read by number first (flaiwheel status) reads ahead too
+    const g = new GithubForge("you/home", makeGh(fake.env), state);
+    expect(g.read(13)).toMatchObject({ issue: "issue-3", comments: [{ id: "PRRT_3" }] });
+    for (let i = 1; i <= 5; i++) g.forIssue(`issue-${i}`);
+    expect(fake.calls()).toHaveLength(3);
+  });
+
+  test("batched reads: 25 branches a query", () => {
+    const state = join(fake.dir, "state");
+    mkdirSync(join(state, "journals"), { recursive: true });
+    for (let i = 1; i <= 30; i++) writeFileSync(join(state, "journals", `issue-${i}.jsonl`), "{}\n");
+    new GithubForge("you/home", makeGh(fake.env), state).forIssue("issue-1");
+    const counts = fake.calls().map((c) => [...c.args.find((a) => a.startsWith("query="))!.matchAll(/headRefName: "/g)].length);
+    expect(counts).toEqual([BRANCHES_PER_QUERY, 30 - BRANCHES_PER_QUERY]);
   });
 
   test("merge, comment and resolve are the world's: they throw and call nothing", () => {
@@ -209,11 +296,11 @@ describe("github forge (SPEC §8.2)", () => {
     f.forIssue("issue-1");
     f.forIssue("issue-1");
     f.read(7);
-    expect(fake.calls().length - start).toBe(2); // pr list + the threads
+    expect(fake.calls().length - start).toBe(1); // one query: the branch's PRs with their threads
     f.setBody(7, "new");
     expect(f.forIssue("issue-1")!.body).toBe("new");
     expect(f.read(7)!.body).toBe("new");
-    expect(fake.calls().length - start).toBe(3); // + pr edit
+    expect(fake.calls().length - start).toBe(2); // + pr edit
     fake.update((s) => {
       s.prs[0]!.state = "MERGED";
     });
@@ -223,7 +310,7 @@ describe("github forge (SPEC §8.2)", () => {
 
   test("a gh failure surfaces as gh's error", () => {
     fake.update((s) => {
-      s.failures.push({ match: "pr list", stderr: "HTTP 502: Bad Gateway" });
+      s.failures.push({ match: "api graphql", stderr: "HTTP 502: Bad Gateway" });
     });
     expect(() => forge().forIssue("issue-1")).toThrow("HTTP 502: Bad Gateway");
   });

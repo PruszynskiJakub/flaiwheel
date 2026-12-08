@@ -7,7 +7,8 @@
  * On the github forge (SPEC §8, rulings R10, R12): `issue` and `keys` live in a hidden marker at the end of the PR
  * body (`<!-- flaiwheel: issue=issue-12 keys=a,b -->`), which `setBody` keeps; `body` is the text without it.
  * `comments` are the PR's review threads (id: the thread's node id, `PRRT_…`; text and author: its first comment;
- * resolved: GitHub's Resolve); conversation comments are not read. `merge`, `comment` and `resolve` are the world's
+ * resolved: GitHub's Resolve; path, line, outdated and replies: the thread's position and its later comments, ruling
+ * R15); conversation comments are not read. `merge`, `comment` and `resolve` are the world's
  * side, which on GitHub is GitHub itself: the github forge throws on them, and `flaiwheel world` refuses first.
  */
 import { z } from "zod";
@@ -23,6 +24,13 @@ export const ForgeComment = z.strictObject({
   author: z.string().min(1).default("someone"),
   text: z.string().min(1),
   resolved: z.boolean(),
+  /** Where in the diff it was made (ruling R15): a review thread's file, and its line (else its original line). None on the local forge. */
+  path: z.string().min(1).optional(),
+  line: z.number().int().positive().optional(),
+  /** The thread's position is outdated: the code it was made on has changed since. Still open until resolved (R12). */
+  outdated: z.boolean().optional(),
+  /** The thread's later comments, in order. */
+  replies: z.array(z.strictObject({ author: z.string().min(1), text: z.string().min(1) })).optional(),
 });
 export type ForgeComment = z.infer<typeof ForgeComment>;
 

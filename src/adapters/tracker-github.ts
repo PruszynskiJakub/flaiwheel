@@ -3,7 +3,9 @@
  * user's own login.
  *
  * - `list` is the open issues assigned to the owner (repo.yaml `owner`, their GitHub login), never a PR: an issue
- *   nobody gave flaiwheel is never observed. A malformed entry is a `TrackerRead` error, never fatal.
+ *   nobody gave flaiwheel is never observed. A malformed entry is a `TrackerRead` error, never fatal. `whole` says
+ *   whether that list can be trusted to show an issue gone (closed or unassigned): a failed call, a list at the limit
+ *   or an entry with no number can't.
  * - `read` and `get` read any issue by number, closed or assigned elsewhere too, as it is now (so a known issue that
  *   was unassigned is observed with its new assignee); a number that is no issue, or is a PR, reads as none.
  * - `assignee` is the owner's login when the owner is among the assignees, else the first assignee, else null.
@@ -52,6 +54,7 @@ const isPullUrl = (url: string | undefined) => url !== undefined && /\/pull\/[0-
 
 export class GithubTracker implements Tracker {
   private listed: TrackerRead[] | undefined;
+  private listedWhole = false;
   private readonly reads = new Map<number, TrackerRead | undefined>();
   private login: string | undefined;
 
@@ -91,6 +94,7 @@ export class GithubTracker implements Tracker {
   /** The open issues assigned to the owner, by number, malformed ones included as errors; PRs left out. */
   list(): TrackerRead[] {
     if (this.listed) return this.listed;
+    this.listedWhole = false;
     const raw = this.gh.json<unknown>([
       "issue", "list", "--repo", this.repo, "--assignee", this.owner, "--state", "open", "--limit", String(LIST_LIMIT), "--json", FIELDS,
     ]);
@@ -101,7 +105,17 @@ export class GithubTracker implements Tracker {
       .sort((a, b) => numberOf(a) - numberOf(b));
     for (const r of out) if (numberOf(r) > 0) this.reads.set(numberOf(r), r);
     this.listed = out;
+    // at the limit the list may be cut short; an entry with no number can't say which issue it is
+    this.listedWhole = raw.length < LIST_LIMIT && out.every((r) => numberOf(r) > 0);
     return out;
+  }
+
+  /**
+   * Whether the latest `list()` is the whole list of open issues assigned to the owner: it succeeded, stayed under
+   * the limit and every entry has a number. A known issue missing from it was closed or unassigned (rebuild-rulings R18).
+   */
+  whole(): boolean {
+    return this.listed !== undefined && this.listedWhole;
   }
 
   /** One issue, open or closed, whoever it is assigned to; undefined when there is none (or it is a PR). */

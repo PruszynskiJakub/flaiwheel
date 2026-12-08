@@ -39,6 +39,11 @@ export interface FakeThread {
   id: string;
   isResolved: boolean;
   comments: FakeComment[];
+  /** Where it was made (ruling R15): the file, the line (null once outdated), the original line. */
+  path?: string;
+  line?: number | null;
+  originalLine?: number;
+  isOutdated?: boolean;
 }
 
 export interface FakePr {
@@ -73,6 +78,8 @@ export interface FakeGhState {
   /** Issues and PRs share GitHub's numbers: the next one either gets. */
   nextNumber: number;
   failures: FakeFailure[];
+  /** Review threads per page in the GraphQL answers that page them (GitHub's `first: 100`; set lower to test paging). */
+  threadsPerPage?: number;
 }
 
 export interface FakeGhCall {
@@ -320,6 +327,39 @@ function prOf(s: FakeGhState, a: FakeArgs, at: number): FakePr | FakeResult {
   return p ?? fail(`no pull requests found for ${a.positional[at] ?? "the current branch"}`);
 }
 
+/** A review thread as the GraphQL queries ask for it (THREAD_NODE in src/adapters/forge-github.ts). */
+const threadNode = (t: FakeThread) => ({
+  id: t.id,
+  isResolved: t.isResolved,
+  isOutdated: t.isOutdated ?? false,
+  path: t.path ?? null,
+  line: t.line ?? null,
+  originalLine: t.originalLine ?? null,
+  comments: { nodes: t.comments.slice(0, 30).map(comment) },
+});
+
+/** A page of a PR's review threads from cursor `after` (an index), `threadsPerPage` long. */
+function threadPage(s: FakeGhState, p: FakePr, after: unknown) {
+  const per = s.threadsPerPage ?? 100;
+  const from = typeof after === "string" && /^[0-9]+$/.test(after) ? Number(after) : 0;
+  const nodes = p.threads.slice(from, from + per).map(threadNode);
+  const next = from + per < p.threads.length;
+  return { pageInfo: { hasNextPage: next, endCursor: next ? String(from + per) : null }, nodes };
+}
+
+/** A PR as the GraphQL queries ask for it (PR_NODE in src/adapters/forge-github.ts). */
+const prNode = (s: FakeGhState, p: FakePr) => ({
+  number: p.number,
+  title: p.title,
+  body: p.body,
+  state: p.state,
+  isDraft: p.isDraft,
+  headRefName: p.headRefName,
+  baseRefName: p.baseRefName,
+  labels: { nodes: p.labels.map((name) => ({ name })) },
+  reviewThreads: threadPage(s, p, undefined),
+});
+
 const isResult = (v: unknown): v is FakeResult => typeof v === "object" && v !== null && ("code" in v || "stderr" in v) && !("number" in v);
 
 /** GraphQL documents by a word they contain, first match wins. */
@@ -337,6 +377,39 @@ export const GRAPHQL_HANDLERS: { match: RegExp; handle: (vars: Map<string, unkno
         }
       }
       return gqlError(`Could not resolve to a node with the global id of '${String(id)}'`);
+    },
+  },
+  {
+    // PRs with their fields and review threads: aliased `bN: pullRequests(headRefName: "…", first: n)` (newest
+    // first), or one `pullRequest(number: $number)`
+    match: /headRefName/,
+    handle(vars, s) {
+      const repo = `${String(vars.get("owner"))}/${String(vars.get("name"))}`;
+      if (repo !== s.repo) return gqlError(`Could not resolve to a Repository with the name '${repo}'.`);
+      const query = String(vars.get("query") ?? "");
+      const aliases = [...query.matchAll(/(\w+): pullRequests\(headRefName: ("(?:[^"\\]|\\.)*"), first: ([0-9]+)/g)];
+      if (aliases.length > 0) {
+        const repository: Record<string, unknown> = {};
+        for (const [, alias, head, first] of aliases) {
+          const all = s.prs.filter((p) => p.headRefName === JSON.parse(head!)).sort((x, y) => y.number - x.number);
+          repository[alias!] = { pageInfo: { hasNextPage: all.length > Number(first) }, nodes: all.slice(0, Number(first)).map((p) => prNode(s, p)) };
+        }
+        return ok({ data: { repository } });
+      }
+      const p = s.prs.find((x) => x.number === vars.get("number"));
+      if (!p) return gqlError(`Could not resolve to a PullRequest with the number of ${String(vars.get("number"))}.`);
+      return ok({ data: { repository: { pullRequest: prNode(s, p) } } });
+    },
+  },
+  {
+    // a PR's review threads from a cursor, with their position (ruling R15): reviewThreads(first, after) { … isOutdated … }
+    match: /isOutdated/,
+    handle(vars, s) {
+      const repo = `${String(vars.get("owner"))}/${String(vars.get("name"))}`;
+      if (repo !== s.repo) return gqlError(`Could not resolve to a Repository with the name '${repo}'.`);
+      const p = s.prs.find((x) => x.number === vars.get("number"));
+      if (!p) return gqlError(`Could not resolve to a PullRequest with the number of ${String(vars.get("number"))}.`);
+      return ok({ data: { repository: { pullRequest: { reviewThreads: threadPage(s, p, vars.get("after")) } } } });
     },
   },
   {

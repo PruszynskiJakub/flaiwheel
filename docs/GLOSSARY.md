@@ -10,7 +10,7 @@ One page to read before [SPEC.md](SPEC.md). SPEC §2 is the exact list of words;
 | **policy** | The recipe for a kind of work (`story`, `hotfix`, `triage`): which goals must become true, and in what order. |
 | **goal** | One thing that must be true for the work to be done, such as "the tests pass" or "the PR is merged". |
 | **executor** | The AI that does a goal, a harness and a model (or a list to fall back through), named in the home's `repo.yaml`. |
-| **worktree** | The issue's own checkout on its own branch, where the AI that writes the code commits. |
+| **worktree** | The issue's own checkout on its own branch, where the AI that writes the code commits. Removed with the branch once the issue closes with its PR merged, unless that would lose work. |
 | **copy** | A throwaway repository an AI works in when its goal doesn't commit; nothing in it comes back except its delivered files. |
 | **delivered file** | A file an AI hands back at the end of its goal (a spec, a review's findings, a PR body, a screenshot), which flaiwheel checks before accepting. |
 | **journal** | The append-only record of everything that happened to one issue; every decision flaiwheel makes is read from it. |
@@ -39,7 +39,7 @@ Every goal is made true in exactly one of five ways, and the keyword says which.
 | **evidence** | A journal entry saying a goal held or failed, at which versions: "tests held at tree `t1`". |
 | **stale** | Evidence made at versions that are no longer current ("the tree is `t2` now"): the goal must be done again. |
 | **check** | A command from the home's `repo.yaml` `checks:`, which a `check:` goal runs. |
-| **door** | Something flaiwheel does outside, by a `door:` goal; written to the journal before and after, under a key. A door may also have an undo: `mark-ready` puts the PR back to draft when `ready` stops holding (say the branch needs the base merged again). |
+| **door** | Something flaiwheel does outside, by a `door:` goal; written to the journal before and after, under a key. A door may also have an undo: `mark-ready` puts the PR back to draft when something `ready` stands on fails (say the base no longer merges cleanly, or the tests go red). A base that merges cleanly leaves the PR ready. |
 | **receipt** | What a door leaves to show it happened: the pushed commit, the PR, the comment. |
 | **rework** | The goal sent back when another fails: `rework: code` makes the AI that writes the code try again. |
 | **escalation** | flaiwheel stops and asks you whether to go on, after a limit or a stuck run. |
@@ -47,6 +47,7 @@ Every goal is made true in exactly one of five ways, and the keyword says which.
 | **skill** | A method an AI follows, named by a goal as a hint and loaded by its harness; it never changes where a run works or what it delivers. |
 | **brief** | What a run is told when it starts: its goal, the files to read, the files to deliver and the rules. |
 | **tick** | One pass of flaiwheel over every open issue: look at the world, decide, act, launch. |
+| **withdrawn** | How an issue ends when it leaves the tracker's list before it is done: you closed it or unassigned yourself on GitHub, or deleted its file on the local tracker. A run still going is stopped; the PR and branch are left as they are. Putting the issue back on the list doesn't start it again: open a new one. |
 
 ## Tracker, forge and remote
 

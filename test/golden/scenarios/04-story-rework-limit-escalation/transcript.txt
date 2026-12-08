@@ -27,6 +27,7 @@ rejected escalation (issue-1:33)
 
 $ flaiwheel tick
 issue-1:34 runtime issue.closed abandoned
+issue-1: closed abandoned, not merged; worktrees/issue-1 and story/issue-1 kept
 
 $ flaiwheel tick
 nothing to do

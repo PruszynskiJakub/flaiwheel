@@ -91,8 +91,10 @@ describe("a home on GitHub", () => {
     expect(refused.code).toBe(3);
     expect(fake.state().prs[0]!.state).toBe("OPEN");
 
+    // the merge's `Closes #1.` closes the issue too: it leaves the list, and still closes merged (R18: a done goal first)
     fake.update((s) => {
       s.prs[0]!.state = "MERGED";
+      s.issues.find((i) => i.number === 1)!.state = "CLOSED";
     });
     const merged = tick();
     expect(merged.slice(-2).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed pr-merged #3 · merged", "runtime issue.closed merged"]);
@@ -103,6 +105,46 @@ describe("a home on GitHub", () => {
     expect(calls.filter((c) => c === "pr merge" || c === "pr comment")).toEqual([]);
     expect(fake.calls().some((c) => c.args.join(" ").includes("resolveReviewThread"))).toBe(false);
   }, 120_000);
+
+  test("an issue closed by hand on GitHub closes withdrawn (R18); a failed list withdraws nothing; reopened, it never starts again", () => {
+    const { cw, fake } = home();
+    const tick = () => entryLines(cw.named(cw.tick(fake.env)));
+    tick();
+    tick(); // waiting spec-approved
+    const before = cw.entries().length;
+    fake.update((s) => {
+      s.issues.find((i) => i.number === 1)!.state = "CLOSED";
+      s.failures.push({ match: "issue list", stderr: "HTTP 502: Bad gateway" });
+    });
+    const failed = cw.run(["tick"], fake.env);
+    expect(failed.code).toBe(0);
+    expect(failed.stderr).toContain("HTTP 502: Bad gateway");
+    expect(cw.entries()).toHaveLength(before);
+
+    fake.update((s) => {
+      s.failures = [];
+    });
+    expect(tick()).toEqual([`issue-1:${before + 1} world observed issue #1 (left the list)`, `issue-1:${before + 2} runtime issue.closed withdrawn`]);
+    expect(cw.waitingMd()).not.toContain("spec-approved");
+
+    fake.update((s) => {
+      s.issues.find((i) => i.number === 1)!.state = "OPEN";
+    });
+    expect(cw.tick(fake.env)).toEqual(["nothing to do"]);
+    expect(cw.entries()).toHaveLength(before + 2);
+  }, 60_000);
+
+  test("an issue unassigned from the owner closes withdrawn (R18)", () => {
+    const { cw, fake } = home();
+    cw.tick(fake.env);
+    fake.update((s) => {
+      s.issues.find((i) => i.number === 1)!.assignees = ["bob"];
+    });
+    expect(entryLines(cw.tick(fake.env)).slice(-2).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual([
+      "world observed issue #1 (left the list)",
+      "runtime issue.closed withdrawn",
+    ]);
+  }, 60_000);
 
   test("GitHub unreachable: the tick notes gh's failure, appends nothing half, and the next tick goes on", () => {
     const { cw, fake } = home();

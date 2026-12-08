@@ -144,6 +144,10 @@ describe("story-happy (GOLDENS 1)", () => {
     // run.ended: its status only, no note and no file hashes
     expect(j.add("run.ended", "agent:issue-1-r6", { status: "stuck" }, { note: "cannot build" })).toBe("issue-1:9 agent:issue-1-r6 run.ended stuck");
     expect(j.add("run.ended", "agent:issue-1-r7", { status: "waiting" })).toBe("issue-1:10 agent:issue-1-r7 run.ended waiting");
+    // R18: the issue left the tracker's list; a live run stops with the close
+    expect(j.add("observed", "world", { name: "issue", key: "1", value: { listed: false } })).toBe("issue-1:11 world observed issue #1 (left the list)");
+    expect(j.add("run.stopped", "runtime", { run: "issue-1-r8", reason: "closed" })).toBe("issue-1:12 runtime run.stopped issue-1-r8 closed");
+    expect(j.add("issue.closed", "runtime", { reason: "withdrawn" })).toBe("issue-1:13 runtime issue.closed withdrawn");
   });
 });
 

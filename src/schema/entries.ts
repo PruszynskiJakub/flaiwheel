@@ -67,7 +67,8 @@ export const ENTRY_DATA = {
     versions: Versions,
   }),
   "run.crashed": z.strictObject({ run: RunId }),
-  "run.stopped": z.strictObject({ run: RunId, reason: z.literal("time") }),
+  /** `time`: past `limits.time`; `closed`: the issue closed while the run was live (rebuild-rulings R18). */
+  "run.stopped": z.strictObject({ run: RunId, reason: z.enum(["time", "closed"]) }),
   "run.cost": z.strictObject({ run: RunId, tokens: z.number().int().min(0) }),
   "door.requested": z.strictObject({
     door: Name,
