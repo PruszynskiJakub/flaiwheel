@@ -319,6 +319,21 @@ describe("refusals (SPEC §4.2 step 3)", () => {
     expect(r.repo).toBeUndefined();
   });
 
+  test("setup: one optional string beside checks (ruling R19); a non-string is refused", () => {
+    const repo = (setup: string) => REPO.replace("checks:", `${setup}checks:`);
+    const r = load({ repo: repo("setup: bun install --frozen-lockfile\n") });
+    expect(r.refusals).toEqual([]);
+    expect(r.repo?.setup).toBe("bun install --frozen-lockfile");
+    const none = load({ repo: repo("") });
+    expect(none.refusals).toEqual([]);
+    expect(none.repo).not.toHaveProperty("setup");
+    for (const bad of ["setup: [a]\n", "setup: 3\n", "setup: ''\n"]) {
+      const b = load({ repo: repo(bad) });
+      expect(codes(b)[0]).toBe("parse");
+      expect(b.repo).toBeUndefined();
+    }
+  });
+
   test("executor errors refuse the graph", () => {
     const repo = (executors: string) => `owner: you\nchecks: { tests: sh test.sh }\nexecutors:\n${executors}`;
     const p = { "p.yaml": solo("  last: { by: coder, commits: true }") };

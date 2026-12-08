@@ -111,6 +111,8 @@ export interface RunState {
   doText?: string;
   /** What caused this run's round (empty for a first run). */
   causes: Cause[];
+  /** repo.yaml's `setup:` in the run's workspace before it, as `run.started` records it (ruling R19). */
+  setup?: RunSetup;
   /** A run reviewing a reworked diff: the rework run and its causes. */
   reReview?: { run: string; causes: Cause[] };
   /** Every open finding of the issue. */
@@ -125,6 +127,8 @@ export interface RunState {
     start?: string;
     branch?: { diff: string | null; tree: string; head?: string };
     checks: Record<string, string>;
+    /** repo.yaml's `setup:` command, when it names one. */
+    setup?: string;
     /** Orientation docs present in the workspace, by name. */
     orientation: string[];
   };
@@ -239,9 +243,10 @@ export function commentCause(pr: string, c: CauseComment): Cause {
 }
 
 /** A failed check, as a cause: its log path and the log's tail. */
-export function checkCause(check: string, tree: string, summary: string, log: string | undefined, text: string): Cause {
+export function checkCause(check: string, tree: string, summary: string, log: string | undefined, text: string, o: { setupFailed?: boolean } = {}): Cause {
   const section = [
-    `## Check \`${check}\` failed at tree ${tree}`,
+    // a check whose setup failed never ran (ruling R19): the cause says so
+    o.setupFailed ? `## check ${check} at ${tree}: setup failed` : `## Check \`${check}\` failed at tree ${tree}`,
     "",
     summary,
     ...(log ? ["", `Its whole log: ${log}`] : []),
@@ -252,7 +257,8 @@ export function checkCause(check: string, tree: string, summary: string, log: st
     logTail(text),
     "~~~",
   ].join("\n");
-  return { line: line(`- check ${check} failed at tree ${shortId(tree)}: ${summary}; log tail in rework.md`), section, label: `check ${check}` };
+  const head = o.setupFailed ? `- check ${check} at ${shortId(tree)}:` : `- check ${check} failed at tree ${shortId(tree)}:`;
+  return { line: line(`${head} ${summary}; log tail in rework.md`), section, label: `check ${check}` };
 }
 
 /** What the IO half reads for the causes: a PR's comments, a log's text. */
@@ -272,7 +278,8 @@ function entryCauses(h: History, cause: Entry | undefined, io: CauseReader): Cau
       if (g?.keyword === "check") {
         const tree = cause.data.versions.code ?? Object.values(cause.data.versions)[0] ?? "?";
         const log = typeof d.log === "string" ? d.log : undefined;
-        return [checkCause(g.target, tree, summary, log, io.logText(log, typeof d.tail === "string" ? d.tail : undefined))];
+        const text = io.logText(log, typeof d.tail === "string" ? d.tail : undefined);
+        return [checkCause(g.target, tree, summary, log, text, d.setup === false ? { setupFailed: true } : {})];
       }
       // a findings goal's failure is its open findings, listed as findings
       if (g?.keyword === "by" && g.delivers?.findings) return [];
@@ -457,7 +464,14 @@ function readDiff(repo: string, cwd: string, base: string, head: string | undefi
 }
 
 /** Everything the run's brief and input files are made from, read once (SPEC §10.2: one state, both). */
-export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: string): RunState {
+/** Setup before a run, as `run.started` records it: passed or not, its log, and why it failed. */
+export interface RunSetup {
+  ok: boolean;
+  log: string;
+  reason?: string;
+}
+
+export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: string, setup?: RunSetup): RunState {
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
   const goal = graph?.goals.find((g) => g.name === run.goal);
@@ -515,6 +529,7 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
     readable: issue !== undefined,
     ...(goal?.do !== undefined ? { doText: goal.do } : {}),
     causes: causesOf(h, run, io),
+    ...(setup ? { setup } : {}),
     ...(() => {
       const rr = graph && goal && code ? reReviewOf(h, graph, goal, run, io) : undefined;
       return rr ? { reReview: rr } : {};
@@ -529,6 +544,7 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
       ...(start ? { start } : {}),
       ...(branch ? { branch: { diff: branch.diff ?? null, tree: branch.tree, ...(branch.head ? { head: branch.head } : {}) } } : {}),
       checks: { ...ctx.config.checks },
+      ...(ctx.config.setup !== undefined ? { setup: ctx.config.setup } : {}),
       orientation: ORIENTATION.filter((f) => existsSync(join(cwd, f))),
     },
     checksOnCode: graph ? checksOnCode(graph) : [],
@@ -611,6 +627,7 @@ function repoFile(s: RunState): string {
   if (r.branch) out.push(`- the branch as last observed: diff ${r.branch.diff ?? "none"}, tree ${r.branch.tree}${r.branch.head ? `, head ${r.branch.head}` : ""}`);
   out.push("", "## Checks", "", "They run on the committed tree, in a fresh checkout: `flaiwheel check <name>`.", "");
   const checks = Object.entries(r.checks);
+  if (r.setup !== undefined) out.push(`- setup, run first in every tree (yours too): \`${r.setup}\``);
   out.push(...(checks.length > 0 ? checks.map(([k, v]) => `- ${k}: \`${v}\``) : ["none"]));
   out.push("", "## Orientation docs", "", ...(r.orientation.length > 0 ? r.orientation.map((f) => `- ${join(s.cwd, f)}`) : ["none"]));
   return `${out.join("\n")}\n`;

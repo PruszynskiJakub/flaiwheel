@@ -5,7 +5,8 @@
  * `runs/<run>/inputs/`, written from the same state; the brief names each by path with one line saying what it is
  * and when to read it. Sections, in order, each left out when it doesn't apply:
  *
- * 1. Your job: the goal, the issue's title, who sent it back, why now, where it works; the `do:` text; its skills,
+ * 1. Your job: the goal, the issue's title, who sent it back, why now, where it works; a failed setup (ruling R19);
+ *    the `do:` text; its skills,
  *    each only as a hint line (SPEC §10.5); the inputs to read first, numbered, then the rest on one line.
  * 2. Outputs: `$FLAIWHEEL_OUT` and one line per delivered file (its delivered module's).
  * 3. Rework: one line per cause, pointing at rework.md; for a review of a reworked diff, that rework's causes.
@@ -180,6 +181,7 @@ export function briefText(s: RunState): string {
     "",
     "## Your job",
     `You run goal \`${s.goalName}\` of ${s.issue}, ${JSON.stringify(title)}${sentBack}. Why now: ${shortIds(s.reason)}. ${whereLine(s)}`,
+    ...(s.setup && !s.setup.ok ? [`Setup failed (${s.setup.reason ?? "failed"}): log at ${s.setup.log}; fix it if your work needs it.`] : []),
     ...doLines,
     ...(skills.length > 0 ? ["", ...skillLines(skills)] : []),
     "",

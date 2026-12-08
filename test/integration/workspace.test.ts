@@ -4,11 +4,11 @@
  * `story/<issue>`. The run's shim names the home; the run's env doesn't.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runEnv, writeShim } from "../../src/runtime/launch.ts";
 import { openRuntime } from "../../src/runtime/repo.ts";
-import { dropCopy, ensureIssueWorktree, makeCopy } from "../../src/runtime/workspace.ts";
+import { dropCopy, ensureIssueWorktree, makeCopy, setupTree } from "../../src/runtime/workspace.ts";
 import { git, gitRaw, revParse, treeOf } from "../../src/util/git.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
 
@@ -102,6 +102,95 @@ describe("worktree (SPEC §10.1)", () => {
     writeFileSync(join(dir, "wip.txt"), "x");
     expect(ensureIssueWorktree(w.ctx)).toBe(dir);
     expect(existsSync(join(dir, "wip.txt"))).toBe(true);
+  });
+});
+
+describe("setup before a run (ruling R19)", () => {
+  const files = { ".gitignore": "deps/\n" };
+  const withSetup = (setup: string) => ({ ...w.ctx, config: { ...w.ctx.config, setup } });
+  const env = () => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", MARK: "the run's" });
+
+  test("no setup: nothing runs, nothing is written", () => {
+    w = makeWorld({ files });
+    const dir = ensureIssueWorktree(w.ctx);
+    expect(setupTree(w.ctx, RUN, dir, env())).toBeUndefined();
+    expect(existsSync(w.ctx.paths.run(RUN).setupLog)).toBe(false);
+  });
+
+  test("in the worktree before each run, with the run's env, logged to runs/<run>/setup.log", () => {
+    w = makeWorld({ files });
+    const ctx = withSetup('mkdir -p deps && echo "$MARK" >> deps/count; echo installed');
+    const dir = ensureIssueWorktree(ctx);
+    const first = setupTree(ctx, RUN, dir, env());
+    const log = w.ctx.paths.run(RUN).setupLog;
+    expect(first).toEqual({ ok: true, log });
+    expect(log).toBe(join(w.state, "runs", RUN, "setup.log"));
+    expect(readFileSync(log, "utf8")).toBe("installed\n");
+    // a second run on the existing worktree runs it again
+    expect(ensureIssueWorktree(ctx)).toBe(dir);
+    expect(setupTree(ctx, "issue-1-r2", dir, env())?.ok).toBe(true);
+    expect(readFileSync(join(dir, "deps", "count"), "utf8")).toBe("the run's\nthe run's\n");
+  });
+
+  test("in a copy before its run", () => {
+    w = makeWorld({ files });
+    const ctx = withSetup("mkdir -p deps && pwd > deps/where");
+    const { cwd } = makeCopy(ctx, RUN, BASE);
+    expect(setupTree(ctx, RUN, cwd, env())?.ok).toBe(true);
+    expect(readFileSync(join(cwd, "deps", "where"), "utf8").trim()).toBe(realpathSync(cwd));
+  });
+
+  test("a nonzero exit is a failure, with its reason", () => {
+    w = makeWorld({ files });
+    const ctx = withSetup("echo broken; exit 7");
+    const dir = ensureIssueWorktree(ctx);
+    const log = w.ctx.paths.run(RUN).setupLog;
+    expect(setupTree(ctx, RUN, dir, env())).toEqual({ ok: false, log, reason: "exit 7" });
+    expect(readFileSync(log, "utf8")).toBe("broken\n");
+  });
+
+  test("a timeout is a failure, said in the log", () => {
+    w = makeWorld({ files });
+    const ctx = withSetup("echo start; sleep 5; echo never");
+    const { cwd } = makeCopy(ctx, RUN, BASE);
+    const t = Date.now();
+    const r = setupTree(ctx, RUN, cwd, env(), 300);
+    expect(Date.now() - t).toBeLessThan(4000);
+    expect(r).toMatchObject({ ok: false, reason: "timed out after 300 ms" });
+    expect(readFileSync(w.ctx.paths.run(RUN).setupLog, "utf8")).toBe("start\nsetup timed out after 300 ms\n");
+  });
+
+  test("changed paths are a failure, ignored files are fine; a worktree already dirty is not; nothing is reverted", () => {
+    w = makeWorld({ files });
+    const dir = ensureIssueWorktree(w.ctx);
+    writeFileSync(join(dir, "wip.txt"), "a previous run's\n");
+    writeFileSync(join(dir, "test.sh"), "changed before\n");
+    expect(setupTree(withSetup("mkdir -p deps && touch deps/x"), RUN, dir, env())?.ok).toBe(true);
+    const r = setupTree(withSetup("echo more >> .gitignore; echo n > new.txt"), "issue-1-r2", dir, env());
+    expect(r).toMatchObject({ ok: false, reason: "left 2 changed paths" });
+    const log = readFileSync(w.ctx.paths.run("issue-1-r2").setupLog, "utf8");
+    expect(log).toStartWith("setup left 2 changed paths: ");
+    expect(log).toContain(".gitignore");
+    expect(log).toContain("new.txt");
+    expect(log).not.toContain("wip.txt");
+    expect(existsSync(join(dir, "new.txt"))).toBe(true);
+  });
+
+  test("in a copy too", () => {
+    w = makeWorld({ files });
+    const ctx = withSetup("echo x > stray.txt");
+    const { cwd } = makeCopy(ctx, RUN, BASE);
+    expect(setupTree(ctx, RUN, cwd, env())).toMatchObject({ ok: false, reason: "left 1 changed paths" });
+  });
+
+  test("the log is capped at 64 KB, keeping the tail", () => {
+    w = makeWorld({ files });
+    const ctx = withSetup("seq 1 40000");
+    const dir = ensureIssueWorktree(ctx);
+    setupTree(ctx, RUN, dir, env());
+    const log = w.ctx.paths.run(RUN).setupLog;
+    expect(statSync(log).size).toBeLessThanOrEqual(64 * 1024);
+    expect(readFileSync(log, "utf8").endsWith("40000\n")).toBe(true);
   });
 });
 

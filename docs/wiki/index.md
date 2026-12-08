@@ -17,6 +17,7 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 - [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md): briefs by reference, skills as hints, hooks, one tool policy at the harness (never a shell parse), runs as the user.
 - [decisions/pr-body.md](decisions/pr-body.md): pr-delivery's `description` goal writes `pr.md`, the PR body.
 - [decisions/limits-rework-and-time-only.md](decisions/limits-rework-and-time-only.md): limits are rework, time and wait; no token or cost limit.
+- [decisions/setup.md](decisions/setup.md): R19, a home's `setup:` command runs in every tree flaiwheel prepares (each check's checkout, each run's copy or worktree) before anything runs in it; a failure before a run is said in the brief, before a check fails it.
 - [decisions/rebuild-rulings.md](decisions/rebuild-rulings.md): the rulings the SPEC v1 rebuild and its first live run raised (a done goal closes on its own evidence, `init`'s output, the scripted harness's count, GOLDENS 7's script, which question an answer answers, several files' hash, back to draft when a goal `ready` stands on fails (not on a clean base move), `update-branch` over unpushed commits; GitHub tracker and forge through `gh`, issues assigned to the owner, review threads as PR comments and their position, the release on GitHub Packages; triage leaves the issue alone, cleanup of worktrees and branches after a merge; an issue that leaves the tracker's list closes withdrawn).
 
 ## Operating

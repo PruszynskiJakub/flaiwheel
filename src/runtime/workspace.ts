@@ -9,11 +9,13 @@
  *   home's clone. Its files are writable; nothing of it comes back, and it is deleted after the run (the reconciler
  *   drops the copy of an ended run; a launch drops any left before it makes one).
  */
-import { existsSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ensureDir, removePath } from "../util/fs.ts";
 import { git, gitRaw } from "../util/git.ts";
+import { runSetup } from "../util/setup.ts";
 import { ensureWorktree } from "../util/worktree.ts";
+import { capLog } from "../vocab/check.io.ts";
 import { baseRef, storyBranch, type IssueContext } from "./context.ts";
 
 /** The story branch's ref when it exists, else undefined. */
@@ -72,4 +74,31 @@ export function makeCopy(ctx: IssueContext, run: string, base: string): { cwd: s
 export function dropCopy(ctx: Pick<IssueContext, "paths">, run: string): void {
   const dir = ctx.paths.copy(run);
   if (existsSync(dir)) removePath(dir);
+}
+
+/**
+ * repo.yaml's `setup:` in a run's workspace, before anything runs in it (ruling R19), with the run's env; its output
+ * in `runs/<run>/setup.log`, capped at 64 KB (the tail is kept). Undefined when the home names no setup. A failure
+ * doesn't stop the run: the launcher records it on `run.started` and the brief says it.
+ */
+export function setupTree(
+  ctx: IssueContext,
+  run: string,
+  cwd: string,
+  env: Record<string, string>,
+  timeoutMs?: number,
+): { ok: boolean; log: string; reason?: string } | undefined {
+  const cmd = ctx.config.setup;
+  if (cmd === undefined) return undefined;
+  const log = ctx.paths.run(run).setupLog;
+  ensureDir(dirname(log));
+  const fd = openSync(log, "w");
+  let r;
+  try {
+    r = runSetup({ dir: cwd, cmd, env, fd, ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
+  } finally {
+    closeSync(fd);
+  }
+  capLog(log);
+  return { ok: r.ok, log, ...(r.reason !== undefined ? { reason: r.reason } : {}) };
 }
