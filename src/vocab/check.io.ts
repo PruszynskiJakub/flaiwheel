@@ -9,6 +9,7 @@ import { basename, dirname, join } from "node:path";
 import type { AppendInput } from "../journal/index.ts";
 import type { Json, Versions } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
+import { runSetup } from "../util/setup.ts";
 import { commitWithTree, uncommittedFiles, withCheckout } from "../util/worktree.ts";
 import { CHECK_ENV } from "./check.ts";
 import { storyBranch, type IssueContext } from "./context.io.ts";
@@ -38,6 +39,8 @@ export interface CheckRequest {
   /** Names the log: the asking run, else the issue. */
   logOwner: string;
   timeoutMs?: number;
+  /** repo.yaml's `setup:`'s own time limit (default 10 minutes, ruling R19). */
+  setupTimeoutMs?: number;
   /** A run's worktree: its uncommitted files are named in the reply, never checked (SPEC §9). */
   uncommittedIn?: string;
 }
@@ -45,7 +48,7 @@ export interface CheckRequest {
 export interface CheckResult {
   ok: boolean;
   versions: Versions;
-  detail: { summary: string; exit: number | null; tail: string; log: string; timedOut?: true };
+  detail: { summary: string; exit: number | null; tail: string; log: string; timedOut?: true; setup?: false };
   /** Uncommitted files of `uncommittedIn`, not checked. */
   uncommitted: string[];
 }
@@ -145,8 +148,18 @@ export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
   // the group leader's pid, written before the check's command starts: the CLI refuses owner commands from anything
   // inside a live check's group (src/runtime/confine.ts), whatever its env says
   const pidFile = join(container, `${basename(log, ".log")}.pid`);
+  // repo.yaml's `setup:` first, in the same checkout, with the check's env and into the same log (ruling R19)
+  let setupFailed: string | undefined;
   const r = withCheckout(ctx.repo, join(container, basename(log, ".log")), commit, (dir) => {
     try {
+      if (ctx.config.setup !== undefined) {
+        const s = runSetup({ dir, cmd: ctx.config.setup, env: checkEnv(req.check), fd, ...(req.setupTimeoutMs !== undefined ? { timeoutMs: req.setupTimeoutMs } : {}) });
+        if (!s.ok) {
+          setupFailed = `setup failed (${s.reason}); ${req.check} not run`;
+          writeFileSync(fd, `${setupFailed}\n`);
+          return undefined;
+        }
+      }
       // its own process group (detached), so the timeout and the cleanup kill grandchildren too
       const p = Bun.spawnSync(["sh", "-c", 'echo $$ > "$0" && exec sh -c "$1"', pidFile, cmd], {
         cwd: dir,
@@ -169,6 +182,10 @@ export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
     rmdirSync(container);
   } catch {
     // another check still uses it
+  }
+  if (r === undefined) {
+    capLog(log);
+    return { ok: false, versions, uncommitted, detail: { summary: setupFailed!, exit: null, tail: tailOf(log), log, setup: false } };
   }
   const timedOut = r.exitedDueToTimeout === true;
   if (timedOut) writeFileSync(log, `\n[timed out after ${formatMs(timeoutMs)}]\n`, { flag: "a" });

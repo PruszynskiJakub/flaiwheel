@@ -65,6 +65,8 @@ export const ENTRY_DATA = {
     workspace: z.enum(["worktree", "copy"]),
     cwd: z.string().min(1),
     versions: Versions,
+    /** repo.yaml's `setup:` in the workspace before the run, when the home names one (ruling R19); `reason` when it failed. */
+    setup: z.strictObject({ ok: z.boolean(), log: z.string().min(1), reason: z.string().min(1).optional() }).optional(),
   }),
   "run.crashed": z.strictObject({ run: RunId }),
   /** `time`: past `limits.time`; `closed`: the issue closed while the run was live (rebuild-rulings R18). */

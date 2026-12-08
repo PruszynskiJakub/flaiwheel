@@ -59,6 +59,8 @@ export const RepoFile = z.strictObject({
   remote: z.string().min(1).default("origin"),
   tracker: TrackerConfig.default({ kind: "local", dir: "issues" }),
   forge: ForgeConfig.default({ kind: "local" }),
+  /** Setup (ruling R19): run with `sh -c` from a tree's root in every tree flaiwheel prepares, before anything runs in it. */
+  setup: z.string().min(1).optional(),
   checks: z.record(Name, z.string().min(1)).default({}),
   executors: z.record(Name, ExecutorEntry).default({}),
 });

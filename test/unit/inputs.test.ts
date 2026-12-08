@@ -141,6 +141,15 @@ describe("inputs: content", () => {
     expect(f["status.md"]).toContain('story issue-1  "Add ok file"');
   });
 
+  test("repo.md shows the setup command beside the checks; nothing when there is none (ruling R19)", () => {
+    const plain = inputFiles(stateFor("story", "code"))["repo.md"]!;
+    expect(plain).not.toContain("setup");
+    const s = stateFor("story", "code");
+    const f = inputFiles({ ...s, repo: { ...s.repo, setup: "bun install --frozen-lockfile" } })["repo.md"]!;
+    expect(f).toContain("- setup, run first in every tree (yours too): `bun install --frozen-lockfile`\n- tests: `sh test.sh`");
+    expect(f.replace("- setup, run first in every tree (yours too): `bun install --frozen-lockfile`\n", "")).toBe(plain);
+  });
+
   test("a review's rework.md names the PR comment behind the rework, in full with its author", () => {
     const c1 = commentCause("1", { id: "c1", author: "alice", text: "Please also check for a trailing newline.\nThanks." });
     const f = inputFiles(stateFor("story", "review", { run: "issue-1-r6", reReview: { run: "issue-1-r5", causes: [c1] } }))["rework.md"]!;
@@ -194,6 +203,15 @@ describe("inputs: the check log", () => {
     expect(c.section).toContain("Its whole log: /state/logs/issue-1-tests-1.log");
     expect(c.section).toContain("~~~\nok\nFAIL: ok.txt missing\n~~~");
     expect(c.line).toBe(`- check tests failed at tree ${"e".repeat(12)}: tests failed (exit 1); log tail in rework.md`);
+    expect(c.label).toBe("check tests");
+  });
+
+  test("a check whose setup failed reads `check <name> at <tree>: setup failed` (ruling R19)", () => {
+    const why = "setup failed (exit 4); tests not run";
+    const c = checkCause("tests", SHA("e"), why, "/state/logs/issue-1-tests-1.log", `installing\n${why}\n`, { setupFailed: true });
+    expect(c.section).toStartWith(`## check tests at ${SHA("e")}: setup failed\n\n${why}`);
+    expect(c.section).toContain("Its whole log: /state/logs/issue-1-tests-1.log");
+    expect(c.line).toBe(`- check tests at ${"e".repeat(12)}: setup failed (exit 4); tests not run; log tail in rework.md`);
     expect(c.label).toBe("check tests");
   });
 });

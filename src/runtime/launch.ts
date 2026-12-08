@@ -1,7 +1,8 @@
 /**
  * Launch (SPEC §12 step 4) for one issue: the planned run, if none is live: pick the executor (the first definition
  * its `by:` name resolves to whose harness is built and available, SPEC §10.3), prepare its workspace (the issue's
- * worktree for a `commits: true` goal, else a copy at the code's head or the base, §10.1), empty its `out/`, write
+ * worktree for a `commits: true` goal, else a copy at the code's head or the base, §10.1), run repo.yaml's `setup:`
+ * in it (ruling R19: before the run's time starts; a failure is recorded on `run.started`), empty its `out/`, write
  * its input files and the brief (§10.2; a brief over 8 KB is refused: `cannot launch`, nothing in the journal, the
  * run stays planned) and the harness's own files (claude: the hook settings), `run.started` with the versions it
  * sees, start the harness. A synchronous harness (scripted) runs inside the tick, so the launcher does the
@@ -23,7 +24,7 @@ import { readRunState, writeInputs } from "./inputs.ts";
 import { stopEndedRunsGently } from "./ended.ts";
 import { baseRef, type IssueContext } from "./context.ts";
 import { CLI_PATH, type Env, type Runtime } from "./repo.ts";
-import { dropCopy, ensureIssueWorktree, makeCopy } from "./workspace.ts";
+import { dropCopy, ensureIssueWorktree, makeCopy, setupTree } from "./workspace.ts";
 
 /** The harness a definition names, from the harness registry; undefined for a name it has no line for. */
 export function harnessFor(rt: Runtime, name: string, model?: string): Harness | undefined {
@@ -157,13 +158,15 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     // a copy at the branch head, or at the base when the issue has no branch yet (SPEC §10.1)
     if (workspace === "worktree") cwd = ensureIssueWorktree(ctx);
     else cwd = makeCopy(ctx, r.run, baseValue(h) ?? baseRef(ctx)).cwd;
+    // repo.yaml's `setup:` before anything runs in it (ruling R19): a failure is recorded and said, the run still launches
+    const setup = setupTree(ctx, r.run, cwd, runEnv(rt, ctx, r.run));
 
     const versions = goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {};
     writeShim(rt.repo, p.shim);
     removePath(p.out);
     ensureDir(p.out);
     // the brief and its input files from one state (SPEC §10.2); past 8 KB nothing is cut: the launch is refused
-    const state = readRunState(rt, ctx, r, cwd);
+    const state = readRunState(rt, ctx, r, cwd, setup);
     const brief = buildBrief(state);
     if (!brief.ok) {
       dropCopy(ctx, r.run);
@@ -178,7 +181,7 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     try {
       started = ctx.journal.append("runtime", {
         kind: "run.started",
-        data: { run: r.run, goal: goal.name, executor: goal.target, harness: def.harness, model: def.model, workspace, cwd, versions },
+        data: { run: r.run, goal: goal.name, executor: goal.target, harness: def.harness, model: def.model, workspace, cwd, versions, ...(setup ? { setup } : {}) },
       });
     } catch (err) {
       if (!(err instanceof JournalConflict) || attempt >= 2) throw err;

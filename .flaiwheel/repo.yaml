@@ -5,8 +5,9 @@ base: main
 remote: origin
 tracker: { kind: github, repo: PruszynskiJakub/flaiwheel }
 forge:   { kind: github, repo: PruszynskiJakub/flaiwheel }
+setup: bun install --frozen-lockfile
 checks:
-  tests: bun install --frozen-lockfile && bun run test:local
+  tests: bun run test:local
 executors:
   opus:     { harness: claude, model: opus }
   sonnet:   { harness: claude, model: sonnet }

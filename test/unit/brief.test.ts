@@ -251,6 +251,23 @@ describe("brief: sections", () => {
   });
 });
 
+describe("brief: setup (ruling R19)", () => {
+  test("a failed setup is one line in Your job; a passed one or none is no line", () => {
+    const log = `${STATE70}/runs/issue-1-r1/setup.log`;
+    const failed = textOf(stateFor("story", "code", { setup: { ok: false, log, reason: "exit 7" } }));
+    const line = `Setup failed (exit 7): log at ${log}; fix it if your work needs it.`;
+    expect(failed.split("\n")).toContain(line);
+    const job = failed.slice(failed.indexOf("## Your job"), failed.indexOf("## Where things stand"));
+    expect(job).toContain(line);
+    expect(textOf(stateFor("story", "code", { setup: { ok: false, log, reason: "timed out after 600000 ms" } }))).toContain(
+      `Setup failed (timed out after 600000 ms): log at ${log}; fix it if your work needs it.`,
+    );
+    const none = textOf(stateFor("story", "code"));
+    expect(textOf(stateFor("story", "code", { setup: { ok: true, log } }))).toBe(none);
+    expect(none).not.toContain("Setup");
+  });
+});
+
 describe("brief: the reading order", () => {
   test("answers, rework, findings, then the work's own input; the rest on one line", () => {
     const s = stateFor("story", "review", {

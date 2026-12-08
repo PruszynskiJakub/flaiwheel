@@ -232,3 +232,66 @@ describe("checks (SPEC §9)", () => {
     expect(log.endsWith("40000\n")).toBe(true);
   });
 });
+
+describe("setup before a check (ruling R19)", () => {
+  /** The world's ctx with repo.yaml's `setup:`. */
+  const withSetup = (setup: string) => ({ ...w.ctx, config: { ...w.ctx.config, setup } });
+  const files = { "ok.txt": "ok\n", ".gitignore": "deps/\n" };
+
+  test("runs in the check's checkout just before the command, with the check's env, into the one log", () => {
+    w = makeWorld({ checks: { tests: "test -f deps/ready && echo checked" } });
+    const tree = w.build(files);
+    const out = runCheck(withSetup('echo "setup as $FLAIWHEEL_CHECK"; mkdir -p deps && touch deps/ready'), req(tree));
+    expect(out.ok).toBe(true);
+    expect(out.detail).not.toHaveProperty("setup");
+    expect(readFileSync(out.detail.log, "utf8")).toBe("setup as tests\nchecked\n");
+  });
+
+  test("a failing setup fails the check without running it: setup: false, the log ends with why", () => {
+    w = makeWorld({ checks: { tests: "echo ran" } });
+    const tree = w.build(files);
+    const out = runCheck(withSetup("echo installing; exit 4"), req(tree));
+    expect(out.ok).toBe(false);
+    expect(out.detail).toMatchObject({ setup: false, exit: null, summary: "setup failed (exit 4); tests not run" });
+    const log = readFileSync(out.detail.log, "utf8");
+    expect(log).toBe("installing\nsetup failed (exit 4); tests not run\n");
+    expect(checkEvidence("tests", out).data).toMatchObject({ ok: false, detail: { setup: false } });
+    expect(existsSync(w.ctx.paths.checkout("issue-1", tree))).toBe(false);
+  });
+
+  test("setup has its own time limit; a timeout is a failure; the command's limit is its own", () => {
+    w = makeWorld({ checks: { tests: "echo ran" } });
+    const tree = w.build(files);
+    const t = Date.now();
+    const out = runCheck(withSetup("echo start; sleep 5"), req(tree, { setupTimeoutMs: 300 }));
+    expect(Date.now() - t).toBeLessThan(4000);
+    expect(out.ok).toBe(false);
+    expect(out.detail.setup).toBe(false);
+    expect(readFileSync(out.detail.log, "utf8")).toBe("start\nsetup timed out after 300 ms\nsetup failed (timed out after 300 ms); tests not run\n");
+    // a setup longer than the command's own limit: the command still gets its whole limit
+    const slow = runCheck(withSetup("sleep 0.6"), req(tree, { timeoutMs: 400 }));
+    expect(slow.ok).toBe(true);
+  });
+
+  test("a setup that leaves the tree changed fails; ignored files are fine", () => {
+    w = makeWorld({ checks: { tests: "echo ran" } });
+    const tree = w.build(files);
+    const out = runCheck(withSetup("mkdir -p deps && touch deps/x; echo more >> ok.txt; echo n > new.txt"), req(tree));
+    expect(out.ok).toBe(false);
+    const log = readFileSync(out.detail.log, "utf8");
+    expect(log).toContain("setup left 2 changed paths: ");
+    expect(log).toContain("ok.txt");
+    expect(log).toContain("new.txt");
+    expect(log).not.toContain("deps/x");
+    expect(log).not.toContain("ran\n");
+    expect(log.endsWith("setup failed (left 2 changed paths); tests not run\n")).toBe(true);
+  });
+
+  test("N checks of a failing setup give N failed checks", () => {
+    w = makeWorld({ checks: { tests: "echo ran", lint: "echo ran" } });
+    const tree = w.build(files);
+    const ctx = withSetup("exit 1");
+    const outs = ["tests", "lint"].map((check) => runCheck(ctx, req(tree, { check, goal: check })));
+    expect(outs.map((o) => [o.ok, o.detail.setup])).toEqual([[false, false], [false, false]]);
+  });
+});
