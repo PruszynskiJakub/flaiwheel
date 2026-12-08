@@ -182,7 +182,7 @@ nothing to do
 Assertions:
 - One forge PR, merged, whose body is `runs/issue-1-r4/out/pr.md` then flaiwheel's footer (`---`, `Closes #1.`, a line naming the issue); `waiting.md` named `ready-approved` after tick 5 and is empty at the end.
 - Four agent runs, nothing else: `spec` by `writer`, `code` by `coder`, `review` by `reviewer`, `description` by `writer`. Each `run.started` records the executor, harness `scripted`, no model, and its workspace: `copy` for r1, r3 and r4, `worktree` for r2.
-- r1 worked in `copies/issue-1-r1/` at the base (C0; there was no branch yet), r3 and r4 in `copies/issue-1-r3/` and `copies/issue-1-r4/` at the branch head; none of the three copies is left after its run, and none has a remote, a hook or an alternates file. r2 worked in `worktrees/issue-1/` on `story/issue-1`.
+- r1 worked in `copies/issue-1-r1/` at the base (C0; there was no branch yet), r3 and r4 in `copies/issue-1-r3/` and `copies/issue-1-r4/` at the branch head; none of the three copies is left after its run, and none has a remote, a hook or an alternates file. r2 worked in `worktrees/issue-1/` on `story/issue-1`; both are removed by the tick that closes the issue merged (cleanup on close, SPEC §13), which prints nothing for it.
 - Each delivered file is kept where its run wrote it: `runs/issue-1-r1/out/spec.md`, `runs/issue-1-r3/out/findings.json`, `runs/issue-1-r4/out/pr.md`; `run.ended` of r1, r3 and r4 carries each file's sha256 in `files`, and `run.ended` of r2 has no `files`. Nothing of theirs is in the worktree, the branch or the PR's diff, which has only `ok.txt`.
 - The coder's brief says `Use the flaiwheel:flaiwheel-build skill.` and nothing else about it (no `SKILL.md` path, no `Done when` line, no line of the skill's procedure), says it works in the issue's worktree and commits there, and has no Outputs section; its worktree has no `.claude/skills/flaiwheel-build/`. The spec writer's brief names `spec.md` under Outputs and says its copy is at the base.
 - The reviewer's brief says `Use the flaiwheel:flaiwheel-review skill.`, that it works in a throwaway copy at the diff's head and commits nothing, and has an Outputs line for `findings.json` with its shape and `You pass if no blocking finding is open after it.`; it names the spec as `runs/issue-1-r1/out/spec.md`. Its `inputs/history.md` has a line for `issue-1-r1` (`spec by writer`) and `issue-1-r2` (`code by coder`), and its brief names `history.md` but carries no History section; its `inputs/diff.patch` is the diff D1.
@@ -312,12 +312,13 @@ rejected escalation (issue-1:33)
 
 $ flaiwheel tick
 issue-1:34 runtime issue.closed abandoned
+issue-1: closed abandoned, not merged; worktrees/issue-1 and story/issue-1 kept
 
 $ flaiwheel tick
 nothing to do
 ```
 
-Assertions: the escalation is written once across all ticks; no PR; `waiting.md` named the escalation, then is empty; F1 stays open (raised by r3, never resolved), and the second review's empty file wrote no ledger entry; the other limits are the built-in's (`time 60m, wait 3d` in `policy explain story`).
+Assertions: the escalation is written once across all ticks; no PR; the closing tick's stderr has the one cleanup note (closed without merging, SPEC §13) and the next tick prints it no more; `waiting.md` named the escalation, then is empty; F1 stays open (raised by r3, never resolved), and the second review's empty file wrote no ledger entry; the other limits are the built-in's (`time 60m, wait 3d` in `policy explain story`).
 
 ---
 

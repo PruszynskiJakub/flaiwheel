@@ -1,7 +1,7 @@
 /**
  * Goal states (SPEC §7.1) and failure handling (SPEC §7.2), derived from the journal on every call. Pure.
  */
-import type { FlatGoal, FlatGraph, Json, Versions } from "../schema/index.ts";
+import type { EntryOf, FlatGoal, FlatGraph, Json, Versions } from "../schema/index.ts";
 import { evalIf, parsePinnedIf } from "../loader/expr.ts";
 import type { PredicateInputs } from "../vocab/index.ts";
 import {
@@ -74,6 +74,8 @@ export interface Analysis {
   graph: FlatGraph;
   states: Map<string, GoalState>;
   inputs: PredicateInputs;
+  /** The goals a goal needs or is `on:`, directly or through others (its needs closure). */
+  upstream: (name: string) => ReadonlySet<string>;
 }
 
 /** What `if:` conditions read: the issue's labels, the branch's changed paths and size, the policy. */
@@ -158,11 +160,11 @@ function latestRunFor(h: History, goal: string): RunInfo | undefined {
 }
 
 /**
- * What a goal is producing, if anything (SPEC §7.1). `upstream`: the goals it needs or is `on:`, transitively; a
- * wait written before an undo of one of them went through is closed (SPEC §7.4: the goal it waited behind stopped
- * holding, so the wait is asked again once it holds).
+ * What a goal is producing, if anything (SPEC §7.1). `closed(wait)`: whether a goal it needs or is `on:`, directly
+ * or through others, stopped holding since the wait was written (SPEC §7.1, §7.4: an undo of one went through, or,
+ * for a world wait, one has newer evidence); the wait is then asked again once they hold, its clock from then.
  */
-function producingOf(goal: FlatGoal, h: History, versions: Versions, upstream: ReadonlySet<string>): Producing | undefined {
+function producingOf(goal: FlatGoal, h: History, versions: Versions, closed: (w: EntryOf<"waiting">) => boolean): Producing | undefined {
   if (goal.keyword === "by") {
     const r = latestRunFor(h, goal.name);
     if (r && runPhase(r) !== "ended") return { kind: "run", run: r };
@@ -173,7 +175,7 @@ function producingOf(goal: FlatGoal, h: History, versions: Versions, upstream: R
     return { kind: "door", key: req.data.key, seq: req.seq };
   }
   const w = last(h.waiting.get(goal.name));
-  if (w && !undoneSince(h, upstream, w.seq)) {
+  if (w && !closed(w)) {
     if (w.data.who === "owner") {
       const answered = (h.decided.get(goal.name) ?? []).some((d) => d.seq > w.seq);
       if (!answered && atVersions(w.data.versions, versions)) return { kind: "wait", seq: w.seq, who: "owner", at: w.at };
@@ -254,7 +256,15 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
     const { versions, missing } = currentVersions(goal, h, made);
     if (missing.length > 0) return { ...base, versions, blockedBy: missing };
 
-    const producing = producingOf(goal, h, versions, upstream(goal.name));
+    const up = upstream(goal.name);
+    // a wait closes once a goal it stands on stopped holding since: an undo of one went through (SPEC §7.4), or, for
+    // a world wait, one was produced again (ruling R14: a clean base move takes no undo, yet `up-to-date` and the
+    // tests were produced again, so `merged`'s wait is asked anew once `ready` holds, its clock from then). An owner's
+    // wait is pinned to its versions instead: a clean base move keeps `ready-approved`'s wait (GOLDENS 11).
+    const closed = (w: EntryOf<"waiting">): boolean =>
+      undoneSince(h, up, w.seq) ||
+      (w.data.who === "world" && [...up].some((n) => evidenceOf(byName.get(n)!, h).some((e) => e.seq > w.seq)));
+    const producing = producingOf(goal, h, versions, closed);
     if (producing) return { ...base, state: "producing", versions, producing };
 
     const all = evidenceOf(goal, h);
@@ -321,7 +331,7 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
   }
 
   for (const g of graph.goals) stateOf(g.name);
-  return { history: h, graph, states, inputs };
+  return { history: h, graph, states, inputs, upstream: (name) => upstream(name) };
 }
 
 /**

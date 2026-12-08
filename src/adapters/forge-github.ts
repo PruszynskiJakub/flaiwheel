@@ -5,27 +5,65 @@
  * the text without the marker. An issue's PR is found by its head branch, `story/<issue>`.
  *
  * PR comments are the PR's review threads (id: the thread's node id; text and author: its first comment; resolved:
- * GitHub's Resolve); conversation comments are not read. Merging, commenting and resolving are the world's side,
+ * GitHub's Resolve; path, line (else the original line), outdated and the later comments as replies, ruling R15);
+ * conversation comments are not read. Merging, commenting and resolving are the world's side,
  * which on GitHub is a person on GitHub: those methods throw (and `flaiwheel world` refuses before reaching them).
  *
  * Reads are cached per instance (the runtime builds the adapters afresh each tick, src/runtime/repo.ts), and the
- * forge's own writes update or drop what they change, so a tick never reads its own writes stale.
+ * forge's own writes update or drop what they change, so a tick never reads its own writes stale. Reads are batched:
+ * the first `forIssue` of an instance reads the PRs of every issue open in the state (a journal without
+ * `issue.closed`) in one aliased GraphQL query (25 branches a query), review threads included, so a tick's PR reads
+ * cost one `gh` call, not one or two per issue.
  */
+import { readFileSync } from "node:fs";
+import { statePaths } from "../util/fs.ts";
 import { ForgeComment, ForgePr, type Forge, type NewPr } from "./forge.ts";
 import { GhError, type Gh } from "./gh.ts";
+import { knownIssuesIn } from "./journals.ts";
 
-/** The fields `gh pr view`/`gh pr list` are asked for. */
+/** The fields `gh pr list` is asked for (the fallback listing of one head branch, below). */
 const PR_FIELDS = "number,title,body,state,isDraft,headRefName,baseRefName,labels";
 
-/** How many PRs of one head branch are read (an issue has one, or a few after closed ones). */
+/** How many PRs of one head branch the fallback listing reads (an issue has one, or a few after closed ones). */
 const LIST_LIMIT = 100;
 
+/** A review thread as read (ruling R15): its position, whether outdated, and its comments, the first and the replies. */
+const THREAD_NODE = "id isResolved isOutdated path line originalLine comments(first: 30) { nodes { author { login } body } }";
+
+/** A PR as read, with its first 100 review threads; more are paged with `THREADS_QUERY`. */
+const PR_NODE = `number title body state isDraft headRefName baseRefName labels(first: 100) { nodes { name } } reviewThreads(first: 100) { pageInfo { hasNextPage endCursor } nodes { ${THREAD_NODE} } }`;
+
+/**
+ * How many head branches one query asks about: one alias each. 25 aliases x 3 PRs x (100 labels + 100 threads x 30
+ * comments) stays under GitHub's 500,000-node limit per query.
+ */
+export const BRANCHES_PER_QUERY = 25;
+/** The newest PRs of a head branch the batched query reads; when all are closed and there are more, the fallback lists them all. */
+const PRS_PER_BRANCH = 3;
+
+/**
+ * The PRs of several head branches in one query: one aliased `pullRequests(headRefName:)` per branch, newest first,
+ * every state, each with its review threads. Branch names go in as JSON string literals, which GraphQL reads the
+ * same way, so no branch name can break the query.
+ */
+export function branchesQuery(branches: readonly string[]): string {
+  const fields = branches.map(
+    (b, i) =>
+      `b${i}: pullRequests(headRefName: ${JSON.stringify(b)}, first: ${PRS_PER_BRANCH}, orderBy: { field: CREATED_AT, direction: DESC }) { pageInfo { hasNextPage } nodes { ${PR_NODE} } }`,
+  );
+  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields.join(" ")} } }`;
+}
+
+/** One PR by number, with its review threads. */
+const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${PR_NODE} } } }`;
+
+/** A PR's review threads from a cursor on (past the first 100 a PR query gives). */
 const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
-        nodes { id isResolved comments(first: 1) { nodes { author { login } body } } }
+        nodes { ${THREAD_NODE} }
       }
     }
   }
@@ -43,15 +81,76 @@ interface GhPr {
   labels: { name: string }[];
 }
 
+interface GhThread {
+  id: string;
+  isResolved: boolean;
+  isOutdated?: boolean | null;
+  path?: string | null;
+  line?: number | null;
+  originalLine?: number | null;
+  comments: { nodes: { author: { login: string } | null; body: string }[] };
+}
+
+interface GhThreadPage {
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  nodes: GhThread[];
+}
+
+/** A PR as the GraphQL queries above give it. */
+interface GqlPr {
+  number: number;
+  title: string;
+  body: string;
+  state: string;
+  isDraft: boolean;
+  headRefName: string;
+  baseRefName: string;
+  labels: { nodes: { name: string }[] };
+  reviewThreads: GhThreadPage;
+}
+
 interface GhThreads {
-  repository: {
-    pullRequest: {
-      reviewThreads: {
-        pageInfo: { hasNextPage: boolean; endCursor: string | null };
-        nodes: { id: string; isResolved: boolean; comments: { nodes: { author: { login: string } | null; body: string }[] } }[];
-      };
-    } | null;
-  } | null;
+  repository: { pullRequest: { reviewThreads: GhThreadPage } | null } | null;
+}
+
+interface GqlPrByNumber {
+  repository: { pullRequest: GqlPr | null } | null;
+}
+
+interface GqlPrsByBranch {
+  repository: Record<string, { pageInfo: { hasNextPage: boolean }; nodes: GqlPr[] } | undefined> | null;
+}
+
+/** A journal that closed its issue (SPEC §5 `issue.closed`): a closed issue's PR is not read ahead. */
+const CLOSED_RE = /"kind":\s*"issue\.closed"/;
+
+/** The issues with a journal in the state folder that are not closed. */
+function openIssuesIn(state: string): string[] {
+  const paths = statePaths(state);
+  return knownIssuesIn(paths).filter((i) => {
+    try {
+      return !CLOSED_RE.test(readFileSync(paths.journal(i), "utf8"));
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A review thread as a PR comment (rulings R12, R15). */
+export function threadComment(t: GhThread): ForgeComment {
+  const [first, ...rest] = t.comments.nodes;
+  const text = (c: { body: string } | undefined) => (c?.body?.trim() ? c.body : "(no text)");
+  const line = t.line ?? t.originalLine ?? undefined;
+  return ForgeComment.parse({
+    id: t.id,
+    author: first?.author?.login || "ghost",
+    text: text(first),
+    resolved: t.isResolved,
+    ...(t.path ? { path: t.path } : {}),
+    ...(line !== undefined && line > 0 ? { line } : {}),
+    ...(t.isOutdated ? { outdated: true } : {}),
+    ...(rest.length > 0 ? { replies: rest.map((c) => ({ author: c.author?.login || "ghost", text: text(c) })) } : {}),
+  });
 }
 
 /** The marker, last in the body (with the newline before it, when there is text). */
@@ -102,12 +201,17 @@ const NO_PR_RE = /Could not resolve to a PullRequest|no pull requests found/i;
 export class GithubForge implements Forge {
   private readonly owner: string;
   private readonly name: string;
+  /** Whether this instance read ahead the PRs of the issues open in the state. */
+  private readAheadDone = false;
   /** Full PRs by number (with review threads). */
   private readonly prs = new Map<number, ForgePr>();
   /** The PRs of a head branch, newest first, as `gh pr list` gave them (without threads). */
   private readonly byBranch = new Map<string, GhPr[]>();
 
-  /** `repo`: `<owner>/<name>`; `state`: the state folder (SPEC §13): unused, the github forge keeps nothing there. */
+  /**
+   * `repo`: `<owner>/<name>`; `state`: the state folder (SPEC §13). The github forge keeps nothing there; it reads
+   * which issues are open, to read their PRs in one query.
+   */
   constructor(
     readonly repo: string,
     readonly gh: Gh,
@@ -118,22 +222,28 @@ export class GithubForge implements Forge {
     this.name = name;
   }
 
+  /** The PR numbered `n`. An instance's first read reads ahead the PRs of the issues open in the state; `n` is often one. */
   read(n: number): ForgePr | undefined {
+    if (!this.prs.has(n) && !this.readAheadDone && this.state !== undefined) this.readAhead();
     const cached = this.prs.get(n);
     if (cached) return cached;
-    let raw: GhPr;
+    let data: GqlPrByNumber;
     try {
-      raw = this.gh.json<GhPr>(["pr", "view", String(n), "--repo", this.repo, "--json", PR_FIELDS]);
+      data = this.gh.graphql<GqlPrByNumber>(PR_QUERY, { owner: this.owner, name: this.name, number: n });
     } catch (err) {
       if (err instanceof GhError && NO_PR_RE.test(err.stderr)) return undefined;
       throw err;
     }
-    return this.complete(raw);
+    if (!data.repository) throw new Error(`github forge: no repository ${this.repo}`);
+    const node = data.repository.pullRequest;
+    return node ? this.fromNode(node) : undefined;
   }
 
   /** The issue's PR: among those whose head branch is `story/<issue>`, the newest not closed, else the newest. */
   forIssue(issue: string): ForgePr | undefined {
-    const rows = this.branchPrs(`${STORY_PREFIX}${issue}`);
+    const branch = `${STORY_PREFIX}${issue}`;
+    if (!this.byBranch.has(branch)) this.readAhead(branch);
+    const rows = this.branchPrs(branch);
     const row = rows.find((p) => stateOf(p.state) !== "closed") ?? rows[0];
     if (!row) return undefined;
     return this.prs.get(row.number) ?? this.complete(row);
@@ -207,8 +317,53 @@ export class GithubForge implements Forge {
     return rows;
   }
 
-  /** A PR from gh's fields and its review threads; cached. */
+  /**
+   * Read `branch`'s PRs, and on an instance's first read those of every (other) issue open in the state, in one
+   * aliased query per 25 branches. A branch whose newest PRs are all closed while it has more is listed in full.
+   */
+  private readAhead(branch?: string): void {
+    const want = branch !== undefined ? [branch] : [];
+    if (!this.readAheadDone && this.state !== undefined) {
+      this.readAheadDone = true;
+      for (const issue of openIssuesIn(this.state)) {
+        const b = `${STORY_PREFIX}${issue}`;
+        if (b !== branch && !this.byBranch.has(b)) want.push(b);
+      }
+    }
+    for (let at = 0; at < want.length; at += BRANCHES_PER_QUERY) {
+      const chunk = want.slice(at, at + BRANCHES_PER_QUERY);
+      const data = this.gh.graphql<GqlPrsByBranch>(branchesQuery(chunk), { owner: this.owner, name: this.name });
+      if (!data.repository) throw new Error(`github forge: no repository ${this.repo}`);
+      const repository = data.repository;
+      chunk.forEach((b, i) => {
+        const got = repository[`b${i}`];
+        if (!got) throw new Error(`github forge: no answer for ${b} in ${this.repo}`);
+        const nodes = got.nodes.filter((p) => p.headRefName === b).sort((x, y) => y.number - x.number);
+        if (got.pageInfo.hasNextPage && nodes.every((p) => stateOf(p.state) === "closed")) return; // listed in full by branchPrs
+        for (const node of nodes) if (!this.prs.has(node.number)) this.fromNode(node);
+        this.byBranch.set(
+          b,
+          nodes.map((p) => ({ number: p.number, title: p.title, body: p.body, state: p.state, isDraft: p.isDraft, headRefName: p.headRefName, baseRefName: p.baseRefName, labels: p.labels.nodes })),
+        );
+      });
+    }
+  }
+
+  /** A PR from a GraphQL node, its review threads paged on past the first 100; cached. */
+  private fromNode(node: GqlPr): ForgePr {
+    const threads = node.reviewThreads.nodes.map(threadComment);
+    if (node.reviewThreads.pageInfo.hasNextPage && node.reviewThreads.pageInfo.endCursor) {
+      threads.push(...this.threads(node.number, node.reviewThreads.pageInfo.endCursor));
+    }
+    return this.build({ ...node, labels: node.labels.nodes }, threads);
+  }
+
+  /** A PR from gh's `--json` fields and its review threads, every page; cached. */
   private complete(raw: GhPr): ForgePr {
+    return this.build(raw, this.threads(raw.number, null));
+  }
+
+  private build(raw: GhPr, comments: ForgeComment[]): ForgePr {
     const marked = parseMarker(raw.body ?? "");
     const head = raw.headRefName;
     const pr = ForgePr.parse({
@@ -221,34 +376,24 @@ export class GithubForge implements Forge {
       state: stateOf(raw.state),
       draft: raw.isDraft,
       labels: raw.labels.map((l) => l.name),
-      comments: this.threads(raw.number),
+      comments,
       keys: marked.keys,
     });
     this.prs.set(pr.number, pr);
     return pr;
   }
 
-  /** The PR's review threads as PR comments, every page. */
-  private threads(n: number): ForgeComment[] {
+  /** The PR's review threads as PR comments, from `after` (null: the start) to the last page. */
+  private threads(n: number, from: string | null): ForgeComment[] {
     const out: ForgeComment[] = [];
-    let after: string | null = null;
+    let after = from;
     for (;;) {
       const vars: Record<string, string | number> = { owner: this.owner, name: this.name, number: n };
       if (after !== null) vars.after = after;
       const data: GhThreads = this.gh.graphql<GhThreads>(THREADS_QUERY, vars);
       const page = data.repository?.pullRequest?.reviewThreads;
       if (!page) throw new Error(`github forge: no review threads for PR #${n} in ${this.repo}`);
-      for (const t of page.nodes) {
-        const first = t.comments.nodes[0];
-        out.push(
-          ForgeComment.parse({
-            id: t.id,
-            author: first?.author?.login || "ghost",
-            text: first?.body?.trim() ? first.body : "(no text)",
-            resolved: t.isResolved,
-          }),
-        );
-      }
+      out.push(...page.nodes.map(threadComment));
       if (!page.pageInfo.hasNextPage || !page.pageInfo.endCursor) return out;
       after = page.pageInfo.endCursor;
     }

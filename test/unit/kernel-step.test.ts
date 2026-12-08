@@ -1075,7 +1075,7 @@ describe("done on own evidence (NOTES, kernel readings)", () => {
   });
 });
 
-describe("§7.4 undo: back to draft (ruling R8)", () => {
+describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
   /** A conflicting base move after ready crossed; the coder's rework merges the base. */
   function conflictAfterReady(): { s: Sim; from: number } {
     const s = atReadyCrossed();
@@ -1085,11 +1085,76 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
     return { s, from };
   }
 
-  test("ready held, then up-to-date goes stale: the next step is mark-ready's undo, alone", () => {
+  test("ready held, then up-to-date goes stale: no undo, the base is merged under the ready PR (R14)", () => {
     const { s } = conflictAfterReady();
     expect(s.state("ready")).toBe("holds");
     s.observe();
     expect(s.states().get("ready")!).toMatchObject({ state: "blocked", blockedBy: ["up-to-date"] });
+    expect(s.step()).toEqual([
+      { kind: "cross_door", goal: "up-to-date", door: "update-branch", key: "issue-1/up-to-date/2", params: {}, versions: { base: "C2", tree: "T1" }, touchesWorktree: true },
+    ]);
+  });
+
+  test("a clean base move under a ready PR: merge, retest, ready holds again with no flip; merged is asked anew", () => {
+    const s = atReadyCrossed();
+    const from = s.log.length;
+    const firstWait = s.entries.findLast((e) => e.kind === "waiting" && e.data.goal === "merged")!;
+    s.pushBase();
+    s.tick();
+    expect(kinds(s.log.slice(from), "door.requested", "door.finished", "evidence", "waiting")).toEqual([
+      "door.requested issue-1/up-to-date/2",
+      "door.finished issue-1/up-to-date/2 ok",
+      'evidence tests ok {"code":"T2"}',
+      "door.requested issue-1/pr/2", // the head moved to the merge commit
+      "door.finished issue-1/pr/2 ok",
+      "waiting merged for world", // asked anew once ready holds: it did not count while ready wasn't holding
+    ]);
+    expect(s.log.slice(from).some((l) => l.includes("/undo-") || l.includes("issue-1/ready/"))).toBe(false);
+    expect(s.pr!.ready).toBe(true);
+    expect(s.state("ready")).toBe("holds");
+    const st = s.states().get("merged")!;
+    expect(st.producing).toMatchObject({ kind: "wait", who: "world" });
+    expect((st.producing as { seq: number }).seq).toBeGreaterThan(firstWait.seq);
+    s.merge();
+    expect(bare(s.tick()).slice(-1)).toEqual(["issue.closed merged"]);
+  });
+
+  test("merged's wait does not count while ready isn't holding; once it holds again its clock starts anew", () => {
+    const s = atReadyCrossed();
+    s.advance(2 * DAY);
+    s.pushBase();
+    s.observe(); // up-to-date stale: ready and merged blocked
+    expect(s.states().get("merged")!).toMatchObject({ state: "blocked", blockedBy: ["ready"] });
+    expect(s.states().get("merged")!.producing).toBeUndefined();
+    s.advance(2 * DAY); // 4 days since the first wait, longer than limits.wait
+    expect(s.step().some((a) => a.kind === "escalate")).toBe(false);
+    s.settle();
+    expect(s.entries.some((e) => e.kind === "escalated")).toBe(false);
+    s.advance(2 * DAY); // 2 days since the new wait
+    expect(s.step()).toEqual([]);
+    s.advance(2 * DAY);
+    expect(s.step()[0]).toMatchObject({ kind: "escalate", goal: "merged" });
+  });
+
+  test("a policy whose ready is on: code crosses it again after a clean base move, still with no undo", () => {
+    const g = withGoals(story(), [{ name: "ready", keyword: "door", target: "mark-ready", on: ["code"], needs: ["ready-approved", "up-to-date", "comments"] }]);
+    const s = atReadyApproved(g);
+    s.approve("ready-approved");
+    s.tick();
+    const from = s.log.length;
+    s.pushBase();
+    s.tick();
+    const doors = kinds(s.log.slice(from), "door.finished");
+    expect(doors).toContain("door.finished issue-1/ready/2 ok");
+    expect(doors.some((l) => l.includes("/undo-"))).toBe(false);
+    expect(s.state("ready")).toBe("holds");
+  });
+
+  test("a conflicting base move: update-branch fails, then the undo, alone, before the rework is planned", () => {
+    const { s } = conflictAfterReady();
+    s.observe();
+    s.exec(s.step()[0]!); // update-branch, failed
+    expect(s.state("up-to-date")).toBe("failed");
     expect(s.step()).toEqual([
       { kind: "cross_door", goal: "ready", door: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
     ]);
@@ -1097,7 +1162,7 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
 
   test("undo, the conflict's rework, approval again, ready crossed again, merged closes (the live case)", () => {
     const { s, from } = conflictAfterReady();
-    s.tick(); // undo, update-branch fails, the coder merges the base
+    s.tick(); // update-branch fails, undo, the coder merges the base
     s.tick(); // review
     s.tick(); // the PR body, pr pushed, up-to-date ok, ready-approved asked at D2
     expect(s.states().get("ready")!).toMatchObject({ state: "blocked", blockedBy: ["ready-approved"] });
@@ -1105,11 +1170,14 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
     s.tick();
     s.merge();
     s.tick();
-    expect(kinds(s.log.slice(from), "door.requested", "door.finished", "waiting", "issue.closed")).toEqual([
-      "door.requested issue-1/ready/undo-1",
-      "door.finished issue-1/ready/undo-1 ok",
+    expect(kinds(s.log.slice(from), "door.requested", "door.finished", "waiting", "issue.closed", "run.planned")).toEqual([
       "door.requested issue-1/up-to-date/2",
       "door.finished issue-1/up-to-date/2 failed",
+      "door.requested issue-1/ready/undo-1",
+      "door.finished issue-1/ready/undo-1 ok",
+      "run.planned issue-1-r5 code from up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
+      "run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)",
+      "run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)",
       "door.requested issue-1/pr/2",
       "door.finished issue-1/pr/2 ok",
       "door.requested issue-1/up-to-date/3",
@@ -1120,6 +1188,36 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
       "waiting merged for world", // asked again: the wait before the undo is closed
       "issue.closed merged",
     ]);
+  });
+
+  test("red tests at the merged tree: the undo, then the rework", () => {
+    const s = atReadyCrossed();
+    const from = s.log.length;
+    s.checkOk = (tree) => tree !== "T2"; // the merge's tree fails the tests
+    s.pushBase();
+    s.tick();
+    expect(kinds(s.log.slice(from), "door.finished", "evidence", "run.planned").slice(0, 4)).toEqual([
+      "door.finished issue-1/up-to-date/2 ok",
+      'evidence tests failed {"code":"T2"}',
+      "door.finished issue-1/ready/undo-1 ok",
+      "run.planned issue-1-r5 code from tests: failed (tests failed), rework 1 of 2",
+    ]);
+    expect(s.pr!.ready).toBe(false);
+  });
+
+  test("an open review thread fails comments: the undo", () => {
+    const s = atReadyCrossed();
+    s.comment("c1");
+    s.observe();
+    expect(s.state("comments")).toBe("failed");
+    expect(s.step()).toMatchObject([{ kind: "cross_door", goal: "ready", key: "issue-1/ready/undo-1", undo: true }]);
+  });
+
+  test("a rework run planned for a goal in the needs closure calls for the undo, even with no failure held", () => {
+    const s = atReadyCrossed();
+    s.add("run.planned", "runtime", { run: "issue-1-r5", goal: "code", reason: "by hand", rework: true });
+    expect(s.state("comments")).not.toBe("failed");
+    expect(s.step()[0]).toMatchObject({ kind: "cross_door", goal: "ready", undo: true });
   });
 
   test("after an undo the goal has no evidence: its needs holding again at the same versions make it due, crossed anew", () => {
@@ -1159,14 +1257,15 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
   test("an undo requested and not finished is not asked again; its replay finishes it", () => {
     const { s } = conflictAfterReady();
     s.observe();
-    s.exec(s.step()[0]!);
+    s.exec(s.step()[0]!); // update-branch, failed
+    s.exec(s.step()[0]!); // the undo
     s.entries.pop(); // the crash: door.requested undo-1 without door.finished
     s.log.pop();
     const again = s.step();
     expect(again.some((a) => a.kind === "cross_door" && a.goal === "ready")).toBe(false);
     s.add("door.finished", "runtime", { door: "mark-ready", goal: "ready", key: "issue-1/ready/undo-1", ok: true, result: { summary: "PR #1 back to draft" }, replayed: true, versions: {} });
     expect(s.step().some((a) => a.kind === "cross_door" && a.goal === "ready")).toBe(false);
-    expect(s.step().map((a) => (a.kind === "cross_door" ? a.key : a.kind))).toEqual(["issue-1/up-to-date/2"]);
+    expect(s.step()).toMatchObject([{ kind: "plan_run", goal: "code", from: "up-to-date" }]);
   });
 
   test("an undo is crossed even while an escalation is open", () => {
@@ -1175,6 +1274,9 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
     s.add("waiting", "runtime", { goal: "escalation", who: "owner", versions: {} });
     expect(s.step()).toEqual([]);
     s.pushBase();
+    s.observe();
+    expect(s.step()).toEqual([]); // only stale: nothing is crossed while the escalation is open
+    s.comment("c1");
     s.observe();
     expect(names(s.step())).toEqual(["cross_door ready"]);
   });
@@ -1193,6 +1295,7 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
     const { s, from } = conflictAfterReady();
     s.tick();
     const undos = s.log.slice(from).filter((l) => l.includes("/undo-"));
+    expect(undos.length).toBeGreaterThan(0);
     expect(undos.every((l) => l.includes("issue-1/ready/undo-"))).toBe(true);
   });
 
@@ -1200,7 +1303,7 @@ describe("§7.4 undo: back to draft (ruling R8)", () => {
     const s = atReadyCrossed();
     expect(s.step()).toEqual([]);
     const g = { ...story(), goals: story().goals.map((x) => (x.name === "ready" ? { ...x, if: ["labels(never)"] } : x)) };
-    s.pushBase();
+    s.comment("c1");
     s.observe();
     expect(step(s.entries, g, s.now).some((a) => a.kind === "cross_door" && a.goal === "ready")).toBe(false);
   });

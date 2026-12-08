@@ -33,6 +33,7 @@ import { baseRef, storyBranch, type IssueContext, type RepoContext } from "./con
 import { crossDoor, faultHook, replayDoors } from "./doors.ts";
 import { branchHead, evidenceHead, stopEndedRunsGently } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
+import { cleanupClosed } from "./cleanup.ts";
 import { issueContext, knownIssues, type Runtime } from "./repo.ts";
 import { readBase, readBranchAt, lastObserved, recordObservation } from "./world-reads.ts";
 import { pidAlive, takeIssueLock } from "./issue-lock.ts";
@@ -553,6 +554,8 @@ export async function tick(
         if (launched === "returned") await t.settle(ctx);
       });
     }
+    // SPEC §12 step 5, §13 cleanup on close: after the launches, under each issue's lock; appends nothing, never throws
+    cleanupClosed(rt, (issue) => t.issue(issue), (line) => t.out.warn(line));
     writeWaiting(rt, skipped);
     return t.out.lines;
   } finally {

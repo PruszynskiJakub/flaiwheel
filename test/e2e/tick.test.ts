@@ -176,9 +176,9 @@ describe("golden 1: story-happy", () => {
       join(cw.state, "copies", "issue-1-r3"),
       join(cw.state, "copies", "issue-1-r4"),
     ]);
-    // no copy is left after its run; the worktree stays
+    // no copy is left after its run; the worktree and story/issue-1 are removed once the issue closed merged (SPEC §13)
     expect(existsSync(join(cw.state, "copies")) ? readdirSync(join(cw.state, "copies")) : []).toEqual([]);
-    expect(existsSync(join(cw.state, "worktrees", "issue-1"))).toBe(true);
+    expect(existsSync(join(cw.state, "worktrees", "issue-1"))).toBe(false);
 
     // each delivered file is kept where its run wrote it, and run.ended carries its sha256; code's has no files
     const out = (run: string, f: string) => join(cw.state, "runs", run, "out", f);

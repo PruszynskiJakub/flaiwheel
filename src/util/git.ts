@@ -122,3 +122,8 @@ export function changedLines(cwd: string, base: string, head: string): number {
   }
   return n;
 }
+
+/** Whether commit `a` is in the history of `b` (an ancestor of it, or the same commit); false when either is unknown. */
+export function isAncestor(cwd: string, a: string, b: string): boolean {
+  return gitRaw(["merge-base", "--is-ancestor", a, b], { cwd }).code === 0;
+}
