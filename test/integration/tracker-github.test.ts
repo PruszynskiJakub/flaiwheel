@@ -4,7 +4,7 @@
  * malformed data is an error value, never fatal; reads are cached per instance and the instance's own comment drops
  * them; the comment door posts through `gh issue comment` and its replay finds the comment.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { makeGh, type Gh } from "../../src/adapters/gh.ts";
 import { trackerOf } from "../../src/adapters/registry.ts";
 import { GithubTracker } from "../../src/adapters/tracker-github.ts";
@@ -12,6 +12,9 @@ import type { DoorRequest, IssueContext } from "../../src/vocab/context.io.ts";
 import { commentEffect } from "../../src/vocab/doors/comment.io.ts";
 import { fakeGh, fakeIssue, type FakeGh } from "../helpers/fake-gh.ts";
 import { makeDoorWorld } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let fake: FakeGh;
 let t: GithubTracker;

@@ -3,7 +3,7 @@
  * no reflog and no ref of the owner's clone; it is writable and removed after. The issue's worktree is on
  * `story/<issue>`. The run's shim names the home; the run's env doesn't.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runEnv, writeShim } from "../../src/runtime/launch.ts";
@@ -11,6 +11,9 @@ import { openRuntime } from "../../src/runtime/repo.ts";
 import { dropCopy, ensureIssueWorktree, makeCopy, setupTree } from "../../src/runtime/workspace.ts";
 import { git, gitRaw, revParse, treeOf } from "../../src/util/git.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: World;
 afterEach(() => w.cleanup());

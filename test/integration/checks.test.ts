@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { checkEnv, checkEvidence, LOG_CAP, runCheck } from "../../src/vocab/check.io.ts";
 import { git } from "../../src/util/git.ts";
 import { makeDoorWorld as makeWorld, type DoorWorld as World } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: World;
 afterEach(() => w.cleanup());

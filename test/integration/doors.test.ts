@@ -2,7 +2,7 @@
  * Door effects over real git (SPEC §8, §8.1): each door's lookup and effect, called as a crossing calls them
  * (`door.requested`, the lookup, else the effect, then `door.finished`), and replayed after a crash.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Entry, EntryOf, Json } from "../../src/schema/index.ts";
@@ -11,6 +11,9 @@ import { IssueJournal, type DoorRequest, type DoorResult, type IssueContext } fr
 import { DOOR_EFFECTS } from "../../src/vocab/doors/index.io.ts";
 import { openPrAt, openPrEffect } from "../../src/vocab/doors/open-pr.io.ts";
 import { makeDoorWorld, type DoorWorld } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: DoorWorld;
 afterEach(() => w.cleanup());

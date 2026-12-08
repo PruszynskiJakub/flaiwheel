@@ -1,11 +1,14 @@
 /** `flaiwheel init` (SPEC §11) in a real git repo: what it writes, that the result loads, and its refusal. */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadRepo } from "../../src/config/read.ts";
 import { init, repoYaml } from "../../src/runtime/init.ts";
 import { git } from "../../src/util/git.ts";
 import { makeTmp } from "../helpers/tmp.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let cleanups: Array<() => void> = [];
 afterEach(() => {

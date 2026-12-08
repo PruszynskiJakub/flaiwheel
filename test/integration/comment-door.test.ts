@@ -3,13 +3,16 @@
  * (`comment.md`, delivered to `<state>/runs/<run>/out/`) as one comment on the issue, by flaiwheel; the replay finds
  * a comment with that text, so a crash after posting never posts twice.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Versions } from "../../src/schema/index.ts";
 import type { DoorRequest } from "../../src/vocab/context.io.ts";
 import { commentEffect } from "../../src/vocab/doors/comment.io.ts";
 import { makeDoorWorld, type DoorWorld } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: DoorWorld;
 beforeEach(() => (w = makeDoorWorld({ title: "Crash on start", labels: [] })));

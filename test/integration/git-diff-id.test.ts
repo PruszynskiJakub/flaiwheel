@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diffId, git, gitRaw, revParse, treeOf } from "../../src/util/git.ts";
 import { commitFiles, initRepo } from "../helpers/git-repo.ts";
 import { makeTmp } from "../helpers/tmp.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let tmp: ReturnType<typeof makeTmp>;
 let repo: string;

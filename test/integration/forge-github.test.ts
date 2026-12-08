@@ -3,7 +3,7 @@
  * the marker, keys and bodies rewritten keeping it, ready and back, the state GitHub gives, review threads as PR
  * comments, the world's side refused, reads cached per instance. Then the doors over it, as a tick crosses them.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRANCHES_PER_QUERY, GithubForge, parseMarker, withMarker } from "../../src/adapters/forge-github.ts";
@@ -15,6 +15,9 @@ import { readPrComments } from "../../src/vocab/observe/pr-comments-resolved.io.
 import { readPrMerged } from "../../src/vocab/observe/pr-merged.io.ts";
 import { fakeGh, fakePr, type FakeGh } from "../helpers/fake-gh.ts";
 import { makeDoorWorld, type DoorWorld } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let fake: FakeGh;
 afterEach(() => {

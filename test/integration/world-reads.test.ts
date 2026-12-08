@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readBase, readBranch, recordObservation } from "../../src/runtime/world-reads.ts";
 import { OBSERVE_READERS } from "../../src/vocab/observe/index.io.ts";
 import { OBSERVATIONS } from "../../src/vocab/index.ts";
@@ -11,6 +11,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRepo, issueBase, stateOf, statePathsFor } from "../../src/runtime/repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: World;
 beforeEach(() => (w = makeWorld()));
