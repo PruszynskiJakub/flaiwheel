@@ -102,6 +102,18 @@ export interface LaunchIo {
  */
 export type Launched = "none" | "detached" | "returned";
 
+/** Whether the journal as it is now still plans `run` of `goal` at `versions`: then its launch stands. */
+function stillPlanned(ctx: IssueContext, run: string, goal: string, versions: Record<string, string>): boolean {
+  const h = readHistory(ctx.journal.entries);
+  const graph = h.pinned;
+  if (!graph || issuePhase(h) !== "open" || openEscalation(h)) return false;
+  const r = last(h.runs);
+  if (!r || r.run !== run || r.goal !== goal || runPhase(r) !== "planned") return false;
+  const now = goalStates(ctx.journal.entries, graph).get(goal)?.versions ?? {};
+  const keys = Object.keys(versions);
+  return keys.length === Object.keys(now).length && keys.every((k) => now[k] === versions[k]);
+}
+
 /** Launch the issue's planned run, if any and none is live. */
 export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, attempt = 0): Promise<Launched> {
   ctx.journal.reload(); // an owner command may have written since the settle
@@ -178,14 +190,22 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     // the harness's own files (claude: the hook settings) before `run.started` (SPEC §12 step 4)
     harness.prepare?.(spec(cwd));
 
-    try {
-      started = ctx.journal.append("runtime", {
-        kind: "run.started",
-        data: { run: r.run, goal: goal.name, executor: goal.target, harness: def.harness, model: def.model, workspace, cwd, versions, ...(setup ? { setup } : {}) },
-      });
-    } catch (err) {
-      if (!(err instanceof JournalConflict) || attempt >= 2) throw err;
-      conflict = true;
+    // a conflict redoes only the append while the decision holds: the copy and its setup stay (SPEC §12 step 4)
+    for (let i = attempt; ; i++) {
+      try {
+        started = ctx.journal.append("runtime", {
+          kind: "run.started",
+          data: { run: r.run, goal: goal.name, executor: goal.target, harness: def.harness, model: def.model, workspace, cwd, versions, ...(setup ? { setup } : {}) },
+        });
+        break;
+      } catch (err) {
+        if (!(err instanceof JournalConflict) || i >= 2) throw err;
+        ctx.journal.reload();
+        if (!stillPlanned(ctx, r.run, goal.name, versions)) {
+          conflict = true;
+          break;
+        }
+      }
     }
   } catch (err) {
     dropCopy(ctx, r.run);

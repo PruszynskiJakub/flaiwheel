@@ -86,4 +86,20 @@ describe("setup (ruling R19)", () => {
     expect(md).toContain(`## check tests at ${tree}: setup failed`);
     expect(readFileSync(join(cw.state, "runs", rework!.run, "brief.md"), "utf8")).toContain(`- check tests at ${tree.slice(0, 12)}: setup failed (exit 3); tests not run`);
   }, 90_000);
+
+  test("a conflict at run.started (an entry written during setup): setup runs once, one setup.log, one run.started", () => {
+    // setup counts its runs outside the tree, then writes a journal entry, as a tick or an owner command would
+    const J = '"$FLAIWHEEL_STATE/journals/issue-1.jsonl"';
+    const line = `{"v":1,"seq":%d,"id":"issue-1:%d","at":"2026-12-04T10:00:00.000Z","issue":"issue-1","author":"world","kind":"observed","data":{"name":"probe","key":"x","value":1}}`;
+    const setup = `echo x >> "$FLAIWHEEL_STATE/setup-count"; n=$(($(wc -l < ${J}) + 1)); printf '${line}\\n' $n $n >> ${J}; echo set up`;
+    w = new CliWorld({ repo: withSetup(setup), agents: { spec: [SPEC_RUN] } });
+    const cw = w;
+    cw.tick();
+    expect(readFileSync(join(cw.state, "setup-count"), "utf8")).toBe("x\n");
+    const log = join(cw.state, "runs", "issue-1-r1", "setup.log");
+    expect(readFileSync(log, "utf8")).toBe("set up\n");
+    expect(started(cw).map((s) => [s.run, s.setup])).toEqual([["issue-1-r1", { ok: true, log }]]);
+    const kinds = cw.entries().map((e) => e.kind);
+    expect(kinds.indexOf("observed", kinds.indexOf("run.planned"))).toBeLessThan(kinds.indexOf("run.started"));
+  }, 60_000);
 });
