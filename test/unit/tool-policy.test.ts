@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { deniedFolders, DOOR_COMMANDS, DOORS_DENIED, realPath, toolArgs, WRITE_TOOLS } from "../../src/adapters/harness-claude.ts";
+import { statePaths } from "../../src/util/fs.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 
 describe("the tool policy's flags", () => {
@@ -35,6 +36,14 @@ describe("the tool policy's flags", () => {
       "/state/runs/issue-1-r2/pid",
     ]);
     expect(deniedFolders("/home", "/state", "issue-1-r2", "copy")).toContain("/state/worktrees");
+  });
+
+  test("the run's tmp folder is under no denied folder: the file tools may write there", () => {
+    const tmp = statePaths("/state").run("issue-1-r2").tmp;
+    expect(tmp).toBe("/state/runs/issue-1-r2/tmp");
+    for (const ws of ["worktree", "copy"] as const) {
+      for (const d of deniedFolders("/home", "/state", "issue-1-r2", ws)) expect(tmp === d || tmp.startsWith(`${d}/`)).toBe(false);
+    }
   });
 
   test("a folder under a symlink is denied at its real path", () => {

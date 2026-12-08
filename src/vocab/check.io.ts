@@ -102,13 +102,15 @@ function claimLog(ctx: IssueContext, owner: string, check: string): { log: strin
 /**
  * The env of a check. A check runs agent-written code, so it must never act as anyone: none of flaiwheel's state,
  * run or home variables, and `FLAIWHEEL_CHECK` set, which the CLI refuses for every command (src/runtime/authority.ts).
- * Without the marker, dropping the run would make its code the owner (SPEC §10.4).
+ * Without the marker, dropping the run would make its code the owner (SPEC §10.4). With `tmp`, `TMPDIR`, `TMP` and
+ * `TEMP` are set to it, over the caller's.
  */
-export function checkEnv(check: string, base: Record<string, string | undefined> = process.env): Record<string, string> {
+export function checkEnv(check: string, base: Record<string, string | undefined> = process.env, tmp?: string): Record<string, string> {
   const dropped = new Set<string>([...CHECK_DROPPED_ENV, "FLAIWHEEL_HOME"]);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) if (v !== undefined && !dropped.has(k)) env[k] = v;
   env[CHECK_ENV] = check;
+  if (tmp !== undefined) Object.assign(env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp });
   return env;
 }
 
@@ -148,12 +150,16 @@ export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
   // the group leader's pid, written before the check's command starts: the CLI refuses owner commands from anything
   // inside a live check's group (src/runtime/confine.ts), whatever its env says
   const pidFile = join(container, `${basename(log, ".log")}.pid`);
+  // the check's own TMPDIR, beside its checkout in the container, made before setup and removed with the checkout
+  const tmp = join(container, `${basename(log, ".log")}.tmp`);
+  const env = checkEnv(req.check, process.env, tmp);
   // repo.yaml's `setup:` first, in the same checkout, with the check's env and into the same log (ruling R19)
   let setupFailed: string | undefined;
   const r = withCheckout(ctx.repo, join(container, basename(log, ".log")), commit, (dir) => {
     try {
+      ensureDir(tmp);
       if (ctx.config.setup !== undefined) {
-        const s = runSetup({ dir, cmd: ctx.config.setup, env: checkEnv(req.check), fd, ...(req.setupTimeoutMs !== undefined ? { timeoutMs: req.setupTimeoutMs } : {}) });
+        const s = runSetup({ dir, cmd: ctx.config.setup, env, fd, ...(req.setupTimeoutMs !== undefined ? { timeoutMs: req.setupTimeoutMs } : {}) });
         if (!s.ok) {
           setupFailed = `setup failed (${s.reason}); ${req.check} not run`;
           writeFileSync(fd, `${setupFailed}\n`);
@@ -163,7 +169,7 @@ export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
       // its own process group (detached), so the timeout and the cleanup kill grandchildren too
       const p = Bun.spawnSync(["sh", "-c", 'echo $$ > "$0" && exec sh -c "$1"', pidFile, cmd], {
         cwd: dir,
-        env: checkEnv(req.check),
+        env,
         stdin: "ignore",
         stdout: fd,
         stderr: fd,
@@ -176,6 +182,7 @@ export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
     } finally {
       closeSync(fd);
       rmSync(pidFile, { force: true });
+      rmSync(tmp, { recursive: true, force: true });
     }
   });
   try {

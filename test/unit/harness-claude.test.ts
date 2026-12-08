@@ -11,6 +11,9 @@ const ENV = {
   FLAIWHEEL_ISSUE: "issue-1",
   FLAIWHEEL_BRIEF: "/state/runs/issue-1-r2/brief.md",
   FLAIWHEEL_OUT: "/state/runs/issue-1-r2/out",
+  TMPDIR: "/state/runs/issue-1-r2/tmp",
+  TMP: "/state/runs/issue-1-r2/tmp",
+  TEMP: "/state/runs/issue-1-r2/tmp",
   CLAUDECODE: "1",
   CLAUDE_CODE_ENTRYPOINT: "cli",
   CLAUDE_CODE_SSE_PORT: "1234",
@@ -78,8 +81,9 @@ describe("claudeCommand (SPEC §10.3: one tool policy for every run)", () => {
     ]);
   });
 
-  test("the env: the run's FLAIWHEEL_* and PATH kept, the calling session's CLAUDECODE / CLAUDE_CODE_* removed", () => {
+  test("the env: the run's FLAIWHEEL_*, PATH and tmp kept, the calling session's CLAUDECODE / CLAUDE_CODE_* removed", () => {
     const { env } = build("worktree");
+    expect(env).toMatchObject({ TMPDIR: "/state/runs/issue-1-r2/tmp", TMP: "/state/runs/issue-1-r2/tmp", TEMP: "/state/runs/issue-1-r2/tmp" });
     expect(env.PATH!.startsWith("/state/runs/issue-1-r2/bin:")).toBe(true);
     expect(env.FLAIWHEEL_RUN).toBe("issue-1-r2");
     expect(env.FLAIWHEEL_BRIEF).toBe("/state/runs/issue-1-r2/brief.md");

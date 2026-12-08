@@ -87,3 +87,19 @@ describe("setup (ruling R19)", () => {
     expect(readFileSync(join(cw.state, "runs", rework!.run, "brief.md"), "utf8")).toContain(`- check tests at ${tree.slice(0, 12)}: setup failed (exit 3); tests not run`);
   }, 90_000);
 });
+
+describe("the run's tmp folder (SPEC §10.3, §13)", () => {
+  test("a scripted run and its setup see TMPDIR, TMP and TEMP at runs/<run>/tmp/, kept after end ok and the copy's removal", () => {
+    w = new CliWorld({
+      repo: withSetup('echo "$TMPDIR"'),
+      agents: { spec: [[{ sh: 'echo "$TMPDIR $TMP $TEMP"; touch "$TMPDIR/scratch"' }, ...SPEC_RUN]] },
+    });
+    const tmp = join(w.state, "runs", "issue-1-r1", "tmp");
+    const out = w.tick();
+    expect(out).toContain(`  |   ${tmp} ${tmp} ${tmp}`);
+    expect(readFileSync(join(w.state, "runs", "issue-1-r1", "setup.log"), "utf8")).toBe(`${tmp}\n`);
+    expect(w.entries().some((e) => e.kind === "run.ended" && e.data.status === "ok")).toBe(true);
+    expect(existsSync(join(w.state, "copies", "issue-1-r1"))).toBe(false);
+    expect(existsSync(join(tmp, "scratch"))).toBe(true);
+  }, 60_000);
+});

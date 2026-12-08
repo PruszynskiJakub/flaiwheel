@@ -192,6 +192,15 @@ describe("setup before a run (ruling R19)", () => {
     expect(statSync(log).size).toBeLessThanOrEqual(64 * 1024);
     expect(readFileSync(log, "utf8").endsWith("40000\n")).toBe(true);
   });
+
+  test("setup with the run's env sees the run's tmp", () => {
+    w = makeWorld({ files });
+    const ctx = withSetup('echo "$TMPDIR"');
+    const rt = openRuntime({ ...env(), FLAIWHEEL_STATE: w.state }, w.repo);
+    const dir = ensureIssueWorktree(ctx);
+    expect(setupTree(ctx, RUN, dir, runEnv(rt, ctx, RUN))).toMatchObject({ ok: true });
+    expect(readFileSync(w.ctx.paths.run(RUN).setupLog, "utf8")).toBe(`${join(w.state, "runs", RUN, "tmp")}\n`);
+  });
 });
 
 describe("the run's shim and env (SPEC §10.3)", () => {
@@ -220,5 +229,13 @@ describe("the run's shim and env (SPEC §10.3)", () => {
       // the claude adapter removes the calling session's variables itself
       CLAUDECODE: "1",
     });
+  });
+
+  test("TMPDIR, TMP and TEMP are the run's tmp folder in the state, over the caller's", () => {
+    w = makeWorld();
+    const rt = openRuntime({ PATH: "/usr/bin:/bin", FLAIWHEEL_STATE: w.state, TMPDIR: "/var/folders/x", TMP: "/tmp", TEMP: "/tmp" }, w.repo);
+    const tmp = rt.paths.run(RUN).tmp;
+    expect(tmp).toBe(join(w.state, "runs", RUN, "tmp"));
+    expect(runEnv(rt, w.ctx, RUN)).toMatchObject({ TMPDIR: tmp, TMP: tmp, TEMP: tmp });
   });
 });
