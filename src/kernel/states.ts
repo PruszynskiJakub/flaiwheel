@@ -259,9 +259,9 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
     if (missing.length > 0) return { ...base, versions, blockedBy: missing };
 
     const up = upstream(goal.name);
-    // a wait closes once a goal it stands on stopped holding since: an undo of one went through (SPEC §7.4), or, for
-    // a world wait, one was produced again (ruling R14: a clean base move takes no undo, yet `up-to-date` and the
-    // tests were produced again, so `merged`'s wait is asked anew once `ready` holds, its clock from then). An owner's
+    // a wait closes once a goal it stands on stopped holding since: an undo of one went through (SPEC §7.4, ruling
+    // R20: under a ready PR a base move takes the undo), or, for a world wait, one was produced again (`up-to-date`
+    // and the tests were made anew, so the wait is asked anew once its goal holds, its clock from then). An owner's
     // wait is pinned to its versions instead: a clean base move keeps `ready-approved`'s wait (GOLDENS 11).
     const closed = (w: EntryOf<"waiting">): boolean =>
       undoneSince(h, up, w.seq) ||

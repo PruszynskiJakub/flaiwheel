@@ -2,7 +2,8 @@
  * Back to draft (SPEC §7.4, §8 mark-ready; rulings R8, R14), through the CLI: the live case of issue-8. The PR is marked
  * ready, the base moves with a conflicting change and update-branch fails: flaiwheel returns the PR to draft under
  * a receipt, the coder resolves the conflict, review and the PR body go round again, the owner approves again, the
- * PR is marked ready again, and the merge closes the issue. A clean base move under a ready PR takes no undo (R14).
+ * PR is marked ready again, and the merge closes the issue. A clean base move under a ready PR takes the undo too,
+ * then the PR is marked ready again with no question (R20).
  */
 import { afterEach, expect, test } from "bun:test";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
@@ -35,13 +36,13 @@ test("ready, a conflicting base move: the PR goes back to draft, is reworked, ap
 
   w.ok(["world", "push-base", "ok.txt", "ko"]);
   const moved = entryLines(w.tick());
-  // R14: the stale up-to-date alone takes no undo; its failure does
+  // R20: the stale up-to-date calls for the undo, alone, before update-branch; its failure takes no second one
   expect(moved.slice(0, 6).map((l) => l.replace(/ [0-9a-f]{40}$/, " <base>"))).toEqual([
     "issue-1:35 world observed base main <base>",
-    "issue-1:36 runtime door.requested update-branch issue-1/up-to-date/2",
-    "issue-1:37 runtime door.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt",
-    "issue-1:38 runtime door.requested mark-ready issue-1/ready/undo-1",
-    "issue-1:39 runtime door.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft",
+    "issue-1:36 runtime door.requested mark-ready issue-1/ready/undo-1",
+    "issue-1:37 runtime door.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft",
+    "issue-1:38 runtime door.requested update-branch issue-1/up-to-date/2",
+    "issue-1:39 runtime door.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt",
     "issue-1:40 runtime run.planned issue-1-r5 code from up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
   ]);
   expect(w.forge().get(1)).toMatchObject({ state: "open", draft: true });
@@ -72,7 +73,7 @@ test("ready, a conflicting base move: the PR goes back to draft, is reworked, ap
   ]);
 }, 180_000);
 
-test("ready, a clean base move: merged, pushed and retested under the ready PR, with no flip (R14)", () => {
+test("ready, a clean base move: back to draft, merged, pushed, retested, marked ready again with no question (R20)", () => {
   w = new CliWorld({ agents: { spec: [SPEC_RUN], code: [CODE_RUN], review: [reviewRun()] } });
   w.tick();
   w.ok(["approve", "issue-1", "spec-approved"]);
@@ -86,15 +87,17 @@ test("ready, a clean base move: merged, pushed and retested under the ready PR, 
 
   w.ok(["world", "push-base", "other.txt", "x"]);
   const moved = entryLines(w.tick()).map((l) => l.replace(/^issue-1:\d+ /, "").replace(/ [0-9a-f]{40}$/, " <base>"));
-  expect(moved.some((l) => l.includes("mark-ready"))).toBe(false);
   expect(moved.filter((l) => l.startsWith("runtime door.finished") || l.startsWith("runtime evidence") || l.startsWith("runtime waiting"))).toEqual([
+    "runtime door.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft",
     expect.stringMatching(/^runtime door\.finished update-branch issue-1\/up-to-date\/2 ok · merged /),
     expect.stringMatching(/^runtime evidence tests ok · tree /),
     expect.stringMatching(/^runtime door\.finished open-pr issue-1\/pr\/2 ok · PR #1 already at /),
-    "runtime waiting merged for world · PR #1", // asked anew: the time ready wasn't holding doesn't count
+    "runtime door.finished mark-ready issue-1/ready/2 ok · PR #1 ready", // ready-approved holds: the diff did not change
+    "runtime waiting merged for world · PR #1", // asked anew: the undo closed the wait before it
   ]);
-  // no forge write for ready: the PR stayed ready throughout and no mark-ready key was added
-  expect(w.forge().get(1)).toMatchObject({ draft: false, keys }); // open-pr/2 found the remote already at the merge (a lookup)
+  expect(moved.some((l) => l.includes("waiting ready-approved") || l.includes("run.planned"))).toBe(false);
+  // the PR went draft, then ready again: two mark-ready writes added (open-pr/2 found the remote already at the merge, a lookup)
+  expect(w.forge().get(1)).toMatchObject({ draft: false, keys: [...keys, "issue-1/ready/undo-1", "issue-1/ready/2"] });
   expect(w.ok(["status", "issue-1"]).find((l) => l.trimStart().startsWith("ready "))).toMatch(/✓/);
 
   w.ok(["world", "merge", "1"]);

@@ -71,6 +71,7 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 | 15 | `home-policy-migrations` | a home policy adds an approval; people last; `explain` | new |
 | 16 | `story-policy-pinned` | a home policy added mid-flight; `migrate` | new |
 | 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates | new |
+| 18 | `story-base-moves-after-ready` | base moves under a ready PR: back to draft, catch up, retest, ready again | new |
 
 The prototype's `fanout-*` goldens have no counterpart: v1 has no fan-out.
 
@@ -908,6 +909,49 @@ issue-1:39 runtime issue.closed merged
 ```
 
 Assertions: the approved escalation restarts the wait clock (another `advance: 2d` and tick would not escalate again); `waiting.md` lists the world wait for PR #1 under "waits on the world".
+
+---
+
+### 18. story-base-moves-after-ready
+
+The PR is marked ready, then someone pushes `other.txt` to main. The merge is clean (ruling R20).
+
+Steps: as story-happy up to `waiting merged for world` · `world: push-base other.txt "x"` · tick · `owner: status issue-1`
+
+```
+$ world: push-base other.txt
+
+$ flaiwheel tick
+issue-1:35 world observed base main C1
+issue-1:36 runtime door.requested mark-ready issue-1/ready/undo-1
+issue-1:37 runtime door.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft
+issue-1:38 runtime door.requested update-branch issue-1/up-to-date/2
+issue-1:39 runtime door.finished update-branch issue-1/up-to-date/2 ok · merged C1, branch at T2
+issue-1:40 world observed branch story/issue-1 · D1 T2
+issue-1:41 runtime evidence tests ok · tree T2
+issue-1:42 runtime door.requested open-pr issue-1/pr/2
+issue-1:43 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 already at T2
+issue-1:44 runtime door.requested mark-ready issue-1/ready/2
+issue-1:45 runtime door.finished mark-ready issue-1/ready/2 ok · PR #1 ready
+issue-1:46 runtime waiting merged for world · PR #1
+
+$ flaiwheel status issue-1
+…
+  code            ✓ coder issue-1-r2 · D1 T2 (branch updated)
+  tests           ✓ tests at T2
+  review          ✓ reviewer issue-1-r3 · D1 · 0 open findings
+  description     ✓ writer issue-1-r4 · text H2
+  pr              ✓ PR #1 at T2
+  up-to-date      ✓ contains main C1
+  comments        ✓ 0 open
+  ready-approved  ✓ owner · diff D1
+  ready           ✓ PR #1 ready
+  merged          ⏸ waiting for the world · PR #1
+```
+
+`up-to-date` went stale when the base moved, so the undo goes first, alone in its step: the PR is a draft while flaiwheel merges the base in and the tests run at T2. `ready` has no evidence after the undo; once its needs hold again it is crossed anew (`ready/2`). `ready-approved` still holds: it is recorded at the diff, and a clean merge keeps the diff. `merged`'s wait before the undo closed with it, so it is asked anew.
+
+Assertions: no agent ran after the base moved; `ready-approved` was not asked again (one `waiting` for it, at D1); the PR went ready, draft, ready (`door.finished` for `ready`: `ready/1`, `undo-1`, `ready/2`); tests ran at T1 and T2.
 
 ---
 
