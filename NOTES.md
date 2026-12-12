@@ -168,6 +168,44 @@ The readings the spec took are listed at the end of [SPEC.md](docs/SPEC.md) and 
 ## Spec questions
 
 - **Files SPEC §14's layout doesn't list:** `src/config/` (`read.ts`, the loader's only IO), `src/policies/builtin/`; `runtime/` beyond §14's phases (`repo.ts`, `authority.ts`, `owner.ts`, `agent.ts`, `status.ts`, `why.ts`, `migrate.ts`, `init.ts`, `world.ts`, `confine.ts`, …); `adapters/` `tracker.ts`, `forge.ts`, `harness.ts`, `journals.ts`, `registry.ts`, `remote.ts`, `remote-local.ts`, `run-hooks.ts`; `vocab/` `context.io.ts`, `check.ts`, `check.io.ts`, `approve.ts`, `glob.ts`, `types.ts`; `util/` `clock.ts`, `proctree.ts`, `worktree.ts`. Kept. Open: list them, or read §14 as indicative.
+- **New goal syntax (owner's answers of 2026-12-12/13; to go into an ADR, then SPEC §2, §4–§6, §10–§11, GLOSSARY and GOLDENS).** Found while teaching the grammar to a newcomer (an interactive course whose policy missions hit each problem). The owner's model: a goal is a checklist item with a name, a description, who makes it true, what it requires, what it produces, when it stops counting, how to do it (skills, instructions, a command) and who fixes it when it fails. A policy is a checklist that ticks and unticks itself, not a workflow; on the happy path the order follows from what each item requires.
+  - **Problems with §4.1 today.** The five keywords are jargon and the value after each names a different list; `on:` and `needs:` both read as "after", and only `on:` says "redo when that changes"; when a goal stops counting is invisible (§5's version table); `commits: true` / `findings: true` don't say what comes back; adding one approval rewrites `ready`'s `needs:`, adding one skill rewrites the whole `review` (F), `without: [description]` breaks `pr`; hidden rules (a `rework` goal must commit or make what the failed goal is `on:`; every goal reachable from `done`).
+  - **Decided.**
+    1. **One verb per goal**, saying who acts: `make:` + `by:` (an AI goal), `run:` (a check, from `repo.yaml` `checks:`), `act:` (an action: `open-pr`, `update-branch`, `mark-ready`, `comment`), `wait-for:` (a wait: `pr-merged`, `pr-comments-resolved`), `ask:` (an approval: `$owner`). Replaces `by:`/`check:`/`door:`/`observe:`/`approve:`.
+    2. **`make:` says what an AI goal hands back**: `$code` (commits in the worktree; today `commits: true`), `$findings` (`findings.json`; today `findings: true`; not `$verdict`: flaiwheel, not the AI, turns the list into pass or fail, unlike norn's reviewer, which picks `approve` or `changes_requested` itself), or file names; a list for several (`make: [$code, notes.md]`), never `$code` with `$findings`.
+    3. **`$` marks flaiwheel's own words** wherever a home's name could stand (`make:`, `redo-when:`, `ask:`, `starts` `assignee`); `act:` and `wait-for:` take only built-ins and need none.
+    4. **Each field has one job.** `requires:` (today `needs:`) is the only order. `redo-when:` (part of today's `on:`) only says when a goal stops counting: `$change` (the diff), `$files` (the tree), `$main` (the base), `$branch` (the head commit) or a goal's name. A goal whose `redo-when:` names X but doesn't require X (directly or through others) is refused, saying what to add; a goal about the code (`$change`, `$files`) that doesn't require a `make: $code` goal is refused too. Nothing is inferred.
+    5. **`redo-when:` is checked against the verb's rule** (§5's table today): `run:` is `$files` and `redo-when: $change` on it is refused ("a check is run on the exact files: use $files"). Where the verb allows one answer the field may be left out and means that answer; `policy explain` prints it.
+    6. **Other fields:** `if-fails:` (today `rework:`, same rule), `skills:`, `do:` (instructions to the AI, unchanged), `with:` (an action's settings), `description:` (new: what the goal means, for people). Policy level: `policy`, `starts`, `goals`, `done`, `limits`.
+    7. **Drop `if:`** (goal and policy level): no built-in uses it, so by G1 it isn't grammar. Goes: the off state, `src/vocab/conditions/` (`paths`, `only-paths`, `labels`, `size`, `policy`, `extends`), their unit tests (loader, explain, kernel) and golden 15 (`home-policy-migrations`), which needs a new story. A migrations approval is asked on every story, or lives in its own policy started by more labels.
+    8. **Drop `extends` and `without`.** Every policy, built-ins included, is one complete flat file; `pr-delivery` stops being a policy (no issue starts on it alone). `story` and `hotfix` repeat their shared lines; a test keeps them in step. Overturns F and X.
+    9. **Built-ins stay in flaiwheel; a home copies one to change it.** `flaiwheel policy copy <name> [--as <new>]` writes the full flattened policy into `.flaiwheel/policies/`, first line `# from flaiwheel <version> built-in <name>`. A home policy with a built-in's name replaces it whole. `policy check` warns when the built-in changed since the copy and shows the difference; nothing changes behind the home's back. `init` still writes none. Overturns H13's "customised by home policies" (X).
+    10. **Switch outright in the next release (pre-1.0).** The loader reads only the new syntax; an old-style file is refused with a pointer to `policy copy`. Open issues finish or are abandoned before upgrading. Known old-style file: `../flaiwheel-gh-sandbox/.flaiwheel/policies/live-claude.yaml` (live run 7).
+    11. **The new words go everywhere** (one name per thing): SPEC §2, GLOSSARY, CLI output, briefs and the journal. Nouns: **AI goal** (`make:`), **check** (`run:`), **action** (`act:`; was door), **wait** (`wait-for:`; was observe goal), **approval** (`ask:`). Journal: `door.requested`/`door.finished` become `action.requested`/`action.finished`; `observed`, `decided`, `waiting` stay. The agent command `flaiwheel ask` becomes `flaiwheel question` (`question.asked` unchanged), so "ask" means only the approval verb. Old journals aren't read by the new version.
+  - **The built-ins in it.**
+
+    ```yaml
+    policy: story
+    starts: { issue: { labels: [flaiwheel], assignee: $owner } }
+    goals:
+      spec:           { make: spec.md, by: writer, skills: [flaiwheel-spec] }
+      spec-approved:  { ask: $owner, requires: [spec], redo-when: spec }
+      code:           { make: $code, by: coder, requires: [spec-approved], redo-when: spec-approved, skills: [flaiwheel-build] }
+      tests:          { run: tests, requires: [code], if-fails: code }
+      review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
+      description:    { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
+      pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+      up-to-date:     { act: update-branch, requires: [pr], if-fails: code }
+      comments:       { wait-for: pr-comments-resolved, requires: [pr], if-fails: code }
+      ready-approved: { ask: $owner, requires: [pr], redo-when: $change }
+      ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }
+      merged:         { wait-for: pr-merged, requires: [ready] }
+    done: [merged]
+    limits: { rework: 2, time: 60m, wait: 3d }
+    ```
+
+    `hotfix` is the same without `spec` and `spec-approved` (`code` then requires nothing), `starts` labels `[flaiwheel, hotfix]`, `limits: { rework: 1, time: 30m, wait: 3d }`. `triage`: `answer: { make: comment.md, by: writer }`, `comment: { act: comment, requires: [answer], redo-when: answer }`, `done: [comment]`, `limits: { rework: 0, time: 30m }`. `tests` and `up-to-date` leave `redo-when:` out (the verb's one answer: `$files`; `$main` and `$files`).
+  - **Still open.** Whether `ask:` allows a choice (`spec-approved` at a text's hash, `ready-approved` at `$change`; could one be `$files`?). Whether a limits key keeps the name `rework` beside `if-fails:`. The ADR's number and the order of the SPEC rewrite.
 
 ## Rulings
 
