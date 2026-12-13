@@ -1,12 +1,12 @@
 /**
- * `findings: true` (SPEC §5, §7.4, §10.1): the run delivers `findings.json`, what it raised and resolved at its diff:
+ * `make: $findings` (SPEC §5, §7.4, §10.1): the run delivers `findings.json`, what it raised and resolved at its diff:
  * `{ "raised": [{ "title", "blocking" }], "resolved": ["<fid>"] }`. `end ok` checks that each resolved id is open and
  * each title is one line, then turns the file into `finding.raised` (numbered `F<n>` by flaiwheel) and
  * `finding.resolved`, both at the run's diff. Evidence: a decision, ok iff no blocking finding is open after it. Pure.
  */
 import { z } from "zod";
 import type { DeliveredModule, DeliveredProblem, EvidenceRule } from "../types.ts";
-import { failedSummary } from "./commits.ts";
+import { failedSummary } from "./code.ts";
 
 export const FINDINGS_FILE = "findings.json";
 
@@ -85,10 +85,10 @@ export function openOf(detail: Readonly<Record<string, unknown>> | undefined): s
 }
 
 export const findings: DeliveredModule = {
-  key: "findings",
+  key: "$findings",
   makes: "decision",
-  // SPEC §5: a findings goal records its `on:` at the code's diff
-  reads: { code: "diff" },
+  // SPEC §5: a findings goal is redone on the change: exactly $change
+  redoWhen: { tokens: ["$change"], goals: [], exact: true, default: ["$change"], allowed: "$change" },
   files: () => [FINDINGS_FILE],
   outputLines: () => [
     `- ${FINDINGS_FILE}: what you raised and resolved at this diff: ${FINDINGS_EXAMPLE}; lists may be empty. You pass if no blocking finding is open after it.`,

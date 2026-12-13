@@ -54,11 +54,11 @@ issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy 
   | [agent issue-1-r4 exited 0]
 issue-1:22 agent:issue-1-r4 run.ended ok
 issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
-issue-1:24 runtime door.requested open-pr issue-1/pr/1
-issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:24 runtime action.requested open-pr issue-1/pr/1
+issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
 issue-1:26 world observed pr-comments #1 · 0 open
-issue-1:27 runtime door.requested update-branch issue-1/up-to-date/1
-issue-1:28 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:27 runtime action.requested update-branch issue-1/up-to-date/1
+issue-1:28 runtime action.finished update-branch issue-1/up-to-date/1 ok · already contains C0
 issue-1:29 runtime waiting ready-approved for owner · diff D1
 
 $ flaiwheel status issue-1
@@ -74,15 +74,15 @@ story issue-1  "Add ok file"
   up-to-date      ✓ contains main C0
   comments        ✓ 0 open
   ready-approved  ⏸ waiting for you · diff D1 -> flaiwheel approve issue-1 ready-approved
-  ready           ○ needs ready-approved
-  merged          ○ needs ready
+  ready           ○ requires ready-approved
+  merged          ○ requires ready
 
 $ flaiwheel approve issue-1 ready-approved
 approved ready-approved · diff D1 (issue-1:30)
 
 $ flaiwheel tick
-issue-1:31 runtime door.requested mark-ready issue-1/ready/1
-issue-1:32 runtime door.finished mark-ready issue-1/ready/1 ok · PR #1 ready
+issue-1:31 runtime action.requested mark-ready issue-1/ready/1
+issue-1:32 runtime action.finished mark-ready issue-1/ready/1 ok · PR #1 ready
 issue-1:33 world observed pr-merged #1 · open
 issue-1:34 runtime waiting merged for world · PR #1
 

@@ -31,7 +31,7 @@ const SHA = (c: string) => c.repeat(40);
 function stateFor(policy: string, goalName: string, over: Partial<RunState> = {}, graph: FlatGraph = graphOf(load(), policy)): RunState {
   const goal = graph.goals.find((g) => g.name === goalName)!;
   const run = over.run ?? "issue-1-r1";
-  const workspace = goal.delivers?.commits ? "worktree" : "copy";
+  const workspace = goal.make?.includes("$code") ? "worktree" : "copy";
   const code = readsCode(graph, goal);
   return {
     issue: "issue-1",
@@ -186,10 +186,10 @@ describe("inputs: content", () => {
     expect(long.line.endsWith("…")).toBe(true);
   });
 
-  test("a rejection's note and a door's whole result are in rework.md", () => {
-    const door = { line: "- door open-pr failed: x", section: "## The door `open-pr` failed\n\nIts whole result:\n\n~~~json\n{}\n~~~", label: "door open-pr" };
-    const f = inputFiles(stateFor("story", "code", { causes: [door] }))["rework.md"]!;
-    expect(f).toContain("## The door `open-pr` failed");
+  test("a rejection's note and an action's whole result are in rework.md", () => {
+    const action = { line: "- action open-pr failed: x", section: "## The action `open-pr` failed\n\nIts whole result:\n\n~~~json\n{}\n~~~", label: "action open-pr" };
+    const f = inputFiles(stateFor("story", "code", { causes: [action] }))["rework.md"]!;
+    expect(f).toContain("## The action `open-pr` failed");
   });
 });
 

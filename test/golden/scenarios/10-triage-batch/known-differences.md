@@ -12,5 +12,5 @@ counted over the whole state plays script k, so issue #2's run plays script 2 (6
 
 Asserted: each issue has one comment holding its run's `comment.md` text, labels unchanged; `comment.md` kept in each
 `runs/<run>/out/`; no journal for issue #3; runs `answer` once per issue; both copies gone and no `worktrees/`; no
-`finding.raised`; one `door.finished` per issue; the triage brief has no skill line, says `a throwaway copy at the
+`finding.raised`; one `action.finished` per issue; the triage brief has no skill line, says `a throwaway copy at the
 base`, reads `issue.md` first and has an Outputs line for `comment.md`; `waiting.md` empty.

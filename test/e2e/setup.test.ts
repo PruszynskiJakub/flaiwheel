@@ -1,7 +1,7 @@
 /**
  * Setup (ruling R19) through the CLI: repo.yaml's `setup:` runs in every tree before anything runs in it. A run
  * launches whatever setup did: `run.started` records it and the brief says a failure; a check whose setup failed
- * fails without running, and the `rework:` edge sends the code back with `check <name> at <tree>: setup failed`.
+ * fails without running, and the `if-fails:` edge sends the code back with `check <name> at <tree>: setup failed`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -77,11 +77,11 @@ describe("setup (ruling R19)", () => {
     expect(checks[0]!.ok).toBe(false);
     expect(detail.setup).toBe(false);
     expect(readFileSync(detail.log as string, "utf8")).toBe("installing\nsetup failed (exit 3); tests not run\n");
-    // the rework run, planned by the `rework:` edge, reads why
+    // the rework run, planned by the `if-fails:` edge, reads why
     cw.tick();
     const rework = started(cw).find((s) => s.goal === "code" && s.run !== "issue-1-r2");
     expect(rework).toBeDefined();
-    const tree = checks[0]!.versions.code!;
+    const tree = checks[0]!.versions["$files"]!;
     const md = readFileSync(join(cw.state, "runs", rework!.run, "inputs", "rework.md"), "utf8");
     expect(md).toContain(`## check tests at ${tree}: setup failed`);
     expect(readFileSync(join(cw.state, "runs", rework!.run, "brief.md"), "utf8")).toContain(`- check tests at ${tree.slice(0, 12)}: setup failed (exit 3); tests not run`);

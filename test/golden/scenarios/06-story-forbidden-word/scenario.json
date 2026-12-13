@@ -1,6 +1,6 @@
 {
   "description": "GOLDENS.md scenario 6, story-forbidden-word: a forbidden word fails pr, rework of code, clean PR.",
-  "policies": {"story.yaml": "policy: story\nextends: story\ngoals:\n  pr: { door: open-pr, on: description, needs: [review], rework: code, with: { forbid: [INTERNAL-ONLY] } }\n"},
+  "policies": {"story.yaml": {"copy": "story", "replace": {"  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }": "  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [INTERNAL-ONLY] } }"}}},
   "steps": [
     {"tick": 1},
     {"owner": ["approve", "issue-1", "spec-approved"]},
@@ -10,11 +10,11 @@
     {"tick": 3},
     {"fact": "prs", "count": 1, "lacks": ["INTERNAL-ONLY"], "contains": ["notes.txt is gone"], "note": "one PR, and no forbidden word in its title or body"},
     {"fact": "remote", "files": ["ok.txt"], "note": "no forbidden word in its diff: only ok.txt"},
-    {"fact": "journal", "kind": "door.requested", "count": 3, "note": "open-pr twice (pr/1 failed at the scan, pr/2 ok), update-branch once: the push happened once"},
+    {"fact": "journal", "kind": "action.requested", "count": 3, "note": "open-pr twice (pr/1 failed at the scan, pr/2 ok), update-branch once: the push happened once"},
     {"fact": "journal", "kind": "evidence", "goal": "tests", "count": 2, "note": "the coder ran the first check; the policy ran the second, after the rework that ran none"},
     {"fact": "runs", "goals": ["spec", "code", "review", "description", "code", "review", "description"]},
     {"fact": "path", "path": "<state>/runs/issue-1-r5/brief.md", "contains": ["\n## Rework\n", "forbidden word \"INTERNAL-ONLY\" in notes.txt"], "note": "the rework brief names the word and the file under Rework"},
-    {"fact": "path", "path": "<state>/runs/issue-1-r5/inputs/rework.md", "contains": ["open-pr", "INTERNAL-ONLY", "notes.txt"], "note": "its inputs/rework.md holds the door's whole result"},
+    {"fact": "path", "path": "<state>/runs/issue-1-r5/inputs/rework.md", "contains": ["open-pr", "INTERNAL-ONLY", "notes.txt"], "note": "its inputs/rework.md holds the action's whole result"},
     {"fact": "path", "path": "<state>/runs/issue-1-r7/out/pr.md", "contains": ["## Summary\n\nAdds ok.txt, so test.sh passes; notes.txt is gone.\n"], "note": "the body is rewritten before the second crossing"},
     {"fact": "path", "path": "<state>/runs/issue-1-r4/out/pr.md", "contains": ["## Summary\n\nAdds ok.txt, so test.sh passes.\n"], "note": "runs/issue-1-r4/out/pr.md is kept as it was"}
   ]

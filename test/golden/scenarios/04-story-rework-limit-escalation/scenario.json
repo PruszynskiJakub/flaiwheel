@@ -1,6 +1,6 @@
 {
   "description": "GOLDENS.md scenario 4, story-rework-limit-escalation: a home story.yaml limits rework to 1; the second review leaves F1 open; limit reached, owner rejects, abandoned. The last step (policy explain story) is not in the paper's steps: it shows the paper's fact that the other limits are the built-in's.",
-  "policies": {"story.yaml": "policy: story\nextends: story\nlimits: { rework: 1 }\n"},
+  "policies": {"story.yaml": {"copy": "story", "replace": {"limits: { rework: 2, time: 60m, wait: 3d }": "limits: { rework: 1, time: 60m, wait: 3d }"}}},
   "steps": [
     {"tick": 1},
     {"owner": ["approve", "issue-1", "spec-approved"]},

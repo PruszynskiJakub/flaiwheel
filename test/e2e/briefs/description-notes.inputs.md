@@ -64,9 +64,9 @@ story issue-1  "Add ok file"
   tests           ✓ tests at <sha>
   review          ✓ reviewer issue-1-r3 · <sha> · 0 open blocking findings, 1 note
   description     ▶ writer issue-1-r4 planned: due, never produced
-  pr              ○ on description
-  up-to-date      ○ needs pr
-  comments        ○ needs pr
-  ready-approved  ○ needs pr
-  ready           ○ needs ready-approved, up-to-date, comments
-  merged          ○ needs ready
+  pr              ○ requires description
+  up-to-date      ○ requires pr
+  comments        ○ requires pr
+  ready-approved  ○ requires pr
+  ready           ○ requires ready-approved, up-to-date, comments
+  merged          ○ requires ready

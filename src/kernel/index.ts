@@ -11,18 +11,20 @@ export {
   goalStates,
   evidenceRule,
   formatDuration,
-  type Action,
-  type ActionKind,
+  type Move,
+  type MoveKind,
   type Now,
 } from "./step.ts";
 export {
   analyze,
-  inputsOf,
+  codeGoalOf,
+  dueText,
   ownEvidenceHolds,
   rejectionRework,
-  skippedAtStart,
   type Analysis,
+  type Due,
   type Failure,
+  type FailurePhase,
   type GoalState,
   type Held,
   type Producing,
@@ -33,9 +35,11 @@ export {
   activeRun,
   openEscalation,
   escalationDecision,
+  escalationState,
   lastApprovedEscalation,
   reworkCount,
   runPhase,
+  runStatus,
   issuePhase,
   questions,
   openQuestions,
@@ -52,26 +56,28 @@ export {
   type RunPhase,
   type IssuePhase,
   type Question,
+  type QuestionPhase,
+  type EscalationState,
 } from "./history.ts";
 export {
   atVersions,
   baseValue,
   branchValue,
   currentVersions,
-  doorOf,
+  actionOf,
   firstChange,
   madeBy,
-  observationOf,
+  makesOfGoal,
+  waitOf,
   receiptId,
-  rulesOf,
+  targetVersion,
   valueText,
-  viewOf,
+  versionKeyText,
   type Branch,
   type Made,
-  type Rules,
 } from "./versions.ts";
 export { openBlocking, openFindings } from "./findings.ts";
-export { crossings, lastUndone, pendingUndo, requested, undoneSince } from "./undo.ts";
+export { takings, lastUndone, pendingUndo, requested, undoneSince } from "./undo.ts";
 
 /** The graph an issue runs under: the latest `policy.migrated`, else the one `issue.started` pinned (SPEC §4.2). */
 export function pinnedGraph(entries: readonly Entry[]): FlatGraph | undefined {

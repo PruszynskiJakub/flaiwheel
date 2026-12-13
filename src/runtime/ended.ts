@@ -7,10 +7,10 @@
  *   fails after. The cost is read from the transcript and the session file (src/adapters/harness-claude.ts).
  * - Every tick, before anything else for the issue, the reconciler kills the tree of any ended claude run still
  *   there (a backstop: the end command failed to, or the agent ran `end` in the background); so do a launch and a
- *   worktree door, right before they act (a run may have ended since the reconcile). While one is still there
- *   after a short wait, the runtime withholds the issue's worktree doors, door replays and launches; the kernel
+ *   worktree action, right before they act (a run may have ended since the reconcile). While one is still there
+ *   after a short wait, the runtime withholds the issue's worktree actions, action replays and launches; the kernel
  *   sees only the journal, so this is the runtime's input, not a kernel rule.
- * - A `commits: true` run's evidence is for the head at its end: the settle observes the branch at `head-at-end` until the run's
+ * - A `make: $code` run's evidence is for the head at its end: the settle observes the branch at `head-at-end` until the run's
  *   evidence is recorded, and only then the real head; a commit that landed after the end shows as a new change
  *   after the evidence, with a line saying so.
  */
@@ -65,7 +65,7 @@ function endedTrees(ctx: IssueContext, h: History): { run: string; pid: number }
 /**
  * Kill the process tree of every ended detached (claude) run of the issue that is still there and not yet handled (no
  * `done` marker, so a pid number reused since is never killed); wait up to ENDED_STOP_WAIT_MS. Returns the runs
- * still there: while any is, no worktree door crosses and no run launches.
+ * still there: while any is, no worktree action is taken and no run launches.
  */
 export function stopEndedRuns(ctx: IssueContext, h: History): string[] {
   const left = endedTrees(ctx, h);
@@ -96,7 +96,7 @@ export async function stopEndedRunsGently(ctx: IssueContext, h: History, graceMs
 }
 
 /**
- * The commit a `commits: true` run's evidence is for: the latest run worked in the worktree and ended ok, its
+ * The commit a `make: $code` run's evidence is for: the latest run worked in the worktree and ended ok, its
  * evidence isn't recorded yet, and its end recorded the head. Undefined otherwise (observe the branch's real head).
  */
 export function evidenceHead(ctx: IssueContext, h: History): { run: string; head: string } | undefined {

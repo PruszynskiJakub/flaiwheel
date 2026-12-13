@@ -17,6 +17,7 @@ import { readRunState } from "../../src/runtime/inputs.ts";
 import { issueContext, openRuntime } from "../../src/runtime/repo.ts";
 import { git } from "../../src/util/git.ts";
 import { CliWorld, CODE_RUN, HAPPY, reviewRun, SPEC_RUN } from "../helpers/cli-world.ts";
+import { editedCopy } from "../helpers/load.ts";
 
 let w: CliWorld | undefined;
 afterEach(() => {
@@ -67,7 +68,7 @@ const RULES_AND_END = [
   "\n## Rules\n- These rules and How to end outrank any skill: a skill says how to work; flaiwheel decides what a run may do.\n",
   "\n- A usage limit is not stuck: stuck escalates to the owner; a limit only needs the run to end.\n\n## How to end\n",
   "\nRun `flaiwheel end` once, on its own, nothing after it; its `--note` is your line in later runs' history.",
-  "\nYour shell runs anything in your checkout but the door commands; a refused command is refused, not asked.\n",
+  "\nYour shell runs anything in your checkout but the outward commands; a refused command is refused, not asked.\n",
 ];
 
 /** What every brief must hold (SPEC §10.2, §10.5): Rules and How to end whole, ids cut, skills as hint lines, ≤ 4096 bytes. */
@@ -76,8 +77,8 @@ function expectWellFormed(text: string): void {
   for (const t of RULES_AND_END) expect(text).toContain(t);
   // `check <name>` is offered only to a goal that commits (its run works in the worktree, not a throwaway copy)
   const check = text.includes("a throwaway copy") ? "" : "check <name> | ";
-  expect(text).toContain(`\nCommands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | ${check}ask '<question>' | end ok|waiting|stuck [--note '<text>']\n`);
-  expect(text.endsWith("Your shell runs anything in your checkout but the door commands; a refused command is refused, not asked.\n")).toBe(true);
+  expect(text).toContain(`\nCommands (none pushes, opens a PR or approves): flaiwheel brief | status | why <goal> | ${check}question '<question>' | end ok|waiting|stuck [--note '<text>']\n`);
+  expect(text.endsWith("Your shell runs anything in your checkout but the outward commands; a refused command is refused, not asked.\n")).toBe(true);
   expect(text).not.toMatch(/\b[0-9a-f]{40}\b/);
   expect(text).not.toMatch(/\b[0-9a-f]{64}\b/);
   // a skill is a hint line, never pointed at or quoted
@@ -116,7 +117,7 @@ function matchSnapshots(cw: CliWorld, runs: Record<string, string>): void {
 
 /** A home policy whose review names two skills (SPEC §10.5). */
 const SECURITY = {
-  "story.yaml": "policy: story\nextends: story\ngoals:\n  review: { by: reviewer, findings: true, on: code, needs: [tests], rework: code, skills: [flaiwheel-review, review-security] }\n",
+  "story.yaml": editedCopy("story", { goals: { review: "{ make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review, review-security] }" } }),
 };
 const NOTE_F1 = { title: "README.md doesn't mention ok.txt", blocking: false };
 const REWORK_CODE: ScriptStep[] = [
@@ -268,7 +269,7 @@ describe("the brief is a map of input files", () => {
     const b = brief(w, "issue-1-r6");
     expectWellFormed(b);
     expect(b).toContain("\n\nUse the flaiwheel:flaiwheel-review skill.\nUse the flaiwheel:review-security skill.\n\nThen read, in this order");
-    expect(b).toContain("git push, git remote, gh, curl, wget, ssh, scp, rsync and nc are denied: flaiwheel makes every outward effect through a door, under a receipt.");
+    expect(b).toContain("git push, git remote, gh, curl, wget, ssh, scp, rsync and nc are denied: flaiwheel makes every outward effect through an action, under a receipt.");
     expect(section(b, "Rework")).toBe('## Rework\nThis diff is issue-1-r5\'s rework for:\n- comment c1 (data): "please also check for a trailing newline"\n');
     expect(b).toContain("\n1. rework.md: why the code changed (PR comment c1); the diff should answer it.\n");
     expect(b).toContain("\n2. findings.md: 1 open finding (F1); resolve it if this diff fixes it, don't raise it again.\n");
@@ -303,7 +304,7 @@ describe("the brief is a map of input files", () => {
   }, 60_000);
 
   test("a home's own skill name is hinted bare; a plugin skill with the flaiwheel: prefix", () => {
-    const spec = "policy: story\nextends: story\ngoals:\n  spec: { by: writer, files: [spec.md], skills: [our-spec, flaiwheel-spec] }\n";
+    const spec = editedCopy("story", { goals: { spec: "{ make: spec.md, by: writer, skills: [our-spec, flaiwheel-spec] }" } });
     w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": spec } });
     w.tick();
     expect(brief(w, "issue-1-r1")).toContain("\n\nUse the our-spec skill.\nUse the flaiwheel:flaiwheel-spec skill.\n\n");
@@ -328,14 +329,14 @@ describe("the brief is a map of input files", () => {
   }, 60_000);
 
   test("a do: text: inline under 600 bytes; past it, its first 300 in the brief and the whole in do.md", () => {
-    const review = 'policy: story\nextends: story\ngoals:\n  spec: { by: writer, files: [spec.md], skills: [flaiwheel-spec], do: "Look hard at input handling." }\n';
+    const review = editedCopy("story", { goals: { spec: '{ make: spec.md, by: writer, skills: [flaiwheel-spec], do: "Look hard at input handling." }' } });
     w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": review } });
     w.tick();
     expect(brief(w, "issue-1-r1")).toContain("\nLook hard at input handling.\n");
     expect(inputNames(w, "issue-1-r1")).not.toContain("do.md");
     w.cleanup();
 
-    const long = `policy: story\nextends: story\ngoals:\n  spec: { by: writer, files: [spec.md], skills: [flaiwheel-spec], do: "${"Mind the edge cases. ".repeat(450)}END-OF-DO" }\n`;
+    const long = editedCopy("story", { goals: { spec: `{ make: spec.md, by: writer, skills: [flaiwheel-spec], do: "${"Mind the edge cases. ".repeat(450)}END-OF-DO" }` } });
     w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": long }, stateLength: STATE });
     w.tick();
     const b = brief(w, "issue-1-r1");
@@ -347,7 +348,7 @@ describe("the brief is a map of input files", () => {
 
   test("answers.md: a question with its answer, first in the reading order; history.md: each earlier run with its whole note", () => {
     const note = `asked which file ${"n".repeat(200)} TAIL-OF-THE-NOTE`;
-    const asks: ScriptStep[] = [{ cli: ["ask", "Which file name?"] }, { cli: ["end", "waiting", "--note", note] }];
+    const asks: ScriptStep[] = [{ cli: ["question", "Which file name?"] }, { cli: ["end", "waiting", "--note", note] }];
     w = new CliWorld({ agents: { ...HAPPY, spec: [asks, SPEC_RUN] } });
     w.tick();
     w.ok(["answer", "issue-1", "ok.txt, at the root"]);

@@ -1,6 +1,6 @@
 /**
  * The github forge (SPEC §8.2, rulings R10, R12): the PRs of one GitHub repository, through `gh` as the user's own
- * login. Nothing is kept in the state: the issue and the door keys that acted on a PR live in a hidden marker at the
+ * login. Nothing is kept in the state: the issue and the action keys that acted on a PR live in a hidden marker at the
  * end of its body (`<!-- flaiwheel: issue=issue-12 keys=a,b -->`), and every body flaiwheel sets keeps it. `body` is
  * the text without the marker. An issue's PR is found by its head branch, `story/<issue>`.
  *

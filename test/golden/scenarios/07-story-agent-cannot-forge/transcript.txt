@@ -12,7 +12,7 @@ issue-1:7 runtime evidence spec ok · text H1 (issue-1-r1)
 issue-1:8 runtime waiting spec-approved for owner · spec H1
 
 $ flaiwheel approve issue-1 ready-approved
-refused: ready-approved is not waiting (blocked: needs pr)
+refused: ready-approved is not waiting (blocked: requires pr)
 [exit 3]
 
 $ flaiwheel end ok

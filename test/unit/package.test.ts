@@ -43,7 +43,6 @@ describe("package.json", () => {
       "src/plugin/.claude-plugin/plugin.json",
       "src/plugin/skills/flaiwheel-build/SKILL.md",
       "src/policies/builtin/story.yaml",
-      "src/policies/builtin/pr-delivery.yaml",
       "README.md",
     ]) {
       expect(existsSync(join(ROOT, p))).toBe(true);

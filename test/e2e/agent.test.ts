@@ -13,7 +13,9 @@ import { issueContext, openRuntime } from "../../src/runtime/repo.ts";
 import { renderStatus } from "../../src/runtime/status.ts";
 import { git } from "../../src/util/git.ts";
 import { CliWorld, CODE_RUN, entryLines, F1, HAPPY, reviewRun, SPEC_RUN } from "../helpers/cli-world.ts";
-import { HOME_STORY_MIGRATIONS } from "../helpers/load.ts";
+import { readBuiltin } from "../../src/config/read.ts";
+import { copyText, flaiwheelVersion } from "../../src/runtime/policy-copy.ts";
+import { editedCopy, HOME_STORY_MIGRATIONS } from "../helpers/load.ts";
 
 let w: CliWorld | undefined;
 afterEach(() => {
@@ -22,12 +24,12 @@ afterEach(() => {
 });
 
 /** GOLDENS 16's home policy: a second review before `pr`. */
-const SECOND_REVIEW = `policy: story
-extends: story
-goals:
-  second-review: { by: reviewer, findings: true, on: code, needs: [tests], rework: code }
-  pr: { door: open-pr, on: description, needs: [review, second-review], rework: code }
-`;
+const SECOND_REVIEW = copyText("story", readBuiltin("story"), flaiwheelVersion())
+  .replace(
+    "skills: [flaiwheel-review] }\n",
+    "skills: [flaiwheel-review] }\n  second-review:  { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }\n",
+  )
+  .replace("{ act: open-pr, requires: [description], redo-when", "{ act: open-pr, requires: [description, second-review], redo-when");
 const FINDINGS_SHAPE = '{ "raised": [{ "title", "blocking" }], "resolved": ["<fid>"] }';
 
 /** Ticks and approvals of GOLDENS 1 up to `waiting ready-approved` (issue-1:29). */
@@ -61,17 +63,17 @@ describe("why (GOLDENS 2)", () => {
     const t = w.tick();
     expect(reply(t, "flaiwheel why pr")).toEqual([
       "pr: blocked",
-      "  needs review: blocked",
-      "    needs tests: blocked",
-      "      on code: producing (your run, issue-1-r2)",
-      "  on description: blocked",
-      "pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.",
+      "  requires description: blocked",
+      "    requires review: blocked",
+      "      requires tests: blocked",
+      "        requires code: producing (your run, issue-1-r2)",
+      "pr is an action: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.",
     ]);
     // nothing between run.started and the check's evidence
     expect(w.kinds().slice(10, 13)).toEqual(["run.started", "evidence", "run.ended"]);
     // the PR opens only after the review and the PR body
     const lines = [...w.tick(), ...w.tick()].filter((l) => /^issue-\d+:\d+ /.test(l)).map((l) => l.split(" ").slice(2, 4).join(" "));
-    const open = lines.indexOf("door.requested open-pr");
+    const open = lines.indexOf("action.requested open-pr");
     expect(open).toBeGreaterThan(-1);
     expect(lines.indexOf("evidence review")).toBeLessThan(open);
     expect(lines.indexOf("evidence description")).toBeLessThan(open);
@@ -99,7 +101,7 @@ describe("why (GOLDENS 2)", () => {
 });
 
 describe("GOLDENS 7: an agent cannot forge", () => {
-  test("owner, world, door and finding commands from a run are refused, and the owner can't call agent commands; nothing is written", () => {
+  test("owner, world, action and finding commands from a run are refused, and the owner can't call agent commands; nothing is written", () => {
     const spec: ScriptStep[] = [
       { cli: ["approve", "issue-1", "spec-approved"] },
       { cli: ["world", "merge", "1"] },
@@ -126,7 +128,7 @@ describe("GOLDENS 7: an agent cannot forge", () => {
 
     // the owner: an approval out of turn, an agent command, a dead run's env, a reject without a note, an approval twice
     const early = w.run(["approve", "issue-1", "ready-approved"]);
-    expect([early.code, early.stderr.trim()]).toEqual([3, "refused: ready-approved is not waiting (blocked: needs pr)"]);
+    expect([early.code, early.stderr.trim()]).toEqual([3, "refused: ready-approved is not waiting (blocked: requires pr)"]);
     const end = w.run(["end", "ok"]);
     expect([end.code, end.stderr.trim()]).toEqual([3, "refused: end is an agent command"]);
     const dead = w.run(["end", "ok"], { FLAIWHEEL_RUN: "issue-1-r1", FLAIWHEEL_ISSUE: "issue-1" });
@@ -275,7 +277,7 @@ describe("GOLDENS 16: story-policy-pinned", () => {
     expect(entries.filter((e) => e.kind === "run.planned" && e.data.goal === "code")).toHaveLength(1);
     expect(entries.filter((e) => e.kind === "run.planned" && e.data.goal === "description")).toHaveLength(1);
     expect(entries.filter((e) => e.kind === "evidence" && e.data.goal === "tests")).toHaveLength(1);
-    expect(entries.filter((e) => e.kind === "door.requested" && e.data.door === "open-pr")).toHaveLength(1);
+    expect(entries.filter((e) => e.kind === "action.requested" && e.data.action === "open-pr")).toHaveLength(1);
     expect(entries.filter((e) => e.kind === "waiting" && e.data.goal === "ready-approved")).toHaveLength(1);
     expect(cw.forge().list()).toHaveLength(1);
     const after = cw.ok(["status", "issue-1"]);
@@ -339,15 +341,12 @@ describe("status from a run", () => {
 describe("policy commands", () => {
   test("explain, match and check through the CLI", () => {
     w = new CliWorld({ policies: { "story.yaml": HOME_STORY_MIGRATIONS } });
-    const on = w.ok(["policy", "explain", "story", "--paths", "migrations/001.sql"]);
-    expect(on[0]).toBe("story (13 goals) from .flaiwheel/policies/story.yaml, extends built-in story, extends built-in pr-delivery");
-    expect(on.find((l) => l.includes("migration-approved"))).toContain("if paths(migrations/**) ✓");
-    expect(on.some((l) => l.startsWith("done: merged · limits: rework 1, time 60m, wait 3d"))).toBe(true);
-    const off = w.ok(["policy", "explain", "story", "--paths", "src/x.ts"]);
-    const offLine = off.find((l) => l.includes("migration-approved"));
-    expect(offLine).toContain("if paths(migrations/**) ✗");
-    const ready = off.findIndex((l) => /^12\s+ready\s/.test(l));
-    expect(`${off[ready]} ${off[ready + 1]}`).toContain("migration-approved");
+    const ex = w.ok(["policy", "explain", "story"]);
+    expect(ex[0]).toBe("story (13 goals) from .flaiwheel/policies/story.yaml, a copy of built-in story");
+    expect(ex.find((l) => l.includes("migration-approved  ask"))).toMatch(/^11 {2}migration-approved {2}ask \$owner +code +\$change +people last: after tests, review, description$/);
+    expect(ex).toContain(`${" ".repeat(24)}the owner reads the story's database migrations, if any, before the PR is marked ready`);
+    expect(ex.find((l) => /^12\s+ready\s/.test(l))).toContain("ready-approved, up-to-date, comments, migration-approved");
+    expect(ex.some((l) => l.startsWith("done: merged · limits: rework 2, time 60m, wait 3d"))).toBe(true);
     expect(w.run(["policy", "explain", "nope"]).code).toBe(1);
 
     expect(w.ok(["policy", "match", "1"]).at(-1)).toBe("-> story");
@@ -357,7 +356,7 @@ describe("policy commands", () => {
     expect(check[0]).toMatch(/^policy check: \d+ policies, 0 refusals, \d+ warnings?$/);
     expect(check.at(-1)).toBe("ok");
 
-    writeFileSync(join(w.repo, ".flaiwheel", "policies", "story.yaml"), "policy: story\nextends: story\ngoals:\n  tests: { check: lint, on: code }\n");
+    writeFileSync(join(w.repo, ".flaiwheel", "policies", "story.yaml"), editedCopy("story", { goals: { tests: "{ run: lint, requires: [code] }" } }));
     const bad = w.run(["policy", "check"]);
     expect(bad.code).toBe(1);
     expect(bad.stdout.trimEnd().split("\n").at(-1)).toBe("refused: fix the files above");
@@ -376,7 +375,7 @@ describe("watch", () => {
   }, 60_000);
 
   test("a note the tick repeats is printed once; --json is a usage error", () => {
-    w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": "policy: story\nextends: story\ngoals:\n  tests: { check: lint, on: code, rework: code }\n" } });
+    w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": editedCopy("story", { goals: { tests: "{ run: lint, requires: [code], if-fails: code }" } }) } });
     const out = w.ok(["watch", "--interval", "10", "--max-ticks", "3"]);
     expect(out.filter((l) => l.startsWith("policies refused, no issue started:"))).toHaveLength(1);
     const r = w.run(["watch", "--max-ticks", "1", "--json"]);
@@ -395,7 +394,7 @@ describe("--json", () => {
     expect(s.goals.find((g: { goal: string }) => g.goal === "spec-approved").state).toBe("producing");
     const r = w.run(["approve", "issue-1", "ready-approved", "--json"]);
     expect(r.code).toBe(3);
-    expect(JSON.parse(r.stdout).err[0]).toBe("refused: ready-approved is not waiting (blocked: needs pr)");
+    expect(JSON.parse(r.stdout).err[0]).toBe("refused: ready-approved is not waiting (blocked: requires pr)");
   }, 60_000);
 });
 

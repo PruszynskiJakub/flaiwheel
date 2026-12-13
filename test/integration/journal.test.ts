@@ -177,11 +177,12 @@ describe("corrupt journals", () => {
     expectCorrupt(3, /issue issue-2/);
   });
 
-  test("an old-format line (subject envelope) is corrupt: v1 journals are not migrated", () => {
+  test("an old-format line (subject envelope) is corrupt", () => {
     const e = { v: 1, seq: 3, id: "issue-1:3", at: "2026-12-04T10:00:00.000Z", subject: "issue-1", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
     appendFileSync(paths.journal("issue-1"), `${JSON.stringify(e)}\n`);
     expectCorrupt(3, /issue|subject/);
   });
+
 
   test("an append refuses to write on a corrupt journal", () => {
     appendFileSync(paths.journal("issue-1"), "{oops\n");

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { claudeCommand, deniedFolders, DOORS_DENIED, hookSettings, PLUGIN_DIR, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
+import { claudeCommand, deniedFolders, OUTWARD_DENIED, hookSettings, PLUGIN_DIR, sessionIdOf, tokensOf } from "../../src/adapters/harness-claude.ts";
 
 const ENV = {
   PATH: "/state/runs/issue-1-r2/bin:/usr/bin:/bin",
@@ -36,7 +36,7 @@ function build(workspace: "worktree" | "copy", model?: string) {
 const PATH_DENIES = (dirs: string[]) => dirs.flatMap((d) => ["Edit", "Write", "NotebookEdit"].map((t) => `${t}(/${d}/**)`));
 
 describe("claudeCommand (SPEC §10.3: one tool policy for every run)", () => {
-  test("a worktree run: claude -p with the brief, the stream-json transcript, skip-permissions, the doors and the path denies, the plugin, the hooks, the model", () => {
+  test("a worktree run: claude -p with the brief, the stream-json transcript, skip-permissions, the outward commands and the path denies, the plugin, the hooks, the model", () => {
     const c = build("worktree", "opus");
     expect(c.cmd).toEqual([
       "claude",
@@ -47,7 +47,7 @@ describe("claudeCommand (SPEC §10.3: one tool policy for every run)", () => {
       "--verbose",
       "--dangerously-skip-permissions",
       "--disallowedTools",
-      ...DOORS_DENIED,
+      ...OUTWARD_DENIED,
       ...PATH_DENIES(["/home", "/state/journals", "/state/forge", "/state/runs/issue-1-r2/bin", "/state/runs/issue-1-r2/pid"]),
       "--plugin-dir",
       PLUGIN_DIR,
@@ -65,8 +65,8 @@ describe("claudeCommand (SPEC §10.3: one tool policy for every run)", () => {
     expect(build("worktree").cmd).not.toContain("Edit(//state/worktrees/**)");
   });
 
-  test("the doors list: git push, git remote, gh, curl, wget, ssh, scp, rsync, nc, WebFetch, WebSearch", () => {
-    expect(DOORS_DENIED).toEqual([
+  test("the outward commands: git push, git remote, gh, curl, wget, ssh, scp, rsync, nc, WebFetch, WebSearch", () => {
+    expect(OUTWARD_DENIED).toEqual([
       "Bash(git push:*)",
       "Bash(git remote:*)",
       "Bash(gh:*)",
@@ -105,7 +105,7 @@ describe("claudeCommand (SPEC §10.3: one tool policy for every run)", () => {
       expect(cmd[cmd.indexOf("--plugin-dir") + 1]).toBe(PLUGIN_DIR);
       expect(existsSync(join(PLUGIN_DIR, ".claude-plugin", "plugin.json"))).toBe(true);
       for (const gone of ["--strict-mcp-config", "--restricted", "--allowedTools", "--tools", "--add-dir", "--mcp-config"]) expect(cmd).not.toContain(gone);
-      for (const d of DOORS_DENIED) expect(cmd).toContain(d);
+      for (const d of OUTWARD_DENIED) expect(cmd).toContain(d);
     }
   });
 

@@ -78,7 +78,7 @@ export class LocalRemote implements Remote {
   }
 
   /**
-   * Push one exact commit to a branch on the remote (never forced). Doors that checked a commit push that commit,
+   * Push one exact commit to a branch on the remote (never forced). Actions that checked a commit push that commit,
    * not the branch by name, so a commit made in between is never pushed unchecked.
    */
   pushCommit(sha: string, branch: string): void {

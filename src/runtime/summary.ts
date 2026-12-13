@@ -3,8 +3,8 @@
  * `<issue>:<seq> <author> <kind> <summary>`. Ids are raw here; the golden runner normalises them.
  */
 import type { Entry, EntryOf, FlatGraph, Versions } from "../schema/index.ts";
-import { isUnlisted, rulesOf } from "../kernel/index.ts";
-import { deliveredOf } from "../vocab/index.ts";
+import { isUnlisted } from "../kernel/index.ts";
+import { deliveredOf, makesFindings } from "../vocab/index.ts";
 
 export interface SummaryContext {
   /** The tree of a commit (immutable), for `worktree at <tree>` before the branch was ever observed. */
@@ -40,18 +40,19 @@ function openList(value: unknown): string[] | undefined {
   return Array.isArray(open) && open.every((x) => typeof x === "string") ? (open as string[]) : undefined;
 }
 
+/** How a `redo-when:` word's version reads: the code's `diff` and `tree`, the `base` sha, the branch `head`. */
+const VERSION_WORDS: Readonly<Record<string, string>> = { $change: "diff", $files: "tree", $main: "base", $branch: "head" };
+
 /**
- * Versions in words: a code target through the consumer's view (`diff D1`, `tree T1`), another goal by its name
- * (`spec H1`), an observation by what it means (`PR #1`, `c1 open`).
+ * Versions in words: a `redo-when:` word by what it is (`diff D1`, `tree T1`), another goal by its name (`spec H1`),
+ * an observation by what it means (`PR #1`, `c1 open`).
  */
 export function versionsText(entries: readonly Entry[], graph: FlatGraph | undefined, goal: string, versions: Versions): string {
-  const consumer = graph?.goals.find((g) => g.name === goal);
   const parts: string[] = [];
   for (const [k, v] of Object.entries(versions)) {
-    const target = graph?.goals.find((g) => g.name === k);
-    if (target && consumer && rulesOf(target).makes === "code") {
-      const view = rulesOf(consumer).reads.code;
-      parts.push(`${view === "tree" || view === "diff" ? view : k} ${v}`);
+    const word = VERSION_WORDS[k];
+    if (word !== undefined) {
+      parts.push(`${word} ${v}`);
       continue;
     }
     if (k === "pr-merged") {
@@ -105,8 +106,8 @@ function evidenceText(entries: readonly Entry[], e: EntryOf<"evidence">): string
   const head = `${d.goal} ${d.ok ? "ok" : "failed"}`;
   const graph = graphAt(entries, e.seq);
   const goal = graph?.goals.find((g) => g.name === d.goal);
-  // an agent goal's evidence names the run that vouched; a check's, the run that asked for it (envelope `run`)
-  if (goal?.keyword !== "by") {
+  // an AI goal's evidence names the run that vouched; a check's, the run that asked for it (envelope `run`)
+  if (goal?.kind !== "ai") {
     const v = versionsText(entries, graph, d.goal, d.versions);
     const summary = typeof d.detail.summary === "string" && !d.ok ? `, ${d.detail.summary}` : "";
     return `${head} · ${v}${summary}${e.run ? ` (asked by ${e.run})` : ""}`;
@@ -115,7 +116,7 @@ function evidenceText(entries: readonly Entry[], e: EntryOf<"evidence">): string
   const tail = d.run ? ` (${d.run})` : "";
   const failed = typeof d.detail.summary === "string" ? d.detail.summary : "failed";
   const body = mod ? mod.evidenceText(d) : d.ok ? "ok" : failed;
-  return `${head} · ${goal.delivers?.findings ? withOpenNotes(body, openNotesAt(entries, e.seq)) : body}${tail}`;
+  return `${head} · ${makesFindings(goal) ? withOpenNotes(body, openNotesAt(entries, e.seq)) : body}${tail}`;
 }
 
 /** The fids of the notes (non-blocking findings) open on the issue before entry `seq`, in the order raised. */
@@ -174,12 +175,12 @@ export function summaryOf(entries: readonly Entry[], e: Entry, ctx: SummaryConte
       return `${e.data.run} ${e.data.reason}`;
     case "run.cost":
       return `${e.data.run} ${e.data.tokens} tokens`;
-    case "door.requested":
-      return `${e.data.door} ${e.data.key}`;
-    case "door.finished": {
+    case "action.requested":
+      return `${e.data.action} ${e.data.key}`;
+    case "action.finished": {
       const r = (e.data.result ?? {}) as { summary?: unknown; error?: unknown };
       const text = e.data.ok ? r.summary : (r.error ?? r.summary);
-      return `${e.data.door} ${e.data.key} ${e.data.ok ? "ok" : "failed"}${typeof text === "string" ? ` · ${text}` : ""}${e.data.replayed ? " (replayed)" : ""}`;
+      return `${e.data.action} ${e.data.key} ${e.data.ok ? "ok" : "failed"}${typeof text === "string" ? ` · ${text}` : ""}${e.data.replayed ? " (replayed)" : ""}`;
     }
     case "evidence":
       return evidenceText(entries, e);

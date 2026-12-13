@@ -35,7 +35,7 @@ Issues and pull requests live in files inside the home; good for trying flaiwhee
 ```sh
 cd my-repo
 flaiwheel init          # writes .flaiwheel/repo.yaml and .flaiwheel/policies/
-# name your test command in repo.yaml (the built-in pr-delivery needs it):
+# name your test command in repo.yaml (the built-in story and hotfix need it):
 #   checks:
 #     tests: bun test
 flaiwheel policy check  # every policy loads

@@ -1,4 +1,4 @@
-/** What an agent goal delivers (SPEC §5, §10.1, §10.2): shapes, refusal lines, finding numbering, hashes, evidence. */
+/** What an AI goal makes (SPEC §5, §10.1, §10.2): shapes, refusal lines, finding numbering, hashes, evidence. */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { FlatGoal } from "../../src/schema/index.ts";
@@ -8,7 +8,7 @@ import {
   DELIVERED,
   deliveredFiles,
   deliveredOf,
-  deliveredRules,
+  primaryOf,
   findingsEntries,
   findingsEvidence,
   howToEndOf,
@@ -22,21 +22,20 @@ import {
 } from "../../src/vocab/delivered/index.ts";
 import { sha256Hex, textHash } from "../../src/vocab/delivered/index.io.ts";
 
-const goal = (name: string, delivers: FlatGoal["delivers"], on: string[] = []): FlatGoal => ({
+const goal = (name: string, make: string[], redoWhen: string[] = []): FlatGoal => ({
   name,
-  keyword: "by",
+  kind: "ai",
   target: name === "code" ? "coder" : name === "review" ? "reviewer" : "writer",
-  delivers,
-  on,
-  needs: [],
-  source: "built-in pr-delivery",
+  make,
+  requires: [],
+  redoWhen,
 });
 
-const code = goal("code", { commits: true });
-const review = goal("review", { findings: true }, ["code"]);
-const spec = goal("spec", { files: ["spec.md"] });
-const description = goal("description", { files: ["pr.md"] }, ["code"]);
-const answer = goal("answer", { files: ["comment.md"] });
+const code = goal("code", ["$code"]);
+const review = goal("review", ["$findings"], ["$change"]);
+const spec = goal("spec", ["spec.md"]);
+const description = goal("description", ["pr.md"], ["$change"]);
+const answer = goal("answer", ["comment.md"]);
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const none = { openFids: new Set<string>() };
@@ -46,20 +45,20 @@ const refusals = (g: FlatGoal, files: Record<string, Uint8Array | undefined>, op
 
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
 
-describe("what a goal delivers decides what it makes and where it runs (SPEC §5, §10.1)", () => {
-  test("commits: code in the worktree; findings: a decision in a copy; files only: text in a copy", () => {
+describe("what a goal's make: names decides what it makes and where it runs (SPEC §5, §10.1)", () => {
+  test("$code: code in the worktree; $findings: a decision in a copy; files only: text in a copy", () => {
     expect([makesOf(code), workspaceOf(code)]).toEqual(["code", "worktree"]);
     expect([makesOf(review), workspaceOf(review)]).toEqual(["decision", "copy"]);
     expect([makesOf(spec), workspaceOf(spec)]).toEqual(["text", "copy"]);
   });
 
-  test("beside commits or findings, files are delivered too, and the version is the other module's", () => {
-    const both = goal("code", { commits: true, files: ["notes.md"] });
-    expect(deliveredOf(both).map((m) => m.key)).toEqual(["commits", "files"]);
+  test("beside $code or $findings, files are delivered too, and the version and redo-when rule are the other module's", () => {
+    const both = goal("code", ["$code", "notes.md"]);
+    expect(deliveredOf(both).map((m) => m.key)).toEqual(["$code", "files"]);
     expect(makesOf(both)).toBe("code");
     expect(workspaceOf(both)).toBe("worktree");
-    expect(deliveredRules(both)).toEqual({ makes: "code", reads: { decision: "whole", text: "whole" } });
-    const judged = goal("review", { findings: true, files: ["report.md"] });
+    expect(primaryOf(both)).toBe(DELIVERED.$code);
+    const judged = goal("review", ["$findings", "report.md"]);
     expect(deliveredFiles(judged)).toEqual(["findings.json", "report.md"]);
     expect(makesOf(judged)).toBe("decision");
     expect(deliveredFiles(code)).toEqual([]);
@@ -77,20 +76,20 @@ describe("Outputs and How to end (SPEC §10.2)", () => {
   test("files: one line each, in plain words for pr.md and comment.md", () => {
     expect(outputsOf(description)).toEqual(["- pr.md: the PR body, plain text"]);
     expect(outputsOf(answer)).toEqual(["- comment.md: plain text, posted as one comment on the issue"]);
-    expect(outputsOf(goal("x", { files: ["a.log", "b.png"] }))).toEqual(["- a.log: any content (text, an image, a log)", "- b.png: any content (text, an image, a log)"]);
+    expect(outputsOf(goal("x", ["a.log", "b.png"]))).toEqual(["- a.log: any content (text, an image, a log)", "- b.png: any content (text, an image, a log)"]);
     expect(howToEndOf(spec, [])).toBe("When spec.md is written: `flaiwheel end ok --note '<what you wrote>'`.");
-    expect(howToEndOf(goal("x", { files: ["a", "b", "c"] }), [])).toBe("When a, b and c are written: `flaiwheel end ok --note '<what you wrote>'`.");
+    expect(howToEndOf(goal("x", ["a", "b", "c"]), [])).toBe("When a, b and c are written: `flaiwheel end ok --note '<what you wrote>'`.");
   });
 
-  test("commits: no Outputs; commit, run the checks, then end", () => {
+  test("$code: no Outputs; commit, run the checks, then end", () => {
     expect(outputsOf(code)).toEqual([]);
     expect(howToEndOf(code, ["tests"])).toBe(
       "Commit your work in the worktree (`git add -A && git commit -m '<what and why>'`), then `flaiwheel check tests`: uncommitted files are not checked and not reviewed. Then `flaiwheel end ok --note '<what you did>'`.",
     );
-    expect(howToEndOf(goal("code", { commits: true, files: ["notes.md"] }), [])).toBe(
+    expect(howToEndOf(goal("code", ["$code", "notes.md"]), [])).toBe(
       "Commit your work in the worktree (`git add -A && git commit -m '<what and why>'`): uncommitted files are not checked and not reviewed. Write notes.md to $FLAIWHEEL_OUT. Then `flaiwheel end ok --note '<what you did>'`.",
     );
-    expect(DELIVERED.commits.yourPart(code, ["tests"])).toBe("commit, then `flaiwheel check tests`, then `flaiwheel end ok`");
+    expect(DELIVERED.$code.yourPart(code, ["tests"])).toBe("commit, then `flaiwheel check tests`, then `flaiwheel end ok`");
   });
 });
 
@@ -120,14 +119,14 @@ describe("end ok refusals, one line per problem (SPEC §10.1)", () => {
   });
 
   test("files: missing and empty, in order; any content otherwise", () => {
-    const g = goal("x", { files: ["a.md", "b.md", "c.bin"] });
+    const g = goal("x", ["a.md", "b.md", "c.bin"]);
     expect(refusals(g, { "b.md": new Uint8Array(0), "c.bin": new Uint8Array([0, 1]) })).toEqual([
       `refused: end ok: ${OUT}/a.md is missing; expected each named file, any content (text, an image, a log)`,
       `refused: end ok: ${OUT}/b.md is empty; expected each named file, any content (text, an image, a log)`,
     ]);
   });
 
-  test("commits checks no file, and a file the goal doesn't name is never read", () => {
+  test("$code checks no file, and a file the goal doesn't name is never read", () => {
     expect(checkDelivered(code, { "findings.json": enc('{"raised":[],"resolved":["F1"]}') }, none)).toEqual([]);
     expect(checkDelivered(spec, { "spec.md": enc("x"), "findings.json": enc("{") }, none)).toEqual([]);
   });
@@ -153,17 +152,17 @@ describe("evidence (SPEC §7.4)", () => {
     expect(findingsEvidence([], "D1")).toEqual({ ok: true, version: {}, detail: { open: [], diff: "D1" } });
     const failed = findingsEvidence(["F1"], "D1");
     expect(failed).toEqual({ ok: false, version: {}, detail: { open: ["F1"], diff: "D1" } });
-    expect(DELIVERED.findings.evidenceText(findingsEvidence([], "D1"))).toBe("diff D1, 0 open findings");
-    expect(DELIVERED.findings.evidenceText(failed)).toBe("diff D1, 1 open blocking finding: F1");
-    expect(DELIVERED.findings.evidenceText(findingsEvidence(["F1", "F2"], "D1"))).toBe("diff D1, 2 open blocking findings: F1, F2");
+    expect(DELIVERED.$findings.evidenceText(findingsEvidence([], "D1"))).toBe("diff D1, 0 open findings");
+    expect(DELIVERED.$findings.evidenceText(failed)).toBe("diff D1, 1 open blocking finding: F1");
+    expect(DELIVERED.$findings.evidenceText(findingsEvidence(["F1", "F2"], "D1"))).toBe("diff D1, 2 open blocking findings: F1, F2");
   });
 
   test("code: the branch's diff and tree, or failed nothing committed", () => {
     expect(codeEvidence({ diff: "D1", tree: "T1" })).toEqual({ ok: true, version: { diff: "D1", tree: "T1" }, detail: {} });
     expect(codeEvidence({ diff: null, tree: "T0" })).toEqual({ ok: false, version: {}, detail: { summary: "nothing committed" } });
     expect(codeEvidence(undefined).ok).toBe(false);
-    expect(DELIVERED.commits.evidenceText(codeEvidence({ diff: "D2", tree: "T2" }))).toBe("D2 T2");
-    expect(DELIVERED.commits.evidenceText(codeEvidence(undefined))).toBe("nothing committed");
+    expect(DELIVERED.$code.evidenceText(codeEvidence({ diff: "D2", tree: "T2" }))).toBe("D2 T2");
+    expect(DELIVERED.$code.evidenceText(codeEvidence(undefined))).toBe("nothing committed");
   });
 
   test("text: the hash of its files", () => {

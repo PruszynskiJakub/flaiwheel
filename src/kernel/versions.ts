@@ -1,67 +1,50 @@
 /**
- * Versions (SPEC §5): what each goal makes, its version now, and which version of an `on:` target it is recorded
- * at. Staleness is a comparison of an evidence's versions with these. Pure. No door is named here: a door's rules
- * are its module's declaration.
+ * Versions (SPEC §5): what each goal makes, its version now, and the versions its `redo-when:` names. Staleness is a
+ * comparison of an evidence's versions with these. Pure. No action is named here: an action's receipt is its
+ * module's declaration.
  */
 import type { FlatGoal, FlatGraph, Versions } from "../schema/index.ts";
-import { APPROVE_RULES, CHECK_RULES, DOORS, OBSERVATIONS, type DoorModule, type Makes, type ObserveModule, type VersionRules, type View } from "../vocab/index.ts";
-import { deliveredRules } from "../vocab/delivered/index.ts";
+import { APPROVAL_MAKES, CHECK_MAKES, ACTIONS, WAITS, type ActionModule, type Makes, type WaitModule } from "../vocab/index.ts";
+import { makesOf } from "../vocab/delivered/index.ts";
 import { last, latestObserved, OBSERVED, type History } from "./history.ts";
 
-/** What a goal makes and how it reads its `on:` targets (SPEC §5, Versions). */
-export interface Rules {
-  makes: Makes;
-  /** For each kind of thing it may be `on:`, the version it records. A kind not listed can't be read. */
-  reads: Partial<Record<Makes, View>>;
-  /** Versions it records without a policy edge (SPEC §5, door versions without `on:`): the branch tree or head. */
-  implied: readonly ("tree" | "head")[];
-}
-
-function rules(r: VersionRules): Rules {
-  return { makes: r.makes, reads: r.reads, implied: r.implied ?? [] };
-}
-
-/** The door module a door goal names; the pinned graph was loaded against the same registry. */
-export function doorOf(goal: FlatGoal): DoorModule {
-  const d = DOORS[goal.target];
-  if (!d) throw new Error(`unknown door ${goal.target} in the pinned graph`);
+/** The action module an action names; the pinned graph was loaded against the same registry. */
+export function actionOf(goal: FlatGoal): ActionModule {
+  const d = ACTIONS[goal.target];
+  if (!d) throw new Error(`unknown action ${goal.target} in the pinned graph`);
   return d;
 }
 
-/** The observe module an observe goal names. Its `observed` entries carry the module's `watch` as their name. */
-export function observationOf(goal: FlatGoal): ObserveModule {
-  const o = OBSERVATIONS[goal.target];
-  if (!o) throw new Error(`unknown observe entry ${goal.target} in the pinned graph`);
+/** The wait module a wait names. Its `observed` entries carry the module's `watch` as their name. */
+export function waitOf(goal: FlatGoal): WaitModule {
+  const o = WAITS[goal.target];
+  if (!o) throw new Error(`unknown wait ${goal.target} in the pinned graph`);
   return o;
 }
 
 /**
- * The rules a goal's keyword declares: for `by:` its first delivered module's (SPEC §5: the goal's version is the
- * code's, the decision's, else the text's), for a door or an observe entry its module's, for a check and an approval
- * the vocabulary's.
+ * What a goal makes (SPEC §5, Versions): an AI goal by its `make:` (code, a decision for `$findings`, else text), an
+ * action or a wait by its module, a check and an approval a decision.
  */
-export function rulesOf(goal: FlatGoal): Rules {
-  switch (goal.keyword) {
-    case "by":
-      return rules(deliveredRules(goal));
+export function makesOfGoal(goal: FlatGoal): Makes {
+  switch (goal.kind) {
+    case "ai":
+      return makesOf(goal);
     case "check":
-      return rules(CHECK_RULES);
-    case "approve":
-      return rules(APPROVE_RULES);
-    case "door":
-      return rules(doorOf(goal));
-    case "observe":
-      return rules(observationOf(goal));
+      return CHECK_MAKES;
+    case "approval":
+      return APPROVAL_MAKES;
+    case "action":
+      return actionOf(goal).makes;
+    case "wait":
+      return waitOf(goal).makes;
   }
 }
 
-/** What a goal made, as its readers see it: its ids by view. Absent when the goal has made nothing yet. */
+/** What a goal made: its own version (SPEC §5). Absent when the goal has made nothing yet. */
 export interface Made {
   makes: Makes;
-  diff?: string;
-  tree?: string;
-  text?: string;
-  /** The version as a whole (a decision, a receipt, a value; for code `<diff> <tree>`). */
+  /** The version a goal naming it in `redo-when:` records: a text's hash, a decision's or a receipt's id, a value; for code `<diff> <tree>`. */
   whole: string;
 }
 
@@ -70,8 +53,6 @@ export interface Branch {
   diff: string | null;
   tree: string;
   head?: string;
-  paths?: string[];
-  size?: number;
 }
 
 /** The latest observed branch value (SPEC §5: the code's versions are read from the branch, whoever moved it). */
@@ -82,8 +63,6 @@ export function branchValue(h: History): Branch | undefined {
   if (typeof o.tree !== "string") return undefined;
   const b: Branch = { diff: typeof o.diff === "string" ? o.diff : null, tree: o.tree };
   if (typeof o.head === "string") b.head = o.head;
-  if (Array.isArray(o.paths) && o.paths.every((p) => typeof p === "string")) b.paths = o.paths as string[];
-  if (typeof o.size === "number") b.size = o.size;
   return b;
 }
 
@@ -107,60 +86,70 @@ export interface HeldVersion {
 
 /**
  * What a goal has made now. Code is the branch; a text is its latest ok evidence's `version.text`; a decision is
- * the evidence (or `decided`) entry; a receipt is the door module's receipt version, else the `door.finished` entry;
+ * the evidence (or `decided`) entry; a receipt is the action module's receipt version, else the `action.finished` entry;
  * a value is the observed value. `held` is the goal's ok evidence at its current versions, which the caller supplies
  * so staleness is decided in one place.
  */
 export function madeBy(goal: FlatGoal, h: History, held: HeldVersion | undefined): Made | undefined {
-  const makes = rulesOf(goal).makes;
+  const makes = makesOfGoal(goal);
   switch (makes) {
     case "code": {
       const b = branchValue(h);
       if (!b || b.diff === null) return undefined;
-      return { makes, diff: b.diff, tree: b.tree, whole: `${b.diff} ${b.tree}` };
+      return { makes, whole: `${b.diff} ${b.tree}` };
     }
     case "text": {
       const t = held?.version?.text;
-      return t === undefined ? undefined : { makes, text: t, whole: t };
+      return t === undefined ? undefined : { makes, whole: t };
     }
     case "decision":
       return held ? { makes, whole: held.id } : undefined;
     case "receipt":
-      return held ? { makes, whole: receiptId(doorOf(goal), held) } : undefined;
+      return held ? { makes, whole: receiptId(actionOf(goal), held) } : undefined;
     case "value": {
-      const v = latestObserved(h, observationOf(goal).watch);
+      const v = latestObserved(h, waitOf(goal).watch);
       return v === undefined ? undefined : { makes, whole: valueText(v.data.value) };
     }
   }
 }
 
 /**
- * A door's receipt id (SPEC §5, Versions): the version its module names as its receipt (`receiptVersion`), else
- * the `door.finished` entry id.
+ * An action's receipt id (SPEC §5, Versions): the version its module names as its receipt (`receiptVersion`), else
+ * the `action.finished` entry id.
  */
-export function receiptId(door: Pick<DoorModule, "receiptVersion"> | undefined, held: { id: string; versions?: Versions }): string {
-  const key = door?.receiptVersion;
+export function receiptId(action: Pick<ActionModule, "receiptVersion"> | undefined, held: { id: string; versions?: Versions }): string {
+  const key = action?.receiptVersion;
   return (key !== undefined ? held.versions?.[key] : undefined) ?? held.id;
 }
 
-/** The id a reader records of what a target made, through its view. */
-export function viewOf(m: Made, view: View): string | undefined {
-  switch (view) {
-    case "diff":
-      return m.diff;
-    case "tree":
-      return m.tree;
-    case "hash":
-      return m.text;
-    case "whole":
-      return m.whole;
+/**
+ * The current version of one `redo-when:` target (SPEC §5): `$change` the code's diff id, `$files` its tree, `$main`
+ * the observed base sha, `$branch` the branch head commit, a goal's name that goal's own version. Undefined while it
+ * has none.
+ */
+export function targetVersion(target: string, h: History, madeByGoal: (name: string) => Made | undefined): string | undefined {
+  switch (target) {
+    case "$change": {
+      const d = branchValue(h)?.diff;
+      return d === null ? undefined : d;
+    }
+    case "$files": {
+      // the branch's tree whenever one is observed, even at an empty diff (a base merge that left nothing to deliver):
+      // update-branch is recorded at it as before; a check requires `make: $code`, so it never runs before code
+      return branchValue(h)?.tree;
+    }
+    case "$main":
+      return baseValue(h);
+    case "$branch":
+      return branchValue(h)?.head;
+    default:
+      return madeByGoal(target)?.whole;
   }
 }
 
 /**
- * A goal's current versions (SPEC §6: for each goal in its `on:`, and a door's own): for each `on:` target the id
- * through the reader's view, `base` the observed base sha, and the implied branch `tree` or `head`. `missing` lists
- * what has no id yet.
+ * A goal's current versions (SPEC §6): one per target of its effective `redo-when:`, keyed by the target as written.
+ * `missing` lists the targets that have no version yet.
  */
 export function currentVersions(
   goal: FlatGoal,
@@ -169,26 +158,27 @@ export function currentVersions(
 ): { versions: Versions; missing: string[] } {
   const versions: Versions = {};
   const missing: string[] = [];
-  const rules = rulesOf(goal);
-  for (const t of goal.on) {
-    if (t === "base") {
-      const b = baseValue(h);
-      if (b === undefined) missing.push("base");
-      else versions.base = b;
-      continue;
-    }
-    const m = madeByGoal(t);
-    const view = m ? rules.reads[m.makes] : undefined;
-    const id = m && view ? viewOf(m, view) : undefined;
+  for (const t of goal.redoWhen) {
+    const id = targetVersion(t, h, madeByGoal);
     if (id === undefined) missing.push(t);
     else versions[t] = id;
   }
-  for (const imp of rules.implied) {
-    const id = branchValue(h)?.[imp];
-    if (id === undefined) missing.push(imp);
-    else versions[imp] = id;
-  }
   return { versions, missing };
+}
+
+/** How a version key reads in a `due, stale (…)` reason: the code for `$change` and `$files`, `base`, `branch`, a goal's name. */
+export function versionKeyText(key: string): string {
+  switch (key) {
+    case "$change":
+    case "$files":
+      return "code";
+    case "$main":
+      return "base";
+    case "$branch":
+      return "branch";
+    default:
+      return key;
+  }
 }
 
 /** Whether recorded versions are the current ones: every current key equal. */

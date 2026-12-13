@@ -32,7 +32,7 @@ export interface HookRun {
 }
 
 /** The other ways to end, as SPEC §10.6's reason has them. */
-const OR_ELSE = "(or ask / end stuck --note)";
+const OR_ELSE = "(or question / end stuck --note)";
 
 export { checksOnCode };
 

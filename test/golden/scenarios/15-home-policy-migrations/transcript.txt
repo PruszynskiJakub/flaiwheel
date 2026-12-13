@@ -1,41 +1,95 @@
-$ flaiwheel policy explain story --paths migrations/001.sql
-story (13 goals) from .flaiwheel/policies/story.yaml, extends built-in story, extends built-in pr-delivery
+$ flaiwheel policy copy story
+wrote .flaiwheel/policies/story.yaml (built-in story, flaiwheel …)
 
- #  goal                made by                       on / needs                              makes     source                         notes
- 1  spec                by writer: spec.md                                                    text      built-in story                 skills: flaiwheel-spec
- 2  spec-approved       approve owner                 on spec (hash)                          decision  built-in story
- 3  code                by coder: commits             on spec-approved                        code      built-in story                 skills: flaiwheel-build
- 4  tests               check tests                   on code (tree)                          decision  built-in pr-delivery           rework code
- 5  review              by reviewer: findings         on code (diff), needs tests             decision  built-in pr-delivery           rework code; skills: flaiwheel-review
- 6  description         by writer: pr.md              on code (diff), needs review            text      built-in pr-delivery           skills: flaiwheel-pr
- 7  pr                  door open-pr                  on description (hash), needs review;    receipt   built-in pr-delivery           rework code
-                                                      implied: code (head)
- 8  up-to-date          door update-branch            on base, needs pr; implied: code (tree) receipt   built-in pr-delivery           rework code
- 9  comments            observe pr-comments-resolved  needs pr                                value     built-in pr-delivery           rework code
-10  ready-approved      approve owner                 on code (diff), needs pr                decision  built-in pr-delivery           people last: after tests, review, description
-11  migration-approved  approve owner                 on code (diff)                          decision  .flaiwheel/policies/story.yaml if paths(migrations/**) ✓; people last: after tests, review, description
-12  ready               door mark-ready               needs ready-approved, up-to-date,       receipt   .flaiwheel/policies/story.yaml
-                                                      comments, migration-approved
-13  merged              observe pr-merged             needs ready                             value     built-in pr-delivery           wait 3d
+$ flaiwheel policy copy story
+refused: .flaiwheel/policies/story.yaml exists
+[exit 3]
+
+$ flaiwheel policy explain story
+story (13 goals) from .flaiwheel/policies/story.yaml, a copy of built-in story
+
+ #  goal                does                           requires                                                  redo-when             notes
+ 1  spec                make spec.md by writer                                                                                         skills: flaiwheel-spec
+ 2  spec-approved       ask $owner                     spec                                                      spec
+ 3  code                make $code by coder            spec-approved                                             spec-approved         skills: flaiwheel-build
+ 4  tests               run tests                      code                                                      $files                if-fails code
+ 5  review              make $findings by reviewer     tests                                                     $change               if-fails code; skills: flaiwheel-review
+ 6  description         make pr.md by writer           review                                                    $change               skills: flaiwheel-pr
+ 7  pr                  act open-pr                    description                                               description, $branch  if-fails code
+ 8  up-to-date          act update-branch              pr                                                        $main, $files         if-fails code
+ 9  comments            wait-for pr-comments-resolved  pr                                                                              if-fails code
+10  ready-approved      ask $owner                     pr                                                        $change               people last: after tests, review, description
+11  migration-approved  ask $owner                     code                                                      $change               people last: after tests, review, description
+                        the owner reads the story's database migrations, if any, before the PR is marked ready
+12  ready               act mark-ready                 ready-approved, up-to-date, comments, migration-approved
+13  merged              wait-for pr-merged             ready                                                                           wait 3d
 
 done: merged · limits: rework 2, time 60m, wait 3d
 wakes: tracker issue, base main, branch story/<issue>, forge PR comments, forge PR merged
 
 $ flaiwheel tick
-…  as story-happy up to the review
+issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
+issue-1:2 runtime issue.started story "Add ok file" (issue #1, 13 goals pinned)
+…  as story-happy
+issue-1:8 runtime waiting spec-approved for owner · spec H1
+
+$ flaiwheel approve issue-1 spec-approved
+approved spec-approved · spec H1 (issue-1:9)
+
+$ flaiwheel tick
+…  code issue-1-r2 as story-happy
+issue-1:16 runtime run.planned issue-1-r3 review: due, never produced
+
+$ flaiwheel tick
+issue-1:17 runtime run.started issue-1-r3 review by reviewer (scripted, copy at T1)
+…
 issue-1:19 runtime evidence review ok · diff D1, 0 open findings (issue-1-r3)
 issue-1:20 runtime run.planned issue-1-r4 description: due, never produced
 
 $ flaiwheel tick
 issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy at T1)
-  | …
+…
 issue-1:22 agent:issue-1-r4 run.ended ok
 issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
-issue-1:24 runtime door.requested open-pr issue-1/pr/1
-issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:24 runtime action.requested open-pr issue-1/pr/1
+issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
 issue-1:26 runtime waiting migration-approved for owner · diff D1
 issue-1:27 world observed pr-comments #1 · 0 open
-issue-1:28 runtime door.requested update-branch issue-1/up-to-date/1
-issue-1:29 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:28 runtime action.requested update-branch issue-1/up-to-date/1
+issue-1:29 runtime action.finished update-branch issue-1/up-to-date/1 ok · already contains C0
 issue-1:30 runtime waiting ready-approved for owner · diff D1
-…  both approved; mark-ready
+
+$ flaiwheel status issue-1
+story issue-1  "Add ok file"
+
+  spec                ✓ writer issue-1-r1 · text H1
+  spec-approved       ✓ owner · spec H1
+  code                ✓ coder issue-1-r2 · D1 T1
+  tests               ✓ tests at T1
+  review              ✓ reviewer issue-1-r3 · D1 · 0 open findings
+  description         ✓ writer issue-1-r4 · text H2
+  pr                  ✓ PR #1 (draft) at T1
+  up-to-date          ✓ contains main C0
+  comments            ✓ 0 open
+  ready-approved      ⏸ waiting for you · diff D1 -> flaiwheel approve issue-1 ready-approved
+  migration-approved  ⏸ waiting for you · diff D1 -> flaiwheel approve issue-1 migration-approved
+                      the owner reads the story's database migrations, if any, before the PR is marked ready
+  ready               ○ requires ready-approved, migration-approved
+  merged              ○ requires ready
+
+$ flaiwheel approve issue-1 migration-approved
+approved migration-approved · diff D1 (issue-1:31)
+
+$ flaiwheel approve issue-1 ready-approved
+approved ready-approved · diff D1 (issue-1:32)
+
+$ flaiwheel tick
+issue-1:33 runtime action.requested mark-ready issue-1/ready/1
+issue-1:34 runtime action.finished mark-ready issue-1/ready/1 ok · PR #1 ready
+issue-1:35 world observed pr-merged #1 · open
+issue-1:36 runtime waiting merged for world · PR #1
+
+$ flaiwheel policy check
+policy check: 3 policies, 0 refusals, 0 warnings
+…
+ok

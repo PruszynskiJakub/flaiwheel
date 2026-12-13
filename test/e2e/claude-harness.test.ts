@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DOORS_DENIED, groupAlive, PLUGIN_DIR, realPath, runPid } from "../../src/adapters/harness-claude.ts";
+import { OUTWARD_DENIED, groupAlive, PLUGIN_DIR, realPath, runPid } from "../../src/adapters/harness-claude.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
 
 let w: CliWorld | undefined;
@@ -98,7 +98,7 @@ case "$FAKE_MODE" in
     echo '{"hook_event_name":"UserPromptSubmit","prompt":"go on"}' | sh -c "$prompt" >> "$out.hooks"
     printf 'spec\\n' > "$FLAIWHEEL_OUT/spec.md"; flaiwheel end ok >/dev/null ;;
   spec) printf 'spec\\n' > "$FLAIWHEEL_OUT/spec.md"; flaiwheel end ok >/dev/null ;;
-  ask) flaiwheel ask 'Which file should hold it?' >/dev/null; flaiwheel end waiting >/dev/null ;;
+  ask) flaiwheel question 'Which file should hold it?' >/dev/null; flaiwheel end waiting >/dev/null ;;
   review)
     echo "remotes=$(git remote | tr '\\n' ' ')" >> "$out"
     echo "head=$(git rev-parse HEAD)" >> "$out"
@@ -176,7 +176,7 @@ describe("flaiwheel's hooks as claude runs them (SPEC §10.6)", () => {
     expect(Object.keys(settings)).toEqual(["hooks"]);
     expect(Object.keys(settings.hooks).sort()).toEqual(["SessionStart", "Stop", "UserPromptSubmit"]); // no PreToolUse
     const lines = readFileSync(join(w.root, "claude-issue-1-r1.args.hooks"), "utf8").trim().split("\n");
-    const reason = "You have not ended: write spec.md to $FLAIWHEEL_OUT, then `flaiwheel end ok` (or ask / end stuck --note).";
+    const reason = "You have not ended: write spec.md to $FLAIWHEEL_OUT, then `flaiwheel end ok` (or question / end stuck --note).";
     const reminder = "You are run issue-1-r1, for goal spec of issue-1. Run flaiwheel brief to read your brief again; end once with flaiwheel end.";
     expect(lines).toEqual([
       JSON.stringify({ decision: "block", reason }),
@@ -216,7 +216,7 @@ describe("the claude harness end to end, with a fake claude", () => {
     expect(a).toContain("--dangerously-skip-permissions");
     for (const gone of ["--restricted", "--strict-mcp-config", "--allowedTools", "--tools", "--add-dir"]) expect(a).not.toContain(gone);
     expect(a.slice(a.indexOf("--output-format"), a.indexOf("--output-format") + 3)).toEqual(["--output-format", "stream-json", "--verbose"]);
-    for (const d of DOORS_DENIED) expect(a).toContain(d);
+    for (const d of OUTWARD_DENIED) expect(a).toContain(d);
     // the file tools denied by real path: the home, journals/, forge/, worktrees/ (a copy run), the run's bin/ and pid
     const run = join(w.state, "runs", "issue-1-r1");
     for (const dir of [w.repo, join(w.state, "journals"), join(w.state, "forge"), join(w.state, "worktrees"), join(run, "bin"), join(run, "pid")]) {
@@ -394,7 +394,7 @@ describe("the claude harness end to end, with a fake claude", () => {
     return undefined;
   })();
 
-  test.skipIf(rootGroup === undefined)("while an ended run's process is still there, no run launches and no worktree door crosses", async () => {
+  test.skipIf(rootGroup === undefined)("while an ended run's process is still there, no run launches and no worktree action is taken", async () => {
     w = world(["reviewer"]);
     const env = { FLAIWHEEL_CLAUDE: fakeClaude(w), FAKE_MODE: "review" };
     w.tick(env);
@@ -410,7 +410,7 @@ describe("the claude harness end to end, with a fake claude", () => {
       const t = w.tick(env);
       expect(t).toContain("issue-1: issue-1-r3 ended and its process is still there; its worktree is left alone");
       expect(t.some((l) => / runtime run\.started issue-1-r4 /.test(l))).toBe(false);
-      expect(w.entries().some((e) => e.kind === "door.requested" && e.data.door === "update-branch")).toBe(false);
+      expect(w.entries().some((e) => e.kind === "action.requested" && e.data.action === "update-branch")).toBe(false);
     } finally {
       writeFileSync(pidFile, own);
     }
