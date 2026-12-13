@@ -23,6 +23,15 @@ export interface Held {
   rejected?: boolean;
 }
 
+/**
+ * Where a failure is in its handling (SPEC §7.2, §7.4):
+ * - `escalation-owed`: no rework is named; it escalates, and stays here until an escalation about it is approved;
+ * - `rework-owed`: a rework goal is named and no run was planned for this failure yet (step 4 plans one);
+ * - `reworking`: its rework run was planned and hasn't ended (a crash is retried, so it isn't an end);
+ * - `handled`: its rework ended, or the escalation about it was approved: the goal is due again.
+ */
+export type FailurePhase = "escalation-owed" | "rework-owed" | "reworking" | "handled";
+
 export interface Failure {
   /** The failure evidence. Each plans at most one rework run (SPEC §7.2). */
   held: Held;
@@ -32,8 +41,46 @@ export interface Failure {
   counted: boolean;
   /** The run planned for this failure, if one was. */
   reworkRun?: RunInfo;
-  /** Its rework ran and ended (or, without rework, an escalation about it was approved): the goal is due again. */
-  handled: boolean;
+  phase: FailurePhase;
+}
+
+/**
+ * Why a goal is due (SPEC §7.1); `dueText` says it in words (the `run.planned` reason, `status`, `why`):
+ * - `never-produced`: no evidence yet (`again-after-undo` when its last effect was taken back);
+ * - `stale`: evidence whose versions are no longer the current ones; `key` is the first that changed;
+ * - `changed`: evidence at other versions with no key telling which (the versions it read are fewer now);
+ * - `after-rework`, `after-escalation`: a failure handled (`Failure.phase` `handled`);
+ * - `pending`, `not-observed`: a wait whose watched value is pending, or not observed yet.
+ */
+export type Due =
+  | { why: "never-produced" }
+  | { why: "again-after-undo" }
+  | { why: "stale"; key: string; from: string; to: string }
+  | { why: "changed" }
+  | { why: "after-rework"; run: string }
+  | { why: "after-escalation" }
+  | { why: "pending" }
+  | { why: "not-observed" };
+
+export function dueText(d: Due): string {
+  switch (d.why) {
+    case "never-produced":
+      return "due, never produced";
+    case "again-after-undo":
+      return "due again after undo";
+    case "stale":
+      return `due, stale (${versionKeyText(d.key)} changed: ${d.from} → ${d.to})`;
+    case "changed":
+      return "due";
+    case "after-rework":
+      return `due again after rework ${d.run}`;
+    case "after-escalation":
+      return "due again after escalation";
+    case "pending":
+      return "pending";
+    case "not-observed":
+      return "not observed yet";
+  }
 }
 
 export type Producing =
@@ -53,8 +100,8 @@ export interface GoalState {
   held?: Held;
   failure?: Failure;
   producing?: Producing;
-  /** Why it is due, for a `run.planned` reason. */
-  dueReason?: string;
+  /** Why it is due (`dueText` for the `run.planned` reason). */
+  due?: Due;
   /** A wait that is due waits for the world (pending, or failed with its rework done). */
   awaitWorld?: boolean;
 }
@@ -166,7 +213,7 @@ function producingOf(goal: FlatGoal, h: History, versions: Versions, closed: (w:
   if (goal.kind === "ai") {
     const r = latestRunFor(h, goal.name);
     if (r && runPhase(r) !== "ended") return { kind: "run", run: r };
-    if (r && questions(h).some((q) => q.run === r && !q.answer)) return { kind: "question", run: r };
+    if (r && questions(h).some((q) => q.run === r && q.phase === "open")) return { kind: "question", run: r };
   }
   const req = last(h.actionRequested.get(goal.name));
   if (req && !(h.actionFinished.get(goal.name) ?? []).some((f) => f.data.key === req.data.key)) {
@@ -267,57 +314,53 @@ export function analyze(h: History, graph: FlatGraph): Analysis {
       if (goal.kind === "wait") {
         const o = waitOf(goal);
         const v = latestObserved(h, o.watch)!;
-        if (o.state(v.data.value) === "pending") return { ...base, state: "due", versions, held, awaitWorld: true, dueReason: "pending" };
+        if (o.state(v.data.value) === "pending") return { ...base, state: "due", versions, held, awaitWorld: true, due: { why: "pending" } };
       }
       return { ...base, state: "holds", versions, held };
     }
 
     if (held && !held.ok) {
       const failure = failureOf(goal, held);
-      if (!failure.handled) return { ...base, state: "failed", versions, held, failure };
-      const reason = failure.reworkRun ? `due again after rework ${failure.reworkRun.run}` : "due again after escalation";
-      const s: GoalState = { ...base, state: "due", versions, held, failure, dueReason: reason };
+      if (failure.phase !== "handled") return { ...base, state: "failed", versions, held, failure };
+      const due: Due = failure.reworkRun ? { why: "after-rework", run: failure.reworkRun.run } : { why: "after-escalation" };
+      const s: GoalState = { ...base, state: "due", versions, held, failure, due };
       if (goal.kind === "wait") s.awaitWorld = true;
       return s;
     }
 
     // no evidence at the current versions
-    if (goal.kind === "wait") return { ...base, state: "due", versions, dueReason: "not observed yet" };
+    if (goal.kind === "wait") return { ...base, state: "due", versions, due: { why: "not-observed" } };
     if (goal.kind === "approval") {
       const first = (goal.peopleLast ?? []).filter((t) => !holds(t));
       if (first.length > 0) return { ...base, versions, blockedBy: first };
     }
     const prev = last(all);
     const change = prev ? firstChange(prev.versions, versions) : undefined;
-    const dueReason = !prev
+    const due: Due = !prev
       ? goal.kind === "action" && lastUndone(h, goal.name)
-        ? "due again after undo"
-        : "due, never produced"
+        ? { why: "again-after-undo" }
+        : { why: "never-produced" }
       : change
-        ? `due, stale (${versionKeyText(change.key)} changed: ${change.from} → ${change.to})`
-        : "due";
-    return { ...base, state: "due", versions, dueReason };
+        ? { why: "stale", ...change }
+        : { why: "changed" };
+    return { ...base, state: "due", versions, due };
   }
 
   function failureOf(goal: FlatGoal, held: Held): Failure {
     const rework = held.rejected ? rejectionRework(graph, goal) : goal.ifFails;
     const counted = !held.rejected;
-    const f: Failure = { held, counted, handled: false };
     if (rework === undefined) {
       // without rework the failure escalates; once an escalation about this failure (cause = its seq) was approved,
       // it is due again. While that escalation is open the goal is still failed.
-      f.handled = escalationApprovedFor(h, held.seq);
-      return f;
+      return { held, counted, phase: escalationApprovedFor(h, held.seq) ? "handled" : "escalation-owed" };
     }
-    f.rework = rework;
     const reworkRun = reworkRunOf(h, goal, rework, held);
-    if (!reworkRun) return f;
-    f.reworkRun = reworkRun;
+    if (!reworkRun) return { held, counted, rework, phase: "rework-owed" };
     // handled once a run of the rework goal, from the rework run on, ended (a crash is retried, so it isn't an end)
-    f.handled = h.runs.some(
+    const ended = h.runs.some(
       (r) => r.goal === rework && r.planned.seq >= reworkRun.planned.seq && r.end !== undefined && r.end.kind !== "crashed",
     );
-    return f;
+    return { held, counted, rework, reworkRun, phase: ended ? "handled" : "reworking" };
   }
 
   for (const g of graph.goals) stateOf(g.name);

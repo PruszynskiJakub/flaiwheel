@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   branchValue,
+  dueText,
   goalStates,
   openEscalation,
   openFindings,
@@ -158,7 +159,7 @@ export function goalDetail(rt: Runtime, issue: string, entries: readonly Entry[]
     case "blocked":
       return `○ ${blockedText(s)}`;
     case "due":
-      return `○ due${s.dueReason ? `: ${s.dueReason}` : ""}`;
+      return `○ due${s.due ? `: ${dueText(s.due)}` : ""}`;
     case "failed": {
       const rework = s.failure?.counted ? ` · ${reworkText(h, graph)}` : "";
       return `✗ ${failedText(entries, h, graph, s)}${rework}`;
@@ -235,7 +236,7 @@ export function statusJson(rt: Runtime, issue: string): unknown {
     state: s.state,
     versions: s.versions,
     blockedBy: s.blockedBy,
-    ...(s.dueReason ? { dueReason: s.dueReason } : {}),
+    ...(s.due ? { dueReason: dueText(s.due) } : {}),
   }));
   return { issue, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, goals };
 }

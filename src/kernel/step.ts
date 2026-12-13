@@ -11,12 +11,11 @@ import {
   activeRun,
   atMs,
   escalatedFor,
-  escalationDecision,
+  escalationState,
   last,
   lastApprovedEscalation,
   latestObserved,
   leftTheList,
-  openEscalation,
   questions,
   readHistory,
   reworkCount,
@@ -24,7 +23,7 @@ import {
   type History,
   type RunInfo,
 } from "./history.ts";
-import { analyze, ownEvidenceHolds, type Analysis, type GoalState } from "./states.ts";
+import { analyze, dueText, ownEvidenceHolds, type Analysis, type GoalState } from "./states.ts";
 import { pendingUndo, requested } from "./undo.ts";
 import { branchValue, actionOf, waitOf, valueText } from "./versions.ts";
 
@@ -180,7 +179,7 @@ function runCandidate(a: Analysis): GoalState | undefined {
   for (const g of a.graph.goals) {
     const s = a.states.get(g.name)!;
     if (s.state === "due" && g.kind === "ai") return s;
-    if (s.state === "failed" && s.failure?.rework !== undefined && !s.failure.reworkRun) return s;
+    if (s.state === "failed" && s.failure?.phase === "rework-owed") return s;
   }
   return undefined;
 }
@@ -234,7 +233,7 @@ function fixedEscalation(a: Analysis, now: number): Move | undefined {
 
   for (const g of a.graph.goals) {
     const s = a.states.get(g.name)!;
-    if (s.state === "failed" && s.failure && s.failure.rework === undefined) {
+    if (s.state === "failed" && s.failure?.phase === "escalation-owed") {
       return { kind: "escalate", reason: `${g.name} failed (${s.failure.held.text}), no rework`, goal: g.name, cause: s.failure.held.seq };
     }
   }
@@ -289,10 +288,8 @@ function replanAction(a: Analysis): Move | undefined {
   // question (history.ts, `questions`); the newest answered question is retried first.
   const qs = questions(h);
   for (let i = qs.length - 1; i >= 0; i--) {
-    const { run: q, answer } = qs[i]!;
-    if (!answer) continue;
-    const at = h.runs.indexOf(q);
-    if (h.runs.slice(at + 1).some((x) => x.goal === q.goal)) continue;
+    const { run: q, answer, phase } = qs[i]!;
+    if (phase !== "answered" || !answer) continue;
     return {
       kind: "plan_run",
       run: nextRun(h),
@@ -403,7 +400,7 @@ function planAction(a: Analysis): Move | undefined {
   if (!c) return undefined;
   const run = nextRun(h);
   if (c.state === "due") {
-    return { kind: "plan_run", run, goal: c.goal.name, reason: c.dueReason ?? "due", rework: false };
+    return { kind: "plan_run", run, goal: c.goal.name, reason: c.due ? dueText(c.due) : "due", rework: false };
   }
   const f = c.failure!;
   const target = f.rework!;
@@ -451,22 +448,21 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Mov
   if (leftTheList(h)) return [{ kind: "close", reason: "withdrawn" }];
 
   // an escalation decided: rejected closes; approved resets (derived from the journal)
-  if (escalationDecision(h)?.data.verdict === "reject") return [{ kind: "close", reason: "abandoned" }];
+  const esc = escalationState(h);
+  if (esc.kind === "rejected") return [{ kind: "close", reason: "abandoned" }];
 
   // 2. fixed behaviour
   const records = recordActions(a);
   if (records.length > 0) return records;
   const undo = undoAction(a);
   if (undo) return [undo];
-  const open = openEscalation(h);
-  if (open) {
+  if (esc.kind === "open") {
     // while one is open nothing else is planned or taken; its wait is written once
-    const asked = (h.waiting.get("escalation") ?? []).some((w) => w.seq > open.seq);
-    return asked ? [] : [{ kind: "ask", goal: "escalation", versions: {} }];
+    return esc.asked ? [] : [{ kind: "ask", goal: "escalation", versions: {} }];
   }
-  const esc = fixedEscalation(a, nowMs(now));
+  const fixed = fixedEscalation(a, nowMs(now));
   // the runtime executes `escalate` as both `escalated` and `waiting { goal: escalation }` (SPEC §7.4)
-  if (esc) return [esc];
+  if (fixed) return [fixed];
   const replan = replanAction(a);
   if (replan) return [replan];
 
