@@ -59,8 +59,8 @@ describe("policy copy", () => {
     expect(policyCopy(home, "story").code).toBe(0);
     const again = policyCopy(home, "story");
     expect(again).toEqual({ code: 3, out: [], err: ["refused: .flaiwheel/policies/story.yaml exists"] });
-    expect(policyCopy(home, "pr-delivery")).toEqual({ code: 3, out: [], err: ["refused: pr-delivery is not a built-in policy (built-ins: hotfix, story, triage)"] });
-    expect(existsSync(copyPath("pr-delivery"))).toBe(false);
+    expect(policyCopy(home, "nope")).toEqual({ code: 3, out: [], err: ["refused: nope is not a built-in policy (built-ins: hotfix, story, triage)"] });
+    expect(existsSync(copyPath("nope"))).toBe(false);
     expect(policyCopy(home, "story", "Bad_Name").code).toBe(2);
   });
 });
@@ -104,18 +104,8 @@ describe("policy check: a copy whose built-in changed", () => {
   test("a file without the header, or naming no built-in, is not compared", () => {
     mkdirSync(join(home, ".flaiwheel", "policies"), { recursive: true });
     writeFileSync(copyPath("triage"), readBuiltin("triage").toString("utf8").replace("30m", "20m"));
-    writeFileSync(copyPath("other"), `# from flaiwheel 0.1.0 built-in pr-delivery sha256:000000000000\n${readBuiltin("triage").toString("utf8").replace("triage", "other").replace("unlabelled: true", "labels: [other]")}`);
+    writeFileSync(copyPath("other"), `# from flaiwheel 0.1.0 built-in nope sha256:000000000000\n${readBuiltin("triage").toString("utf8").replace("triage", "other").replace("unlabelled: true", "labels: [other]")}`);
     expect(builtinDrift(home)).toEqual([]);
   });
 
-  test("an old-syntax home file is refused with a pointer to policy copy", () => {
-    mkdirSync(join(home, ".flaiwheel", "policies"), { recursive: true });
-    writeFileSync(copyPath("story"), "policy: story\nextends: story\ngoals:\n  pr: { door: open-pr, on: description, needs: [review], rework: code }\n");
-    const load = loadRepo(home);
-    expect(load.ok).toBe(false);
-    expect(load.refusals.map((r) => r.message)).toEqual([
-      ".flaiwheel/policies/story.yaml: written in the old policy syntax; start from flaiwheel policy copy story (old key: extends)",
-    ]);
-    expect(renderCheck(load)).toContain("  [old-syntax] .flaiwheel/policies/story.yaml: written in the old policy syntax");
-  });
 });

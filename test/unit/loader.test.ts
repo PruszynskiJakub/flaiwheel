@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { effectiveRedoWhen, matchPolicy, oldSyntaxKeys, renderCheck, renderMatch } from "../../src/loader/index.ts";
+import { effectiveRedoWhen, matchPolicy, renderCheck, renderMatch } from "../../src/loader/index.ts";
 import { FlatGraph, validateEntry } from "../../src/schema/index.ts";
 import { builtinText, codes, editedCopy, goalNames, graphOf, HOME_STORY_MIGRATIONS, load, REPO } from "../helpers/load.ts";
 
@@ -17,7 +17,7 @@ function only(policies: Record<string, string>, repo?: string) {
 const refs = (r: ReturnType<typeof load>) => r.refusals.map((x) => `${x.code} ${x.goal ?? "-"}`);
 
 describe("built-ins (SPEC §4.3)", () => {
-  test("load without refusals or warnings: story, hotfix, triage; no pr-delivery", () => {
+  test("load without refusals or warnings: story, hotfix, triage", () => {
     const r = load();
     expect(r.refusals).toEqual([]);
     expect(r.warnings).toEqual([]);
@@ -101,7 +101,7 @@ describe("built-ins (SPEC §4.3)", () => {
     expect(g.starts).toEqual({ issue: { labels: ["flaiwheel"], assignee: "$owner" } });
     expect(g.source).toBe("built-in story");
     const entry = {
-      v: 2, seq: 1, id: "issue-1:1", at: "2026-12-04T00:00:00.000Z", issue: "issue-1", author: "runtime",
+      v: 1, seq: 1, id: "issue-1:1", at: "2026-12-04T00:00:00.000Z", issue: "issue-1", author: "runtime",
       kind: "issue.started", data: { policy: "story", graph: JSON.parse(JSON.stringify(g)), number: 1, title: "Add ok file", owner: "you" },
     };
     const v = validateEntry(entry);
@@ -159,59 +159,14 @@ describe("a home policy (SPEC §4.2 step 1)", () => {
   });
 });
 
-describe("the old syntax is refused with a pointer to policy copy", () => {
-  const OLD = ".flaiwheel/policies/story.yaml: written in the old policy syntax; start from flaiwheel policy copy story";
-
-  test("policy-level extends, without, if", () => {
-    for (const [key, text] of [
-      ["extends", "policy: story\nextends: story\nlimits: { rework: 1 }\n"],
-      ["without", "policy: story\nwithout: [comments]\n"],
-      ["if", "policy: story\nif: labels(x)\n"],
-    ] as const) {
-      const r = load({ policies: { "story.yaml": text } });
-      expect(codes(r)).toEqual(["old-syntax"]);
-      expect(r.refusals[0]!.message).toBe(`${OLD} (old key: ${key})`);
-    }
-  });
-
-  test("each goal-level old key, and by: without make:", () => {
-    for (const goal of ["if: paths(x)", "on: code", "needs: [code]", "rework: code", "check: tests", "door: open-pr", "observe: pr-merged", "approve: owner", "commits: true", "findings: true", "files: [a.md]"]) {
-      const key = goal.split(":")[0]!;
-      const r = load({ policies: { "story.yaml": editedCopy("story", { goals: { tests: `{ run: tests, requires: [code], ${goal} }` } }) } });
-      expect(codes(r)).toEqual(["old-syntax"]);
-      expect(r.refusals[0]!.message).toBe(`${OLD} (old key: tests.${key})`);
-    }
-    const r = load({ policies: { "story.yaml": editedCopy("story", { goals: { code: "{ by: coder, requires: [spec-approved] }" } }) } });
-    expect(r.refusals[0]!.message).toBe(`${OLD} (old key: code.by)`);
-  });
-
-  test("a whole old file names its first old key; the built-in named is the one it extends", () => {
-    const r = load({ policies: { "docs.yaml": "policy: docs\nextends: story\ngoals:\n  review: { by: reviewer, findings: true, on: code, needs: [tests], rework: code }\n" } });
-    expect(r.refusals).toEqual([
-      {
-        code: "old-syntax",
-        file: ".flaiwheel/policies/docs.yaml",
-        policy: "docs",
-        message:
-          ".flaiwheel/policies/docs.yaml: written in the old policy syntax; start from flaiwheel policy copy story (old key: extends)",
-      },
-    ]);
-    // the built-in it would have replaced stays loaded
-    expect(r.policies.map((p) => p.name)).toEqual(["story", "hotfix", "triage"]);
-  });
-
-  test("no extends and no built-in's name: the pointer is story; goal keys in file order", () => {
-    const r = load({ policies: { "docs.yaml": "policy: docs\ngoals:\n  a: { make: a.md, by: writer }\n  b: { by: reviewer, on: code }\n" } });
+describe("unknown keys are refused in flaiwheel's words", () => {
+  test("at the policy level and in a goal, with the keys allowed", () => {
+    const r = only({ "p.yaml": solo("  last: { wait-for: pr-merged, color: red }") + "extends: story\n" });
+    expect(codes(r)).toEqual(["unknown-key", "unknown-key"]);
     expect(r.refusals.map((x) => x.message)).toEqual([
-      ".flaiwheel/policies/docs.yaml: written in the old policy syntax; start from flaiwheel policy copy story (old key: b.by)",
+      ".flaiwheel/policies/p.yaml: the policy has unknown key extends (allowed: policy, starts, goals, done, limits)",
+      ".flaiwheel/policies/p.yaml: goal last has unknown key color (allowed: make, run, act, wait-for, ask, by, requires, redo-when, if-fails, description, do, skills, with)",
     ]);
-  });
-
-  test("oldSyntaxKeys reads a raw file", () => {
-    expect(oldSyntaxKeys({ policy: "p", goals: { a: { make: "$code", by: "coder" } } })).toEqual([]);
-    expect(oldSyntaxKeys({ policy: "p", goals: { a: { by: "coder", commits: true } } })).toEqual(["a.by", "a.commits"]);
-    expect(oldSyntaxKeys({ goals: { a: { on: "x" } }, if: "y", extends: "story" })).toEqual(["if", "extends", "a.on"]);
-    expect(oldSyntaxKeys("nope")).toEqual([]);
   });
 });
 
@@ -224,8 +179,8 @@ describe("one goal entry (SPEC §4.1)", () => {
   });
 
   test("unknown keys are refused", () => {
-    expect(codes(only({ "p.yaml": solo("  last: { run: tests, after: [x] }") }))).toEqual(["parse"]);
-    expect(codes(only({ "p.yaml": solo("  last: { run: tests }", "extra: 1\n") }))).toEqual(["parse"]);
+    expect(codes(only({ "p.yaml": solo("  last: { run: tests, after: [x] }") }))).toEqual(["unknown-key"]);
+    expect(codes(only({ "p.yaml": solo("  last: { run: tests }", "extra: 1\n") }))).toEqual(["unknown-key"]);
   });
 
   test("make: names $code, $findings or file names; one or a list; never $code with $findings", () => {
@@ -457,7 +412,6 @@ describe("structure (SPEC §4.2 step 4)", () => {
     expect(only({ "p.yaml": solo("  last: { wait-for: pr-merged }").replace("labels: [p]", "labels: [p], assignee: $owner") }).refusals).toEqual([]);
     for (const [assignee, message] of [
       ["$foo", "assignee takes $owner or a login; no other $ word"],
-      ["owner", "assignee: owner is the old syntax; write $owner for the repo owner"],
     ] as const) {
       const r = only({ "p.yaml": solo("  last: { wait-for: pr-merged }").replace("labels: [p]", `labels: [p], assignee: "${assignee}"`) });
       expect(codes(r)).toEqual(["starts"]);
@@ -559,8 +513,8 @@ describe("policy check report", () => {
     expect(ok.split("\n")[0]).toBe("policy check: 3 policies, 0 refusals, 0 warnings");
     expect(ok).toContain("story   12 goals · starts issue (labels flaiwheel, assignee $owner)  (built-in story)");
     expect(ok.split("\n").at(-1)).toBe("ok");
-    const bad = renderCheck(load({ policies: { "story.yaml": "policy: story\nextends: story\nlimits: { rework: 1 }\n" } }));
-    expect(bad).toContain("refused:\n  [old-syntax] .flaiwheel/policies/story.yaml: written in the old policy syntax; start from flaiwheel policy copy story (old key: extends)");
+    const bad = renderCheck(load({ policies: { "story.yaml": "policy: story\nflavour: x\n" } }));
+    expect(bad).toContain("refused:\n  [unknown-key] .flaiwheel/policies/story.yaml: the policy has unknown key flavour (allowed: policy, starts, goals, done, limits)");
     expect(bad.split("\n").at(-1)).toBe("refused: fix the files above");
   });
 

@@ -221,11 +221,6 @@ describe("end waiting and stuck", () => {
     expect(agentCommand(rt, "issue-1-r1", "end", { positional: ["stuck"] }).code).toBe(2);
     expect(kinds(rt)).toEqual(before);
 
-    // the agent's command is `question`; the old `ask` is no command and writes nothing
-    const old = agentCommand(rt, "issue-1-r1", "ask", { positional: ["Which", "file?"] });
-    expect(old.code).toBe(2);
-    expect(old.err).toEqual(["unknown command: ask"]);
-    expect(kinds(rt)).toEqual(before);
 
     const asked = agentCommand(rt, "issue-1-r1", "question", { positional: ["Which", "file?"] });
     expect(asked.code).toBe(0);

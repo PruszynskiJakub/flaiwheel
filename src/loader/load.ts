@@ -21,20 +21,14 @@ interface PolicySource {
 /** A copy's first line, as `policy copy` writes it (SPEC §4.4): `# from flaiwheel 1.0.0 built-in story sha256:4be0c3a91f2e`. */
 export const COPY_HEADER_RE = /^# from flaiwheel (\S+) built-in ([a-z][a-z0-9-]*) sha256:([0-9a-f]{12})\s*$/;
 
-/** The built-in names a label set carries: `built-in story` → `story`. */
-function builtinNames(input: LoadInput): string[] {
-  return input.builtins.map((b) => b.label.replace(/^built-in /, ""));
-}
-
 /**
  * Step 1: the built-ins, then the home's policies. A home policy with a built-in's name takes the built-in's place
  * and replaces it whole; two home policies with one name are a load error.
  */
 function collect(input: LoadInput, refusals: Refusal[]): Map<string, PolicySource> {
   const files = new Map<string, PolicySource>();
-  const names = builtinNames(input);
   for (const src of input.builtins) {
-    const pp = parsePolicy(src, names);
+    const pp = parsePolicy(src);
     if (!pp.ok) {
       refusals.push(...pp.refusals);
       continue;
@@ -43,7 +37,7 @@ function collect(input: LoadInput, refusals: Refusal[]): Map<string, PolicySourc
   }
   const home = new Map<string, string>();
   for (const src of input.policies ?? []) {
-    const pp = parsePolicy(src, names);
+    const pp = parsePolicy(src);
     if (!pp.ok) {
       refusals.push(...pp.refusals);
       continue;

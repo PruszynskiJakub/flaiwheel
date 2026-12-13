@@ -1,14 +1,13 @@
 /**
  * `flaiwheel policy copy` and `policy check`'s drift warning through the CLI (SPEC §4.3, §11, §15): the header,
  * `--as`, both refusals and the bad `--as`, and the warning with its diff once the copy's built-in hash no longer
- * matches. And a journal an older flaiwheel wrote (`v: 1`) fails every command that reads it (SPEC §6).
+ * matches.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readBuiltin } from "../../src/config/read.ts";
 import { builtinHash, flaiwheelVersion } from "../../src/runtime/policy-copy.ts";
-import { statePaths } from "../../src/util/fs.ts";
 import { CliWorld } from "../helpers/cli-world.ts";
 
 let w: CliWorld | undefined;
@@ -63,20 +62,5 @@ describe("policy copy through the CLI", () => {
     expect(out).toContain("+++ .flaiwheel/policies/story.yaml");
     expect(out).toContain("-limits: { rework: 2, time: 60m, wait: 3d }");
     expect(out).toContain("+limits: { rework: 2, time: 30m, wait: 3d }");
-  });
-});
-
-describe("a journal an older flaiwheel wrote (SPEC §6)", () => {
-  test("tick and status exit 1 with the refusal line", () => {
-    w = new CliWorld();
-    const paths = statePaths(w.state);
-    mkdirSync(paths.journals, { recursive: true });
-    const e = { v: 1, seq: 1, id: "issue-1:1", at: "2026-12-04T10:00:00.000Z", issue: "issue-1", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
-    appendFileSync(paths.journal("issue-1"), `${JSON.stringify(e)}\n`);
-    const line = "journal written by an older flaiwheel (v1): finish or abandon its issues before upgrading";
-    for (const args of [["tick"], ["status"]]) {
-      const r = w.run(args);
-      expect([args[0], r.code, r.stderr.trim()]).toEqual([args[0], 1, line]);
-    }
   });
 });

@@ -15,7 +15,7 @@ class J {
   ) {}
   add(kind: EntryKind, author: Author, data: unknown, opts: { note?: string; run?: string; cause?: number } = {}): string {
     const seq = this.entries.length + 1;
-    const raw: Record<string, unknown> = { v: 2, seq, id: `${this.issue}:${seq}`, at: "2026-12-04T10:00:00.000Z", issue: this.issue, author, kind, data };
+    const raw: Record<string, unknown> = { v: 1, seq, id: `${this.issue}:${seq}`, at: "2026-12-04T10:00:00.000Z", issue: this.issue, author, kind, data };
     if (opts.note !== undefined) raw.note = opts.note;
     if (opts.run !== undefined) raw.run = opts.run;
     if (opts.cause !== undefined) raw.cause = opts.cause;

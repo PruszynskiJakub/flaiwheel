@@ -247,8 +247,8 @@ describe("github forge (SPEC §8.2)", () => {
     const state = join(fake.dir, "state");
     mkdirSync(join(state, "journals"), { recursive: true });
     for (let i = 1; i <= 6; i++) {
-      const closed = i === 6 ? `\n{"v":2,"seq":2,"kind":"issue.closed","data":{"reason":"merged"}}` : "";
-      writeFileSync(join(state, "journals", `issue-${i}.jsonl`), `{"v":2,"seq":1,"kind":"observed"}${closed}\n`);
+      const closed = i === 6 ? `\n{"v":1,"seq":2,"kind":"issue.closed","data":{"reason":"merged"}}` : "";
+      writeFileSync(join(state, "journals", `issue-${i}.jsonl`), `{"v":1,"seq":1,"kind":"observed"}${closed}\n`);
     }
     fake.setState({
       ...fake.state(),

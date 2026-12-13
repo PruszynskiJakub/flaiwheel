@@ -96,7 +96,7 @@ export const PolicyGoal = z
     run: Name.optional(),
     act: Name.optional(),
     "wait-for": Name.optional(),
-    ask: z.literal(OWNER, { error: `must be ${OWNER} (flaiwheel's own words take a $)` }).optional(),
+    ask: z.literal(OWNER, { error: `must be ${OWNER}: only the repo owner approves in v1` }).optional(),
     requires: z.array(Name).optional(),
     "redo-when": OneOrList.optional(),
     "if-fails": Name.optional(),

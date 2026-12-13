@@ -90,7 +90,7 @@ describe("setup (ruling R19)", () => {
   test("a conflict at run.started (an entry written during setup): setup runs once, one setup.log, one run.started", () => {
     // setup counts its runs outside the tree, then writes a journal entry, as a tick or an owner command would
     const J = '"$FLAIWHEEL_STATE/journals/issue-1.jsonl"';
-    const line = `{"v":2,"seq":%d,"id":"issue-1:%d","at":"2026-12-04T10:00:00.000Z","issue":"issue-1","author":"world","kind":"observed","data":{"name":"probe","key":"x","value":1}}`;
+    const line = `{"v":1,"seq":%d,"id":"issue-1:%d","at":"2026-12-04T10:00:00.000Z","issue":"issue-1","author":"world","kind":"observed","data":{"name":"probe","key":"x","value":1}}`;
     const setup = `echo x >> "$FLAIWHEEL_STATE/setup-count"; n=$(($(wc -l < ${J}) + 1)); printf '${line}\\n' $n $n >> ${J}; echo set up`;
     w = new CliWorld({ repo: withSetup(setup), agents: { spec: [SPEC_RUN] } });
     const cw = w;

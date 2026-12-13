@@ -22,4 +22,4 @@ export { resolveExecutor, checkExecutors, type ResolvedExecutor, type ResolveRes
 export { explainPolicy, type ExplainOptions, type ExplainResult } from "./explain.ts";
 export { matchPolicy, renderMatch, type MatchResult, type MatchLine } from "./match.ts";
 export { renderCheck } from "./report.ts";
-export { oldSyntaxKeys, parseRepo, parsePolicy } from "./parse.ts";
+export { parseRepo, parsePolicy } from "./parse.ts";

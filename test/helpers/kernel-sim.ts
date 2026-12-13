@@ -172,7 +172,7 @@ export class Sim {
   /** Append one entry, validated as the journal would. */
   add(kind: EntryKind, author: Author, data: unknown, opts: { note?: string; cause?: number; run?: string } = {}): Entry {
     const seq = this.entries.length + 1;
-    const raw: Record<string, unknown> = { v: 2, seq, id: `${this.issue}:${seq}`, at: this.iso(), issue: this.issue, author, kind, data };
+    const raw: Record<string, unknown> = { v: 1, seq, id: `${this.issue}:${seq}`, at: this.iso(), issue: this.issue, author, kind, data };
     if (opts.note !== undefined) raw.note = opts.note;
     if (opts.cause !== undefined) raw.cause = opts.cause;
     if (opts.run !== undefined) raw.run = opts.run;

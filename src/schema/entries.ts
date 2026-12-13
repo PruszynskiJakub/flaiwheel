@@ -142,7 +142,7 @@ export const ENTRY_AUTHOR: Record<EntryKind, AuthorKind> = {
 // Envelope (SPEC §6)
 
 export const Envelope = z.strictObject({
-  v: z.literal(2),
+  v: z.literal(1),
   seq: z.number().int().positive(),
   id: z.string().min(1),
   at: z.iso.datetime(),

@@ -1,7 +1,6 @@
 /**
  * `starts: { issue: { labels, assignee, unlabelled } }` (SPEC §4.1, §4.3, §5): which tracker issues start a policy.
- * `assignee: $owner` means the repo owner; any other value is a login, except another `$` word or a bare `owner` (the old
- * syntax), both refused. `unlabelled: true` matches an issue with no labels. The issue id is
+ * `assignee: $owner` means the repo owner; any other value is a login, except another `$` word, refused. `unlabelled: true` matches an issue with no labels. The issue id is
  * `issue-<n>`; it watches the tracker issue. Specificity is the number of labels (SPEC §4.2: more labels beats fewer).
  */
 import { z } from "zod";
@@ -15,7 +14,6 @@ const Params = z
       .string()
       .min(1)
       .refine((a) => !a.startsWith("$") || a === OWNER, { message: "assignee takes $owner or a login; no other $ word" })
-      .refine((a) => a !== "owner", { message: "assignee: owner is the old syntax; write $owner for the repo owner" })
       .optional(),
     unlabelled: z.literal(true).optional(),
   })

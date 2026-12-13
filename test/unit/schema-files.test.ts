@@ -164,7 +164,7 @@ describe("policy files (§4.1)", () => {
     expect(PolicyGoal.safeParse({ ask: "$owner", "redo-when": "$change" }).success).toBe(true);
     expect(PolicyGoal.safeParse({ "wait-for": "pr-merged", requires: ["ready"] }).success).toBe(true);
   });
-  test("unknown words are invalid at both levels; the old words are gone", () => {
+  test("unknown words are invalid at both levels", () => {
     for (const extra of ["extends", "without", "if", "inherit", "overlays"]) {
       expect(PolicyFile.safeParse({ policy: "p", starts: { issue: {} }, goals: {}, done: ["x"], [extra]: 1 }).success).toBe(false);
     }

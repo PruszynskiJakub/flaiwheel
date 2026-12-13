@@ -117,9 +117,8 @@ describe("envelope", () => {
   test("id must be issue:seq", () => {
     expect(validateEntry(envelope("answered", { id: "issue-1:4" })).ok).toBe(false);
   });
-  test("v must be 2", () => {
-    expect(validateEntry(envelope("answered", { v: 1 })).ok).toBe(false);
-    expect(validateEntry(envelope("answered", { v: 3 })).ok).toBe(false);
+  test("v must be 1", () => {
+    expect(validateEntry(envelope("answered", { v: 2 })).ok).toBe(false);
   });
   test("issue must be issue-<n>", () => {
     expect(validateEntry(envelope("answered", { issue: "is-1", id: "is-1:3" })).ok).toBe(false);

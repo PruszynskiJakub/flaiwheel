@@ -9,7 +9,7 @@
  * nothing.
  */
 import { writeSync } from "node:fs";
-import { JournalTooOld, readJournal } from "./journal/index.ts";
+import { readJournal } from "./journal/index.ts";
 import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts";
 import { authorize, callerOf, type Caller } from "./runtime/authority.ts";
 import { readHistory } from "./kernel/index.ts";
@@ -253,8 +253,7 @@ if (import.meta.main) {
   try {
     r = await main(process.argv.slice(2), process.env, process.cwd());
   } catch (err) {
-    // SPEC §6: a v1 journal fails the command with the refusal line as written
-    r = failed(err instanceof JournalTooOld ? err.message : `error: ${err instanceof Error ? err.message : String(err)}`);
+    r = failed(`error: ${err instanceof Error ? err.message : String(err)}`);
   }
   emit(1, r.out);
   if (r.err) emit(2, r.err);

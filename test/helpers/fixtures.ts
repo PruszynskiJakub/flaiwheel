@@ -102,7 +102,7 @@ export const INVALID_DATA: Record<EntryKind, unknown> = {
 export function envelope(kind: EntryKind, over: Record<string, unknown> = {}): Record<string, unknown> {
   const v = VALID[kind];
   return {
-    v: 2,
+    v: 1,
     seq: 3,
     id: "issue-1:3",
     at: "2026-12-04T10:00:00.000Z",

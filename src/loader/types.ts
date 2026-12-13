@@ -17,7 +17,7 @@ export interface LoadInput {
 
 export type RefusalCode =
   | "parse"
-  | "old-syntax"
+  | "unknown-key"
   | "verbs"
   | "duplicate-policy"
   | "starts"
