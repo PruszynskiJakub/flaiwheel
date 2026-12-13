@@ -1,12 +1,12 @@
 /**
  * `flaiwheel why <goal>` (SPEC §11, GOLDENS 2): read-only. The goal's state and, when it isn't holding, what it
- * waits for, as a tree: each goal it needs (then each it is `on:`, then people-last goals) that doesn't hold,
+ * waits for, as a tree: each goal it requires (then people-last goals) that doesn't hold,
  * descending into the blocked ones, every goal shown once. The last line says who makes the goal and what the
  * calling run's part is. Nothing is written.
  */
-import { goalStates, readHistory, type GoalState, type History } from "../kernel/index.ts";
+import { goalStates, readHistory, versionKeyText, type GoalState, type History } from "../kernel/index.ts";
 import type { Entry, FlatGoal, FlatGraph } from "../schema/index.ts";
-import { checksOnCode, deliveredOf, DOORS } from "../vocab/index.ts";
+import { checksOnCode, deliveredOf, ACTIONS } from "../vocab/index.ts";
 import type { IssueContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { goalDetail } from "./status.ts";
@@ -22,17 +22,17 @@ export function yourPart(goal: FlatGoal | undefined, checks: string[]): string {
 /** Who makes the goal; ` once these hold` only when blockers are listed above it. */
 function makerSentence(g: FlatGoal, rt: Runtime, blocked: boolean): string {
   const when = blocked ? " once these hold" : "";
-  switch (g.keyword) {
-    case "door":
-      return `${g.name} is a door: flaiwheel ${DOORS[g.target]?.verb ?? "crosses it"}${when}.`;
+  switch (g.kind) {
+    case "action":
+      return `${g.name} is an action: flaiwheel ${ACTIONS[g.target]?.verb ?? "takes it"}${when}.`;
     case "check":
       return `${g.name} is a check: flaiwheel runs \`${rt.config.checks[g.target] ?? g.target}\` on the committed tree${when}.`;
-    case "approve":
+    case "approval":
       return `${g.name} is the owner's approval: flaiwheel asks${when}.`;
-    case "observe":
-      return `${g.name} is watched in the world (${g.target})${when}.`;
-    case "by":
-      return `${g.name} is ${g.target}'s goal: flaiwheel plans a run${when}.`;
+    case "wait":
+      return `${g.name} is a wait: flaiwheel watches the world (${g.target})${when}.`;
+    case "ai":
+      return `${g.name} is ${g.target}'s AI goal: flaiwheel plans a run${when}.`;
   }
 }
 
@@ -41,14 +41,17 @@ function stateText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fl
     const r = s.producing.run;
     return r.run === run ? `producing (your run, ${run})` : `producing (${r.executor ?? s.goal.target} ${r.run} ${r.started ? "running" : "planned"})`;
   }
-  if (s.state === "blocked" || s.state === "off") return s.state;
+  if (s.state === "blocked") return s.state;
   if (s.state === "due") return `due${s.dueReason ? ` (${s.dueReason})` : ""}`;
   // the row without its state glyph: the state is named in words before it
   return `${s.state} · ${goalDetail(rt, issue, entries, h, graph, s).replace(/^\S+ /, "")}`;
 }
 
-/** The ordered blockers of a blocked goal, each with how it relates: `needs`, `on`, `after` (people last). */
-function blockers(s: GoalState): { rel: string; name: string }[] {
+/**
+ * The ordered blockers of a blocked goal, each with how it relates: `requires`, `redo-when` (a target of its
+ * `redo-when:` with no version yet), `after` (people last).
+ */
+export function blockers(s: Pick<GoalState, "goal" | "blockedBy">): { rel: string; name: string }[] {
   const out: { rel: string; name: string }[] = [];
   const seen = new Set<string>();
   const add = (rel: string, name: string) => {
@@ -56,10 +59,15 @@ function blockers(s: GoalState): { rel: string; name: string }[] {
     seen.add(name);
     out.push({ rel, name });
   };
-  for (const n of s.goal.needs) if (s.blockedBy.includes(n)) add("needs", n);
-  for (const n of s.goal.on) if (s.blockedBy.includes(n)) add("on", n);
+  for (const n of s.goal.requires) if (s.blockedBy.includes(n)) add("requires", n);
+  for (const n of s.blockedBy) if (s.goal.redoWhen.includes(n)) add("redo-when", n);
   for (const n of s.blockedBy) add("after", n);
   return out;
+}
+
+/** The line of a blocker that is no goal: a `redo-when:` target with no version yet (`redo-when base: not observed yet`). */
+export function unobservedLine(rel: string, name: string): string {
+  return `${rel} ${versionKeyText(name)}: not observed yet`;
 }
 
 export function explainWhy(rt: Runtime, ctx: IssueContext, run: string, goal: string): WhyResult {
@@ -81,8 +89,7 @@ export function explainWhy(rt: Runtime, ctx: IssueContext, run: string, goal: st
       const bs = states.get(b.name);
       const indent = "  ".repeat(depth);
       if (!bs) {
-        // `base`, or a version with no id yet
-        lines.push(`${indent}${b.rel} ${b.name}: not observed yet`);
+        lines.push(`${indent}${unobservedLine(b.rel, b.name)}`);
         continue;
       }
       lines.push(`${indent}${b.rel} ${b.name}: ${text(bs)}`);
@@ -94,7 +101,7 @@ export function explainWhy(rt: Runtime, ctx: IssueContext, run: string, goal: st
   lines.push(`${goal}: ${text(s)}`);
   if (s.state === "blocked") walk(s, 1);
   if (h.closed) lines.push(`${ctx.issue} is closed (${h.closed.data.reason}).`);
-  else if (s.state !== "holds" && s.state !== "off") {
+  else if (s.state !== "holds") {
     const info = h.runById.get(run);
     const checks = checksOnCode(graph);
     const part = info ? ` Your part: ${yourPart(graph.goals.find((g) => g.name === info.goal), checks)}.` : "";

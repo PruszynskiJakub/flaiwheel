@@ -35,7 +35,7 @@ describe("the Stop hook", () => {
     expect(a.block).toBe(true);
     expect(JSON.parse((a as { stdout: string }).stdout)).toEqual({ decision: "block", reason: run.reason });
     expect(run.reason).toBe(
-      "You have not ended: commit, then `flaiwheel check tests`, then `flaiwheel end ok` (or ask / end stuck --note).",
+      "You have not ended: commit, then `flaiwheel check tests`, then `flaiwheel end ok` (or question / end stuck --note).",
     );
     expect(run.reason).not.toContain("\n");
     expect(stopHook({ ...run, ended: false, blocks: 1 }).block).toBe(true);

@@ -1,7 +1,7 @@
 /**
  * `flaiwheel init` (SPEC §11): in the home, writes `.flaiwheel/repo.yaml` (owner, tracker, executors) and an empty
- * `.flaiwheel/policies/`. Nothing else: the built-in policies stay in flaiwheel, customised by a home policy of the
- * same name. The home's `.gitignore` gets no line: the state lives outside the repo (§13), so there is nothing of
+ * `.flaiwheel/policies/`. Nothing else: the built-in policies stay in flaiwheel; a home changes one by copying it
+ * (`flaiwheel policy copy`) into a home policy of the same name, which replaces it whole. The home's `.gitignore` gets no line: the state lives outside the repo (§13), so there is nothing of
  * flaiwheel's in the home to ignore. An existing `repo.yaml` is never overwritten: init refuses (exit 3), writing
  * nothing. The home is `FLAIWHEEL_REPO` when set, else the git toplevel of the cwd.
  *
@@ -43,7 +43,7 @@ export function repoYaml(owner: string, github?: string): string {
     ...where,
     "executors:",
     "  default: { harness: claude }",
-    "# checks: the commands a `check:` goal runs; the built-in pr-delivery needs `tests`, e.g.",
+    "# checks: the commands a `run:` goal runs; the built-in story and hotfix need `tests`, e.g.",
     "# checks:",
     "#   tests: bun test",
     "",

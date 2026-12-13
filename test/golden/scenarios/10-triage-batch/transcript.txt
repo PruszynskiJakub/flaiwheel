@@ -12,8 +12,8 @@ issue-1:4 runtime run.started issue-1-r1 answer by writer (scripted, copy at T0)
   | [agent issue-1-r1 exited 0]
 issue-1:5 agent:issue-1-r1 run.ended ok
 issue-1:6 runtime evidence answer ok · text H1 (issue-1-r1)
-issue-1:7 runtime door.requested comment issue-1/comment/1
-issue-1:8 runtime door.finished comment issue-1/comment/1 ok · 1 comment
+issue-1:7 runtime action.requested comment issue-1/comment/1
+issue-1:8 runtime action.finished comment issue-1/comment/1 ok · 1 comment
 issue-1:9 runtime issue.closed comment
 issue-2:4 runtime run.started issue-2-r1 answer by writer (scripted, copy at T0)
 …  answer text H2; comment issue-2/comment/1 ok · 1 comment

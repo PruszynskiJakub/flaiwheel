@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { Duration, Expr, Json, Name } from "./common.ts";
-import { KEYWORDS, Starts, type Keyword } from "./graph.ts";
+import { Duration, Json, Name } from "./common.ts";
+import { OWNER, Starts, VERBS, type Verb } from "./graph.ts";
 
 // .flaiwheel/repo.yaml (SPEC §3)
 
@@ -75,53 +75,49 @@ export const Limits = z.strictObject({
 });
 export type Limits = z.infer<typeof Limits>;
 
-/** `on:` names goals or `base`; one name or a list. */
-const OnRef = z.union([Name, z.array(Name).min(1)]);
+/** One name or a list: `redo-when:` and `make:` both take either. Their values are checked by the loader, in its words. */
+const OneOrList = z.union([z.string().min(1), z.array(z.string().min(1))]);
 
-/** How many of the five keywords a goal entry names. */
-export function keywordsOf(goal: Partial<Record<Keyword, unknown>>): Keyword[] {
-  return KEYWORDS.filter((k) => goal[k] !== undefined);
+/** Which of the five verbs a goal entry names. */
+export function verbsOf(goal: Partial<Record<Verb, unknown>>): Verb[] {
+  return VERBS.filter((k) => goal[k] !== undefined);
 }
 
 /**
- * A goal entry in a policy file. It replaces a parent's goal whole, so it names exactly one keyword.
- * `commits`, `findings`, `files`, `skills` and `do` are `by:`-only; the loader refuses them elsewhere with its own
- * message (SPEC §4.1), as it does `with:` on a `by:` goal. `files` is `unknown` so the loader can refuse
- * "files: is not a list" in its own words (SPEC §4.2).
+ * A goal entry in a policy file (SPEC §4.1): exactly one verb, then the fields that say how it is ordered, when it is
+ * redone, who fixes it and how it is done. `make:` and `redo-when:` are left loose (a string or a list of strings) so
+ * the loader refuses a bad value in its own words; `by:`, `skills:`, `do:` (AI goals) and `with:` (actions) are
+ * refused elsewhere by the loader too.
  */
 export const PolicyGoal = z
   .strictObject({
+    make: OneOrList.optional(),
     by: Name.optional(),
-    check: Name.optional(),
-    door: Name.optional(),
-    observe: Name.optional(),
-    approve: z.literal("owner").optional(),
-    on: OnRef.optional(),
-    needs: z.array(Name).optional(),
-    rework: Name.optional(),
-    if: Expr.optional(),
-    with: z.record(z.string().min(1), Json).optional(),
-    commits: z.boolean().optional(),
-    findings: z.boolean().optional(),
-    files: z.unknown().optional(),
+    run: Name.optional(),
+    act: Name.optional(),
+    "wait-for": Name.optional(),
+    ask: z.literal(OWNER, { error: `must be ${OWNER} (flaiwheel's own words take a $)` }).optional(),
+    requires: z.array(Name).optional(),
+    "redo-when": OneOrList.optional(),
+    "if-fails": Name.optional(),
     skills: z.array(z.string().min(1)).optional(),
     do: z.string().min(1).optional(),
+    with: z.record(z.string().min(1), Json).optional(),
+    description: z.string().min(1).optional(),
   })
   .superRefine((g, ctx) => {
-    if (keywordsOf(g).length !== 1) {
-      ctx.addIssue({ code: "custom", message: `a goal needs exactly one of: ${KEYWORDS.join(" | ")}` });
+    if (verbsOf(g).length !== 1) {
+      ctx.addIssue({ code: "custom", message: `a goal needs exactly one of: ${VERBS.join(" | ")}` });
     }
   });
 export type PolicyGoal = z.infer<typeof PolicyGoal>;
 
+/** A policy file (SPEC §4.1): one complete, flat policy. */
 export const PolicyFile = z.strictObject({
   policy: Name,
-  extends: Name.optional(),
-  without: z.array(Name).optional(),
-  starts: Starts.optional(),
-  if: Expr.optional(),
-  goals: z.record(Name, PolicyGoal).optional(),
-  done: z.array(Name).min(1).optional(),
+  starts: Starts,
+  goals: z.record(Name, PolicyGoal),
+  done: z.array(Name).min(1),
   limits: Limits.optional(),
 });
 export type PolicyFile = z.infer<typeof PolicyFile>;

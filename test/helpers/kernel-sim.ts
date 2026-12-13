@@ -5,8 +5,8 @@
  * here (SPEC §4.3), so these tests don't depend on the loader.
  */
 import { validateEntry, type Author, type Entry, type EntryKind, type FlatGoal, type FlatGraph, type Json, type Versions } from "../../src/schema/index.ts";
-import { deriveStates, readHistory, rulesOf, step, type Action } from "../../src/kernel/index.ts";
-import { OBSERVATIONS } from "../../src/vocab/index.ts";
+import { deriveStates, makesOfGoal, readHistory, step, type Move } from "../../src/kernel/index.ts";
+import { makesCode, namedFiles, WAITS } from "../../src/vocab/index.ts";
 
 export const T0 = Date.parse("2026-12-04T10:00:00.000Z");
 export const DAY = 86_400_000;
@@ -15,60 +15,49 @@ export const MIN = 60_000;
 // ---------------------------------------------------------------------------------------------------------------
 // The built-in graphs, flattened by hand (SPEC §4.3)
 
-export type GoalSpec = Omit<FlatGoal, "source" | "needs" | "on"> & { on?: string[]; needs?: string[]; source?: string };
+export type GoalSpec = Omit<FlatGoal, "requires" | "redoWhen"> & { requires?: string[]; redoWhen?: string[] };
 
-function goal(g: GoalSpec, source: string): FlatGoal {
-  return { on: [], needs: [], source, ...g } as FlatGoal;
+function goal(g: GoalSpec): FlatGoal {
+  return { requires: [], redoWhen: [], ...g } as FlatGoal;
 }
 
-const PR_DELIVERY = (src: string, code: GoalSpec = { name: "code", keyword: "by", target: "coder", delivers: { commits: true }, skills: ["flaiwheel-build"] }): FlatGoal[] =>
-  [
-    code,
-    { name: "tests", keyword: "check", target: "tests", on: ["code"], rework: "code" },
-    { name: "review", keyword: "by", target: "reviewer", delivers: { findings: true }, skills: ["flaiwheel-review"], on: ["code"], needs: ["tests"], rework: "code" },
-    { name: "description", keyword: "by", target: "writer", delivers: { files: ["pr.md"] }, skills: ["flaiwheel-pr"], on: ["code"], needs: ["review"] },
-    { name: "pr", keyword: "door", target: "open-pr", on: ["description"], needs: ["review"], rework: "code" },
-    { name: "up-to-date", keyword: "door", target: "update-branch", on: ["base"], needs: ["pr"], rework: "code" },
-    { name: "comments", keyword: "observe", target: "pr-comments-resolved", needs: ["pr"], rework: "code" },
-    { name: "ready-approved", keyword: "approve", target: "owner", on: ["code"], needs: ["pr"], peopleLast: ["tests", "review", "description"] },
-    { name: "ready", keyword: "door", target: "mark-ready", needs: ["ready-approved", "up-to-date", "comments"] },
-    { name: "merged", keyword: "observe", target: "pr-merged", needs: ["ready"] },
-  ].map((g) => goal(g as GoalSpec, g === code && code.source ? code.source : src));
+/** The goals `story` and `hotfix` share, after `code` (SPEC §4.3). */
+const SHARED: GoalSpec[] = [
+  { name: "tests", kind: "check", target: "tests", requires: ["code"], redoWhen: ["$files"], ifFails: "code" },
+  { name: "review", kind: "ai", target: "reviewer", make: ["$findings"], skills: ["flaiwheel-review"], requires: ["tests"], redoWhen: ["$change"], ifFails: "code" },
+  { name: "description", kind: "ai", target: "writer", make: ["pr.md"], skills: ["flaiwheel-pr"], requires: ["review"], redoWhen: ["$change"] },
+  { name: "pr", kind: "action", target: "open-pr", requires: ["description"], redoWhen: ["description", "$branch"], ifFails: "code" },
+  { name: "up-to-date", kind: "action", target: "update-branch", requires: ["pr"], redoWhen: ["$main", "$files"], ifFails: "code" },
+  { name: "comments", kind: "wait", target: "pr-comments-resolved", requires: ["pr"], ifFails: "code" },
+  { name: "ready-approved", kind: "approval", target: "$owner", requires: ["pr"], redoWhen: ["$change"], peopleLast: ["tests", "review", "description"] },
+  { name: "ready", kind: "action", target: "mark-ready", requires: ["ready-approved", "up-to-date", "comments"] },
+  { name: "merged", kind: "wait", target: "pr-merged", requires: ["ready"] },
+];
 
-/** `story` as loaded from the built-ins: spec, spec-approved, then pr-delivery with story's `code`. */
+/** `story` as loaded from the built-ins (SPEC §4.3). */
 export function storyGraph(limits: FlatGraph["limits"] = { rework: 2, time: 60 * MIN, wait: 3 * DAY }): FlatGraph {
-  const s = "built-in story";
   return {
     policy: "story",
-    starts: { issue: { labels: ["flaiwheel"], assignee: "owner" } },
-    extends: ["pr-delivery"],
-    sources: ["built-in pr-delivery", s],
+    starts: { issue: { labels: ["flaiwheel"], assignee: "$owner" } },
+    source: "built-in story",
     goals: [
-      goal({ name: "spec", keyword: "by", target: "writer", delivers: { files: ["spec.md"] }, skills: ["flaiwheel-spec"] }, s),
-      goal({ name: "spec-approved", keyword: "approve", target: "owner", on: ["spec"] }, s),
-      ...PR_DELIVERY("built-in pr-delivery", {
-        name: "code",
-        keyword: "by",
-        target: "coder",
-        delivers: { commits: true },
-        on: ["spec-approved"],
-        skills: ["flaiwheel-build"],
-        source: s,
-      }),
+      goal({ name: "spec", kind: "ai", target: "writer", make: ["spec.md"], skills: ["flaiwheel-spec"] }),
+      goal({ name: "spec-approved", kind: "approval", target: "$owner", requires: ["spec"], redoWhen: ["spec"] }),
+      goal({ name: "code", kind: "ai", target: "coder", make: ["$code"], requires: ["spec-approved"], redoWhen: ["spec-approved"], skills: ["flaiwheel-build"] }),
+      ...SHARED.map(goal),
     ],
     done: ["merged"],
     limits,
   };
 }
 
-/** `hotfix` (SPEC §4.3): pr-delivery as is, `rework: 1`, `time: 30m`. */
+/** `hotfix` (SPEC §4.3): story without spec and spec-approved, `rework: 1`, `time: 30m`. */
 export function hotfixGraph(): FlatGraph {
   return {
     policy: "hotfix",
-    starts: { issue: { labels: ["flaiwheel", "hotfix"], assignee: "owner" } },
-    extends: ["pr-delivery"],
-    sources: ["built-in pr-delivery", "built-in hotfix"],
-    goals: PR_DELIVERY("built-in pr-delivery"),
+    starts: { issue: { labels: ["flaiwheel", "hotfix"], assignee: "$owner" } },
+    source: "built-in hotfix",
+    goals: [goal({ name: "code", kind: "ai", target: "coder", make: ["$code"], skills: ["flaiwheel-build"] }), ...SHARED.map(goal)],
     done: ["merged"],
     limits: { rework: 1, time: 30 * MIN, wait: 3 * DAY },
   };
@@ -76,15 +65,13 @@ export function hotfixGraph(): FlatGraph {
 
 /** `triage` (SPEC §4.3). */
 export function triageGraph(): FlatGraph {
-  const s = "built-in triage";
   return {
     policy: "triage",
     starts: { issue: { unlabelled: true } },
-    extends: [],
-    sources: [s],
+    source: "built-in triage",
     goals: [
-      goal({ name: "answer", keyword: "by", target: "writer", delivers: { files: ["comment.md"] } }, s),
-      goal({ name: "comment", keyword: "door", target: "comment", on: ["answer"] }, s),
+      goal({ name: "answer", kind: "ai", target: "writer", make: ["comment.md"] }),
+      goal({ name: "comment", kind: "action", target: "comment", requires: ["answer"], redoWhen: ["answer"] }),
     ],
     done: ["comment"],
     limits: { rework: 0, time: 30 * MIN },
@@ -93,19 +80,18 @@ export function triageGraph(): FlatGraph {
 
 /** A policy of the given goals, in order (a test's own policy). */
 export function policyGraph(policy: string, goals: GoalSpec[], done: string[], limits: FlatGraph["limits"] = { rework: 2, wait: 3 * DAY }): FlatGraph {
-  const src = `.flaiwheel/policies/${policy}.yaml`;
-  return { policy, starts: { issue: { labels: [policy] } }, extends: [], sources: [src], goals: goals.map((g) => goal(g, src)), done, limits };
+  return { policy, starts: { issue: { labels: [policy] } }, source: `.flaiwheel/policies/${policy}.yaml`, goals: goals.map(goal), done, limits };
 }
 
-/** A graph with goals replaced or added (a home policy's goal replaces the built-in's whole, in its position). */
+/** A graph with goals replaced or added (a home copy's edited goal, in its position; a new one at the end). */
 export function withGoals(graph: FlatGraph, goals: GoalSpec[], limits?: FlatGraph["limits"]): FlatGraph {
   // goals are copied, so a test may edit the result
   const out = graph.goals.map((g) => {
     const r = goals.find((x) => x.name === g.name);
-    return r ? goal(r, ".flaiwheel/policies/story.yaml") : { ...g };
+    return r ? goal(r) : { ...g };
   });
-  for (const g of goals) if (!graph.goals.some((x) => x.name === g.name)) out.push(goal(g, ".flaiwheel/policies/story.yaml"));
-  return { ...graph, goals: out, limits: limits ?? graph.limits };
+  for (const g of goals) if (!graph.goals.some((x) => x.name === g.name)) out.push(goal(g));
+  return { ...graph, source: `.flaiwheel/policies/${graph.policy}.yaml`, goals: out, limits: limits ?? graph.limits };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -135,15 +121,15 @@ export class Sim {
   issue = "issue-1";
   labels = ["flaiwheel"];
   /** The story branch; `head` is its commit, given a fresh id on the next observation when unset (every assignment is a new commit). */
-  branch: { diff: string | null; tree: string; paths?: string[]; head?: string } | null = null;
+  branch: { diff: string | null; tree: string; head?: string } | null = null;
   base = "C0";
   branchBase = "C0";
   pr: Pr | null = null;
   comments: string[] = [];
   /** The next update-branch conflicts (files). */
   conflict: string[] | null = null;
-  /** The next crossing of a goal's door fails with this result error. */
-  failDoor: Record<string, string> = {};
+  /** The next time a goal's action is taken it fails with this result error. */
+  failAction: Record<string, string> = {};
   checkOk: (tree: string) => boolean = () => true;
   /** Scripts by goal: a goal's k-th run plays its k-th script; past them, the default for what the goal makes. */
   agents: Partial<Record<string, Agent[]>> = {};
@@ -186,7 +172,7 @@ export class Sim {
   /** Append one entry, validated as the journal would. */
   add(kind: EntryKind, author: Author, data: unknown, opts: { note?: string; cause?: number; run?: string } = {}): Entry {
     const seq = this.entries.length + 1;
-    const raw: Record<string, unknown> = { v: 1, seq, id: `${this.issue}:${seq}`, at: this.iso(), issue: this.issue, author, kind, data };
+    const raw: Record<string, unknown> = { v: 2, seq, id: `${this.issue}:${seq}`, at: this.iso(), issue: this.issue, author, kind, data };
     if (opts.note !== undefined) raw.note = opts.note;
     if (opts.cause !== undefined) raw.cause = opts.cause;
     if (opts.run !== undefined) raw.run = opts.run;
@@ -197,7 +183,7 @@ export class Sim {
     return r.entry;
   }
 
-  step(): Action[] {
+  step(): Move[] {
     return step(this.entries, this.graph, this.now);
   }
 
@@ -235,22 +221,21 @@ export class Sim {
     this.add("observed", "world", { name, key, value });
   }
 
-  /** Refresh observations: the base (for `on: base`), the branch head, and every observe goal neither off nor blocked. */
+  /** Refresh observations: the base (for `$main`), the branch head, and every wait that isn't blocked. */
   observe(): void {
-    if (this.graph.goals.some((g) => g.on.includes("base"))) this.observeIfChanged("base", "main", this.base);
+    if (this.graph.goals.some((g) => g.redoWhen.includes("$main"))) this.observeIfChanged("base", "main", this.base);
     if (this.branch) {
       this.branch.head ??= `K${++this.n.head}`;
       const v: Record<string, Json> = { diff: this.branch.diff, tree: this.branch.tree, head: this.branch.head };
-      if (this.branch.paths) v.paths = this.branch.paths;
       this.observeIfChanged("branch", `story/${this.issue}`, v);
     }
     if (!this.pr) return;
     const states = this.states();
     for (const g of this.graph.goals) {
-      if (g.keyword !== "observe") continue;
+      if (g.kind !== "wait") continue;
       const st = states.get(g.name)?.state;
-      if (st === "off" || st === "blocked") continue;
-      const o = OBSERVATIONS[g.target]!;
+      if (st === "blocked") continue;
+      const o = WAITS[g.target]!;
       const value: Json = o.watch === "pr-comments" ? { open: [...this.pr.comments] } : this.pr.state;
       this.observeIfChanged(o.watch, String(this.pr.number), value);
     }
@@ -291,7 +276,7 @@ export class Sim {
     const r = h.runById.get(run)!;
     const g = this.goal(r.goal);
     const versions = this.states().get(g.name)?.versions ?? {};
-    const workspace = g.delivers?.commits ? "worktree" : "copy";
+    const workspace = makesCode(g) ? "worktree" : "copy";
     this.add("run.started", "runtime", { run, goal: g.name, executor: g.target, harness: "scripted", model: null, workspace, cwd: "/tmp/x", versions });
     const k = this.played[g.name] ?? 0;
     this.played[g.name] = k + 1;
@@ -307,14 +292,14 @@ export class Sim {
     const data: Record<string, unknown> = { status };
     if (status === "ok") {
       const g = this.goal(readHistory(this.entries).runById.get(run)!.goal);
-      const names = g.delivers?.files ?? [];
+      const names = namedFiles(g);
       const f = files ?? Object.fromEntries(names.map((n) => [n, this.text()]));
       if (Object.keys(f).length > 0) data.files = f;
     }
     this.add("run.ended", `agent:${run}`, data, note !== undefined ? { note } : {});
   }
-  agentCommit(paths?: string[]): void {
-    this.branch = { diff: this.diff(), tree: this.tree(), ...(paths ? { paths } : {}) };
+  agentCommit(): void {
+    this.branch = { diff: this.diff(), tree: this.tree() };
   }
   agentFinding(run: string, fid: string, blocking = true, title = "a finding"): void {
     this.add("finding.raised", `agent:${run}`, { fid, blocking, title, diff: this.branch?.diff ?? "" });
@@ -322,7 +307,7 @@ export class Sim {
   agentResolve(run: string, fid: string): void {
     this.add("finding.resolved", `agent:${run}`, { fid, diff: this.branch?.diff ?? "" });
   }
-  agentAsk(run: string, question: string): void {
+  agentQuestion(run: string, question: string): void {
     this.add("question.asked", `agent:${run}`, { question });
   }
   /** `flaiwheel check <name>` from a run: evidence at the committed head's tree, envelope `run` (asked by). */
@@ -331,7 +316,7 @@ export class Sim {
     this.add(
       "evidence",
       "runtime",
-      { goal, ok: this.checkOk(tree), versions: { code: tree }, version: {}, detail: { log: `${run}-${goal}.log` } },
+      { goal, ok: this.checkOk(tree), versions: { $files: tree }, version: {}, detail: { log: `${run}-${goal}.log` } },
       { run },
     );
   }
@@ -374,7 +359,7 @@ export class Sim {
   }
 
   /** Execute one action as the runtime would. */
-  exec(a: Action): void {
+  exec(a: Move): void {
     switch (a.kind) {
       case "close":
         this.add("issue.closed", "runtime", { reason: a.reason });
@@ -415,22 +400,22 @@ export class Sim {
         );
         return;
       }
-      case "cross_door":
-        this.crossDoor(a);
+      case "take_action":
+        this.takeAction(a);
         return;
     }
   }
 
-  private crossDoor(a: Extract<Action, { kind: "cross_door" }>): void {
-    this.add("door.requested", "runtime", { door: a.door, goal: a.goal, key: a.key, params: a.params });
+  private takeAction(a: Extract<Move, { kind: "take_action" }>): void {
+    this.add("action.requested", "runtime", { action: a.action, goal: a.goal, key: a.key, params: a.params });
     const finish = (ok: boolean, result: Json, versions: Versions = a.versions) =>
-      this.add("door.finished", "runtime", { door: a.door, goal: a.goal, key: a.key, ok, result, replayed: false, versions });
-    const error = this.failDoor[a.goal];
+      this.add("action.finished", "runtime", { action: a.action, goal: a.goal, key: a.key, ok, result, replayed: false, versions });
+    const error = this.failAction[a.goal];
     if (error !== undefined) {
-      delete this.failDoor[a.goal];
+      delete this.failAction[a.goal];
       return void finish(false, { error });
     }
-    switch (a.door) {
+    switch (a.action) {
       case "open-pr": {
         const { tree } = this.branch!;
         if (!this.pr) this.pr = { number: 1, state: "open", ready: false, comments: [], tree };
@@ -447,7 +432,7 @@ export class Sim {
         const { head: _merged, ...rest } = this.branch!; // the merge is a new commit
         this.branch = { ...rest, tree };
         this.branchBase = this.base;
-        return void finish(true, { summary: `merged ${this.base}` }, { base: this.base, tree });
+        return void finish(true, { summary: `merged ${this.base}` }, { $main: this.base, $files: tree });
       }
       case "mark-ready":
         // an undo (SPEC §7.4) returns the PR to draft
@@ -457,7 +442,7 @@ export class Sim {
         this.comments.push(a.versions.answer ?? "?");
         return void finish(true, { summary: "ok · 1 comment" });
     }
-    throw new Error(`unknown door ${a.door}`);
+    throw new Error(`unknown action ${a.action}`);
   }
 
   /** A coder resolving the conflict: merges the base with a new diff (and a new tree, unless `tree` names the one it comes back to). */
@@ -499,10 +484,10 @@ export class Sim {
         const version = Object.keys(e.data.version).length > 0 ? ` ${vs(e.data.version)}` : "";
         return `evidence ${e.data.goal} ${e.data.ok ? "ok" : "failed"} ${vs(e.data.versions)}${version}`;
       }
-      case "door.requested":
-        return `door.requested ${e.data.key}`;
-      case "door.finished":
-        return `door.finished ${e.data.key} ${e.data.ok ? "ok" : "failed"}`;
+      case "action.requested":
+        return `action.requested ${e.data.key}`;
+      case "action.finished":
+        return `action.finished ${e.data.key} ${e.data.ok ? "ok" : "failed"}`;
       case "waiting":
         return `waiting ${e.data.goal} for ${e.data.who}`;
       case "escalated":
@@ -525,7 +510,7 @@ export class Sim {
 
 /** What a goal's run does when no script is left: by what the goal makes (SPEC §5). */
 function defaultAgent(g: FlatGoal): Agent {
-  switch (rulesOf(g).makes) {
+  switch (makesOfGoal(g)) {
     case "code":
       return ({ sim, run }) => {
         sim.agentCommit();

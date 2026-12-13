@@ -1,7 +1,7 @@
 /**
  * The `issue` starts entry, IO half: what the tracker holds. `listIssues` feeds intake (SPEC §12 observe: a
- * malformed issue is skipped and listed, never fatal; a known issue missing from a whole list left it); `readIssue` reads the issue the kernel's `if:` conditions
- * read (value `{ labels, assignee }`, key the issue number), written as `observed issue`.
+ * malformed issue is skipped and listed, never fatal; a known issue missing from a whole list left it); `readIssue` reads the issue
+ * (value `{ labels, assignee }`, key the issue number), written as `observed issue`.
  */
 import { issueNumberOf, type RepoContext, type WorldReader } from "../context.io.ts";
 import type { StartsIssue } from "../types.ts";

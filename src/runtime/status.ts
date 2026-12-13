@@ -12,16 +12,17 @@ import {
   readHistory,
   reworkCount,
   runPhase,
+  versionKeyText,
   type GoalState,
   type History,
 } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
-import { deliveredOf, DOORS, OBSERVATIONS } from "../vocab/index.ts";
+import { deliveredOf, makesCode, makesFindings, ACTIONS, WAITS } from "../vocab/index.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { openNotesAt, versionsText, withOpenNotes } from "./summary.ts";
-import { notesText, openQuestion, ownerApproveWaits } from "./waiting.ts";
+import { notesText, openQuestion, ownerApprovalWaits } from "./waiting.ts";
 
 export function renderIssues(rt: Runtime): string {
   const rows = knownIssues(rt.paths).map((s) => {
@@ -35,15 +36,13 @@ export function renderIssues(rt: Runtime): string {
 }
 
 /**
- * What a blocked goal waits for, in words: the goals it `needs` that don't hold, else what it is `on:`
- * (`needs pr`, `on code`), else what has no id yet.
+ * What a blocked goal waits for, in words: the goals it requires that don't hold (`requires pr`), else what it waits
+ * for: an approval's people-last goals, or a `redo-when:` target with no version yet (`waits for base`).
  */
 export function blockedText(s: GoalState): string {
-  const needs = s.blockedBy.filter((t) => s.goal.needs.includes(t));
-  if (needs.length > 0) return `needs ${needs.join(", ")}`;
-  const on = s.blockedBy.filter((t) => s.goal.on.includes(t));
-  if (on.length > 0) return `on ${on.join(", ")}`;
-  return `waits for ${s.blockedBy.join(", ")}`;
+  const requires = s.blockedBy.filter((t) => s.goal.requires.includes(t));
+  if (requires.length > 0) return `requires ${requires.join(", ")}`;
+  return `waits for ${s.blockedBy.map(versionKeyText).join(", ")}`;
 }
 
 function entryAt(entries: readonly Entry[], seq: number): Entry | undefined {
@@ -58,15 +57,15 @@ function executorOf(h: History, run: string): string | undefined {
 function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: FlatGraph, s: GoalState): string {
   const g = s.goal;
   const e = s.held ? entryAt(entries, s.held.seq) : undefined;
-  switch (g.keyword) {
-    case "by": {
+  switch (g.kind) {
+    case "ai": {
       const ev = e?.kind === "evidence" ? (e as EntryOf<"evidence">) : undefined;
       const run = ev?.data.run ?? "?";
       const mod = deliveredOf(g)[0];
       // the summary's `diff D1, 0 open findings` is a row's `D1 · 0 open findings` (GOLDENS 1)
       let what = ev && mod ? withOpenNotes(mod.evidenceText(ev.data), openNotesAt(entries, ev.seq)).replace(/^diff (\S+), /, "$1 · ") : "ok";
-      // the code as the branch has it now, when a door moved it since the run (GOLDENS 11: a clean base merge)
-      const branch = g.delivers?.commits ? branchValue(h) : undefined;
+      // the code as the branch has it now, when an action moved it since the run (GOLDENS 11: a clean base merge)
+      const branch = makesCode(g) ? branchValue(h) : undefined;
       if (ev?.data.ok && branch && branch.tree !== ev.data.version.tree) what = `${branch.diff ?? "?"} ${branch.tree} (branch updated)`;
       // a rework run says so (SPEC §10.2: `· rework 1 of 2`); a crash retry or a run a rejection sent does not
       const rework = h.runById.get(run)?.rework ? ` · ${reworkText(h, graph)}` : "";
@@ -74,12 +73,12 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
     }
     case "check":
       return `${g.target} at ${Object.values(s.versions)[0] ?? "?"}`;
-    case "approve":
+    case "approval":
       return `owner${Object.keys(s.versions).length > 0 ? ` · ${versionsText(entries, graph, g.name, s.versions)}` : ""}`;
-    case "door": {
-      const fin = e?.kind === "door.finished" ? (e as EntryOf<"door.finished">) : undefined;
+    case "action": {
+      const fin = e?.kind === "action.finished" ? (e as EntryOf<"action.finished">) : undefined;
       const result = (fin?.data.result ?? {}) as Record<string, unknown> & { summary?: string };
-      const text = DOORS[g.target]?.describe?.({
+      const text = ACTIONS[g.target]?.describe?.({
         result,
         versions: fin?.data.versions,
         base: () => rt.config.base,
@@ -87,8 +86,8 @@ function heldText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fla
       });
       return text ?? result.summary ?? "done";
     }
-    case "observe": {
-      const o = OBSERVATIONS[g.target]!;
+    case "wait": {
+      const o = WAITS[g.target]!;
       const v = h.observed.get(o.watch)?.at(-1);
       return v ? o.describe(v.data.key, v.data.value) : "observed";
     }
@@ -113,12 +112,12 @@ function failedText(entries: readonly Entry[], h: History, graph: FlatGraph, s: 
   const ev = e?.kind === "evidence" ? (e as EntryOf<"evidence">) : undefined;
   const parts: string[] = [];
   let what = f.held.text;
-  switch (g.keyword) {
-    case "by": {
+  switch (g.kind) {
+    case "ai": {
       const run = ev?.data.run ?? "?";
       parts.push(`${executorOf(h, run) ?? g.target} ${run}`);
       // a review: the diff it read, and its open findings are blocking ones (GOLDENS 4)
-      if (g.delivers?.findings && ev) {
+      if (makesFindings(g) && ev) {
         if (typeof ev.data.detail.diff === "string") parts.push(ev.data.detail.diff);
         if (/ open$/.test(what)) what = `${what} (blocking)`;
       }
@@ -127,14 +126,14 @@ function failedText(entries: readonly Entry[], h: History, graph: FlatGraph, s: 
     case "check":
       parts.push(`${g.target} at ${Object.values(f.held.versions)[0] ?? "?"}`);
       break;
-    case "approve":
+    case "approval":
       parts.push(`owner${Object.keys(f.held.versions).length > 0 ? ` · ${versionsText(entries, graph, g.name, f.held.versions)}` : ""}`);
       what = f.held.rejected ? `rejected (${JSON.stringify(f.held.text)})` : f.held.text;
       break;
-    case "door":
+    case "action":
       parts.push(g.target);
       break;
-    case "observe":
+    case "wait":
       break;
   }
   if (what && what !== parts.at(-1)) parts.push(what);
@@ -156,8 +155,6 @@ export function goalDetail(rt: Runtime, issue: string, entries: readonly Entry[]
   switch (s.state) {
     case "holds":
       return `✓ ${heldText(rt, entries, h, graph, s)}`;
-    case "off":
-      return "– off";
     case "blocked":
       return `○ ${blockedText(s)}`;
     case "due":
@@ -173,8 +170,8 @@ export function goalDetail(rt: Runtime, issue: string, entries: readonly Entry[]
           return `▶ ${p.run.executor ?? s.goal.target} ${p.run.run} ${runPhase(p.run) === "live" ? "running" : "planned"}: ${p.run.reason}`;
         case "question":
           return `⏸ ${p.run.run} asked a question -> flaiwheel answer ${issue} <text>`;
-        case "door":
-          return `▶ door ${p.key} requested`;
+        case "action":
+          return `▶ action ${p.key} requested`;
         case "wait": {
           const w = h.waiting.get(name)?.at(-1);
           const v = w && Object.keys(w.data.versions).length > 0 ? ` · ${versionsText(entries, graph, name, w.data.versions)}` : "";
@@ -202,8 +199,12 @@ export function renderStatus(rt: Runtime, issue: string, opts: { forAgent?: bool
   out.push("");
   const w = Math.max(16, ...graph.goals.map((g) => g.name.length + 2));
   const states = goalStates(entries, graph);
-  for (const [name, s] of states) out.push(`  ${name.padEnd(w)}${goalDetail(rt, issue, entries, h, graph, s)}`);
-  const notes = ownerApproveWaits(states) ? openFindings(h).filter((f) => !f.data.blocking).map((f) => f.data.fid) : [];
+  for (const [name, s] of states) {
+    out.push(`  ${name.padEnd(w)}${goalDetail(rt, issue, entries, h, graph, s)}`);
+    // a goal's description, for people: the row under it, at the state column (SPEC §11)
+    if (s.goal.description !== undefined) out.push(`  ${"".padEnd(w)}${s.goal.description}`);
+  }
+  const notes = ownerApprovalWaits(states) ? openFindings(h).filter((f) => !f.data.blocking).map((f) => f.data.fid) : [];
   if (notes.length > 0) out.push(`  ${"notes".padEnd(w)}${notesText(notes)} (${notes.join(", ")}): read ${findingsPath(rt, h) ?? `flaiwheel journal ${issue}`}`);
   const esc = openEscalation(h);
   if (esc) {

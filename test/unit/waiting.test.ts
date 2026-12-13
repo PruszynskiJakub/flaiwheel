@@ -14,7 +14,7 @@ function journal(findings: boolean[], question = false): Entry[] {
   const entries: Entry[] = [];
   const add = (kind: EntryKind, author: Author, data: unknown, opts: { run?: string; cause?: number } = {}) => {
     const seq = entries.length + 1;
-    const r = validateEntry({ v: 1, seq, id: `issue-1:${seq}`, at: "2026-12-04T10:00:00.000Z", issue: "issue-1", author, kind, data, ...opts });
+    const r = validateEntry({ v: 2, seq, id: `issue-1:${seq}`, at: "2026-12-04T10:00:00.000Z", issue: "issue-1", author, kind, data, ...opts });
     if (!r.ok) throw new Error(`invalid ${kind}: ${r.error}`);
     entries.push(r.entry);
     return seq;

@@ -36,7 +36,7 @@ export function appendEntry(args: AppendArgs): Entry {
     if (head !== expectedHead) throw new JournalConflict(issue, expectedHead, head);
     const seq = head + 1;
     const raw = {
-      v: 1,
+      v: 2,
       seq,
       id: `${issue}:${seq}`,
       at: clock().toISOString(),

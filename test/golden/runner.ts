@@ -9,7 +9,9 @@ import { z } from "zod";
 import { LocalForge } from "../../src/adapters/forge-local.ts";
 import { AgentsFile } from "../../src/adapters/harness-scripted.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
+import { isBuiltin, readBuiltin } from "../../src/config/read.ts";
 import { readJournal } from "../../src/journal/index.ts";
+import { copyText, flaiwheelVersion } from "../../src/runtime/policy-copy.ts";
 import { authorRun, isIssueId, RunId } from "../../src/schema/index.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git, gitRaw } from "../../src/util/git.ts";
@@ -28,11 +30,37 @@ const Issue = z.strictObject({
   body: z.string().default(""),
 });
 
+/**
+ * A home policy file: its text, or a copy of a built-in as `flaiwheel policy copy` writes it (header line included)
+ * with some lines changed: `replace` maps an exact line of the built-in to the text that stands for it (one or more
+ * lines, so a goal can be added after one). GOLDENS shows only the changed lines of a copy.
+ */
+const PolicyFile = z.union([
+  z.string(),
+  z.strictObject({ copy: z.string().refine(isBuiltin, "a built-in policy's name"), replace: z.record(z.string(), z.string()).default({}) }),
+]);
+type PolicyFile = z.infer<typeof PolicyFile>;
+
+/** The text of a `PolicyFile`; a line of `replace` that is not in the built-in is an error in the scenario. */
+export function policyText(f: PolicyFile): string {
+  if (typeof f === "string") return f;
+  const name = f.copy as Parameters<typeof readBuiltin>[0];
+  let text = copyText(name, readBuiltin(name), flaiwheelVersion());
+  for (const [from, to] of Object.entries(f.replace)) {
+    const lines = text.split("\n");
+    const at = lines.indexOf(from);
+    if (at < 0) throw new Error(`scenario: built-in ${name} has no line ${JSON.stringify(from)}`);
+    lines.splice(at, 1, to);
+    text = lines.join("\n");
+  }
+  return text;
+}
+
 const Step = z.union([
   z.strictObject({ tick: z.number().int().min(1), fault: z.string().optional(), out: z.string().optional() }),
   z.strictObject({ owner: z.array(z.string()).min(1), out: z.string().optional() }),
   z.strictObject({ world: z.array(z.string()).min(1), label: z.string().optional() }),
-  z.strictObject({ edit: z.strictObject({ path: z.string().min(1), content: z.string() }) }),
+  z.strictObject({ edit: z.strictObject({ path: z.string().min(1), content: PolicyFile }) }),
   z.strictObject({ advance: z.string().regex(/^[1-9][0-9]*[smhd]$/) }),
   z.strictObject({ snapshot: z.literal("waiting.md"), as: z.string().min(1) }),
   z.strictObject({
@@ -61,6 +89,8 @@ const Step = z.union([
     run: RunId.optional(),
     path: z.string().optional(),
     exists: z.boolean().optional(),
+    /** the file at `path` is the built-in's copy as `policy copy` writes it, byte for byte */
+    copyOf: z.string().refine(isBuiltin, "a built-in policy's name").optional(),
     note: z.string().optional(),
   }),
 ]);
@@ -71,7 +101,7 @@ export const Scenario = z.strictObject({
   /** extra repo files committed in C0 (path → content) */
   files: z.record(z.string(), z.string()).default({}),
   /** home policies by file name under `.flaiwheel/policies/` */
-  policies: z.record(z.string(), z.string()).optional(),
+  policies: z.record(z.string(), PolicyFile).optional(),
   /** `.flaiwheel/repo.yaml` content (default: owner you, checks tests: sh test.sh, scripted executors) */
   repo: z.string().optional(),
   /** tracker issues by number (default: #1 "Add ok file", labelled flaiwheel, assigned to you) */
@@ -127,7 +157,7 @@ export function runScenario(dir: string): GoldenResult {
   const files: Record<string, string> = {
     "test.sh": "grep -qx ok ok.txt\n",
     ".flaiwheel/repo.yaml": scenario.repo ?? REPO,
-    ...Object.fromEntries(Object.entries(scenario.policies ?? {}).map(([f, t]) => [`.flaiwheel/policies/${f}`, t])),
+    ...Object.fromEntries(Object.entries(scenario.policies ?? {}).map(([f, t]) => [`.flaiwheel/policies/${f}`, policyText(t)])),
     ...scenario.files,
   };
   for (const [p, c] of Object.entries(files)) write(join(repo, p), c);
@@ -191,7 +221,7 @@ export function runScenario(dir: string): GoldenResult {
       const r = cli(["world", ...step.world]);
       blocks.push(block(`world: ${step.label ?? step.world.join(" ")}`, r, false));
     } else if ("edit" in step) {
-      write(join(repo, step.edit.path), step.edit.content);
+      write(join(repo, step.edit.path), policyText(step.edit.content));
     } else if ("advance" in step) {
       offset += Number(step.advance.slice(0, -1)) * UNIT[step.advance.slice(-1)]!;
     } else if ("snapshot" in step) {
@@ -310,6 +340,10 @@ export function runScenario(dir: string): GoldenResult {
           const p = (step.path ?? "").replaceAll("<state>", state).replaceAll("<repo>", repo);
           if (step.exists !== undefined && existsSync(p) !== step.exists) fail(`${step.path} ${existsSync(p) ? "exists" : "is missing"}`);
           if (step.empty === true && existsSync(p) && readdirSync(p).length > 0) fail(`${step.path} is not empty: ${readdirSync(p).join(", ")}`);
+          if (step.copyOf !== undefined) {
+            const text = existsSync(p) ? readFileSync(p, "utf8") : "(missing)";
+            if (text !== policyText({ copy: step.copyOf, replace: {} })) fail(`${step.path} is not the copy of built-in ${step.copyOf} under its header:\n${text}`);
+          }
           if (step.contains || step.lacks) {
             const text = existsSync(p) ? readFileSync(p, "utf8") : "";
             const real = (t: string) => t.replaceAll("<state>", realpathSync(state)).replaceAll("<repo>", realpathSync(repo));

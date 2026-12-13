@@ -22,6 +22,17 @@ export class JournalCorrupt extends Error {
   }
 }
 
+/** A journal written by flaiwheel before the goal syntax (envelope `v: 1`): refused on read (SPEC §6). */
+export class JournalTooOld extends Error {
+  constructor(
+    readonly issue: string,
+    readonly v: number,
+  ) {
+    super(`journal written by an older flaiwheel (v${v}): finish or abandon its issues before upgrading`);
+    this.name = "JournalTooOld";
+  }
+}
+
 /** The lock stayed taken through every retry. A left-behind lock is never removed automatically. */
 export class JournalLocked extends Error {
   constructor(

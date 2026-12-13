@@ -4,19 +4,10 @@ import type { Author, EntryKind, FlatGraph } from "../../src/schema/index.ts";
 export const GRAPH: FlatGraph = {
   policy: "triage",
   starts: { issue: { unlabelled: true } },
-  extends: [],
-  sources: ["built-in triage"],
+  source: "built-in triage",
   goals: [
-    {
-      name: "answer",
-      keyword: "by",
-      target: "writer",
-      delivers: { files: ["comment.md"] },
-      on: [],
-      needs: [],
-      source: "built-in triage",
-    },
-    { name: "comment", keyword: "door", target: "comment", on: ["answer"], needs: [], source: "built-in triage" },
+    { name: "answer", kind: "ai", target: "writer", make: ["comment.md"], requires: [], redoWhen: [] },
+    { name: "comment", kind: "action", target: "comment", requires: ["answer"], redoWhen: ["answer"] },
   ],
   done: ["comment"],
   limits: { rework: 0, time: 1_800_000 },
@@ -53,25 +44,25 @@ export const VALID: Record<EntryKind, { author: Author; data: unknown; note?: st
   "run.crashed": { author: "runtime", data: { run: "issue-1-r1" } },
   "run.stopped": { author: "runtime", data: { run: "issue-1-r1", reason: "time" } },
   "run.cost": { author: "runtime", data: { run: "issue-1-r1", tokens: 1200 } },
-  "door.requested": {
+  "action.requested": {
     author: "runtime",
-    data: { door: "open-pr", goal: "pr", key: "issue-1/pr/1", params: { forbid: ["X"] } },
+    data: { action: "open-pr", goal: "pr", key: "issue-1/pr/1", params: { forbid: ["X"] } },
   },
-  "door.finished": {
+  "action.finished": {
     author: "runtime",
     data: {
-      door: "open-pr",
+      action: "open-pr",
       goal: "pr",
       key: "issue-1/pr/1",
       ok: true,
       result: { summary: "PR #1" },
       replayed: false,
-      versions: { description: "h1", head: "c1" },
+      versions: { description: "h1", $branch: "c1" },
     },
   },
   evidence: {
     author: "runtime",
-    data: { goal: "tests", ok: true, versions: { code: "t1" }, version: {}, detail: { log: "/x.log" } },
+    data: { goal: "tests", ok: true, versions: { $files: "t1" }, version: {}, detail: { log: "/x.log" } },
   },
   waiting: { author: "runtime", data: { goal: "spec-approved", who: "owner", versions: { spec: "h1" } } },
   escalated: { author: "runtime", data: { reason: "rework limit 2 reached", goal: "review" } },
@@ -94,8 +85,8 @@ export const INVALID_DATA: Record<EntryKind, unknown> = {
   "run.crashed": { run: "issue-1-r1", extra: 1 },
   "run.stopped": { run: "issue-1-r1", reason: "crash" },
   "run.cost": { run: "issue-1-r1", tokens: -1 },
-  "door.requested": { door: "open-pr", goal: "pr", key: "pr-1", params: {} },
-  "door.finished": { door: "open-pr", goal: "pr", key: "issue-1/pr/1", ok: true, result: null, versions: {} },
+  "action.requested": { action: "open-pr", goal: "pr", key: "pr-1", params: {} },
+  "action.finished": { action: "open-pr", goal: "pr", key: "issue-1/pr/1", ok: true, result: null, versions: {} },
   evidence: { goal: "tests", ok: true, versions: {}, detail: {} },
   waiting: { goal: "spec-approved", who: "approver", versions: {} },
   escalated: { reason: "" },
@@ -111,7 +102,7 @@ export const INVALID_DATA: Record<EntryKind, unknown> = {
 export function envelope(kind: EntryKind, over: Record<string, unknown> = {}): Record<string, unknown> {
   const v = VALID[kind];
   return {
-    v: 1,
+    v: 2,
     seq: 3,
     id: "issue-1:3",
     at: "2026-12-04T10:00:00.000Z",

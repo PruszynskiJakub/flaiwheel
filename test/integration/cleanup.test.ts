@@ -21,7 +21,7 @@ afterEach(() => w.cleanup());
 const BRANCH = storyBranch("issue-1");
 
 function world(): World {
-  w = makeWorld({ policy: "pr-delivery" });
+  w = makeWorld({ policy: "hotfix" });
   return w;
 }
 
@@ -104,7 +104,7 @@ describe("cleanup on close (SPEC §13)", () => {
     expect(existsSync(w.ctx.paths.worktree("issue-1"))).toBe(true);
   });
 
-  for (const reason of ["skipped", "abandoned"]) {
+  for (const reason of ["abandoned", "withdrawn"]) {
     test(`closed ${reason}, not merged: kept with one note`, () => {
       world();
       w.build({ "ok.txt": "ok\n" });

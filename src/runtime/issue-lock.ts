@@ -1,7 +1,7 @@
 /**
  * The issue lock: one tick at a time works on an issue (settle, launch, its synchronous run).
  * `journals/<issue>.tick.lock`, created with O_EXCL, holding the owner's pid. Unlike the journal's append lock,
- * a tick can die holding it (a fault after a door's effect, exit 137), so a lock whose pid is gone is taken over.
+ * a tick can die holding it (a fault after an action's effect, exit 137), so a lock whose pid is gone is taken over.
  */
 import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { dirname } from "node:path";

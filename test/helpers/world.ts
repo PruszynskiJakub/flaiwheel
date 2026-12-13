@@ -29,7 +29,7 @@ export interface World {
   cleanup: () => void;
   /** A fresh journal reader over the same files (as the next tick would see them). */
   reopen: () => IssueContext;
-  /** Commit files on the story branch in the issue's worktree (a `commits: true` run's work); returns the new tree. */
+  /** Commit files on the story branch in the issue's worktree (a `make: $code` run's work); returns the new tree. */
   build: (files: Record<string, string>, message?: string) => string;
   worktree: () => string;
   branchTree: () => string;
@@ -37,7 +37,7 @@ export interface World {
 }
 
 export interface WorldOptions {
-  policy?: "story" | "triage" | "hotfix" | "pr-delivery";
+  policy?: "story" | "triage" | "hotfix";
   title?: string;
   labels?: string[];
   /** Home policies by file name under `.flaiwheel/policies/`. */

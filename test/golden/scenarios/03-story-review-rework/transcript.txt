@@ -49,6 +49,6 @@ issue-1:33 runtime run.started issue-1-r6 description by writer (scripted, copy 
   | …
 issue-1:34 agent:issue-1-r6 run.ended ok
 issue-1:35 runtime evidence description ok · text H2 (issue-1-r6)
-issue-1:36 runtime door.requested open-pr issue-1/pr/1
-issue-1:37 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T2
+issue-1:36 runtime action.requested open-pr issue-1/pr/1
+issue-1:37 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T2
 …  comments, up-to-date, waiting ready-approved · diff D2

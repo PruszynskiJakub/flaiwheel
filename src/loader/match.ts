@@ -21,7 +21,7 @@ export interface MatchResult {
 export function matchPolicy(result: LoadResult, issue: StartsIssue, owner: string): MatchResult {
   const lines: MatchLine[] = [];
   for (const p of result.policies) {
-    if (p.base || p.refused || !p.graph?.starts) continue;
+    if (p.refused || !p.graph) continue;
     const [name, params] = Object.entries(p.graph.starts)[0]! as [string, Record<string, unknown>];
     const s = STARTS[name];
     if (!s) continue;

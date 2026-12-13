@@ -102,27 +102,6 @@ export function diffId(cwd: string, base: string, head: string): string | null {
   return id ? id : null;
 }
 
-/** Paths changed between the merge base of `base` and `head`, and `head` (no renames), sorted. */
-export function changedPaths(cwd: string, base: string, head: string): string[] {
-  const mb = mergeBase(cwd, base, head);
-  const r = gitRaw(["-c", "core.quotePath=false", "diff", "--name-only", "-z", "--no-renames", mb, head], { cwd });
-  if (r.code !== 0) throw new GitError(["diff", "--name-only", mb, head], r);
-  return r.stdout.split("\0").filter((p) => p !== "").sort();
-}
-
-/** Changed lines (added plus deleted; binaries count 0) between the merge base of `base` and `head`, and `head`. */
-export function changedLines(cwd: string, base: string, head: string): number {
-  const mb = mergeBase(cwd, base, head);
-  const out = git(["diff", "--numstat", "--no-renames", mb, head], { cwd });
-  let n = 0;
-  for (const line of out.split("\n")) {
-    const [a, d] = line.split("\t");
-    if (a && a !== "-") n += Number(a);
-    if (d && d !== "-") n += Number(d);
-  }
-  return n;
-}
-
 /** Whether commit `a` is in the history of `b` (an ancestor of it, or the same commit); false when either is unknown. */
 export function isAncestor(cwd: string, a: string, b: string): boolean {
   return gitRaw(["merge-base", "--is-ancestor", a, b], { cwd }).code === 0;

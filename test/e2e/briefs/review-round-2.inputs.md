@@ -84,10 +84,10 @@ story issue-1  "Add ok file"  rework 1 of 2
   code            ✓ coder issue-1-r5 · <sha> <sha> · rework 1 of 2
   tests           ✓ tests at <sha>
   review          ▶ reviewer issue-1-r6 planned: due, stale (code changed: <sha> → <sha>)
-  description     ○ needs review
-  pr              ○ needs review
-  up-to-date      ○ needs pr
-  comments        ○ needs pr
-  ready-approved  ○ needs pr
-  ready           ○ needs ready-approved, up-to-date, comments
-  merged          ○ needs ready
+  description     ○ requires review
+  pr              ○ requires description
+  up-to-date      ○ requires pr
+  comments        ○ requires pr
+  ready-approved  ○ requires pr
+  ready           ○ requires ready-approved, up-to-date, comments
+  merged          ○ requires ready

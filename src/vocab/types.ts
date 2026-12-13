@@ -1,33 +1,46 @@
 /**
- * The fixed interfaces of vocabulary modules (SPEC §5). Pure declarations: door effects and the reads of the world
+ * The fixed interfaces of vocabulary modules (SPEC §5). Pure declarations: action effects and the reads of the world
  * that do IO live in `*.io.ts` halves (src/vocab/context.io.ts holds their contracts).
  */
 import type { z } from "zod";
 import type { FlatGoal, Json } from "../schema/index.ts";
 
-/** What a goal makes (SPEC §5, Versions). */
+/** What a goal makes (SPEC §5, Versions): its own version, as a goal naming it in `redo-when:` records it. */
 export type Makes = "code" | "text" | "decision" | "receipt" | "value";
 
-/**
- * Which version of an `on:` target a goal records (SPEC §5, "Records its `on:` at"): the code's `diff` or `tree`, a
- * text's `hash`, or `whole`: the target's version as it is (a decision's entry, a receipt).
- */
-export type View = "diff" | "tree" | "hash" | "whole";
+/** The flaiwheel words `redo-when:` takes besides goal names (SPEC §5): the diff, the tree, the base, the head commit. */
+export type RedoToken = "$change" | "$files" | "$main" | "$branch";
 
-/** What every keyword and delivered module declares about versions (SPEC §5, Versions). */
-export interface VersionRules {
-  /** What it makes. */
-  makes: Makes;
-  /** For each kind it may be `on:`, the version it records. A kind not listed can't be an `on:` target of it. */
-  reads: Partial<Record<Makes, View>>;
-  /** Whether it may be `on: base`. */
-  readsBase?: boolean;
-  /** Versions it records without a policy edge (SPEC §5, door versions without `on:`): the branch tree or head commit. */
-  implied?: readonly ("tree" | "head")[];
+/** What a goal named in `redo-when:` is, for the rules: its kind, with AI goals split by what they make. */
+export type GoalSort = "code" | "findings" | "files" | "check" | "action" | "wait" | "approval";
+
+export const ALL_SORTS: readonly GoalSort[] = ["code", "findings", "files", "check", "action", "wait", "approval"];
+
+/**
+ * What a verb's `redo-when:` may name (SPEC §5, "Each verb's rule"): which flaiwheel words, which goals, and the
+ * default when the verb allows one answer. The loader checks a policy against it; the kernel only reads the result.
+ */
+export interface RedoRule {
+  /** The flaiwheel words it may name. */
+  tokens: readonly RedoToken[];
+  /** The sorts of goal it may name. */
+  goals: readonly GoalSort[];
+  /** Exactly `tokens`, and no goal. */
+  exact?: boolean;
+  /** Words it must name. */
+  required?: readonly RedoToken[];
+  minGoals?: number;
+  maxGoals?: number;
+  /** At least one entry. */
+  nonEmpty?: boolean;
+  /** The value when the field is left out; absent: nothing. */
+  default?: readonly string[];
+  /** The allowed values, in words, for messages. */
+  allowed: string;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// What an agent goal delivers (SPEC §5, §10.1)
+// What an AI goal delivers (SPEC §5, §10.1)
 
 /** One problem `end ok` refuses: `refused: end ok: <path> <problem>; expected <expected>` (SPEC §10.1). */
 export interface DeliveredProblem {
@@ -52,10 +65,14 @@ export interface EvidenceRule {
   detail: Record<string, Json>;
 }
 
-/** The three keys a `by:` goal delivers by: `commits: true`, `findings: true`, `files: [names]`. */
-export type DeliveredKey = "commits" | "findings" | "files";
+/** What an AI goal's `make:` names: `$code`, `$findings`, or file names. */
+export type DeliveredKey = "$code" | "$findings" | "files";
 
-export interface DeliveredModule extends VersionRules {
+export interface DeliveredModule {
+  /** What it makes: the goal's own version when it is the goal's first module. */
+  makes: Makes;
+  /** What the goal's `redo-when:` may name when this is its first module (SPEC §5). */
+  redoWhen: RedoRule;
   key: DeliveredKey;
   /** The names it delivers in `$FLAIWHEEL_OUT`, in order. */
   files(goal: FlatGoal): string[];
@@ -72,43 +89,46 @@ export interface DeliveredModule extends VersionRules {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Doors (SPEC §8)
+// Actions (SPEC §8)
 
-export interface DoorModule extends VersionRules {
+export interface ActionModule {
   name: string;
+  makes: "receipt";
+  /** What its `redo-when:` may name, and its default (SPEC §5). */
+  redoWhen: RedoRule;
   /** Schema of `with:`; strict, so an unknown key is refused at load. */
   params: z.ZodType<Record<string, unknown>>;
   /** What the effect does (SPEC §8). */
   effect: string;
   /** What the replay check looks for (SPEC §8). */
   replay: string;
-  /** A door that touches the worktree waits while a run is live (SPEC §7.3). */
+  /** An action that touches the worktree waits while a run is live (SPEC §7.3). */
   touchesWorktree: boolean;
   /**
-   * The key of its `door.finished` versions that is its receipt (SPEC §5): `open-pr` the head commit it pushed,
-   * `update-branch` the base it merged. Absent: the `door.finished` entry itself.
+   * The key of its `action.finished` versions that is its receipt (SPEC §5): `open-pr` the head commit it pushed,
+   * `update-branch` the base it merged. Absent: the `action.finished` entry itself.
    */
-  receiptVersion?: "head" | "base";
+  receiptVersion?: "$branch" | "$main";
   /**
-   * What takes its effect back (SPEC §5, §7.4): declared by a door whose effect must not stand once its goal stops
-   * holding (mark-ready: the PR back to draft). The kernel crosses it under its own key, `<issue>/<goal>/undo-<n>`,
-   * when the door's last crossing was ok and not undone and its goal is no longer holding; the IO half's `undo` does
+   * What takes its effect back (SPEC §5, §7.4): declared by an action whose effect must not stand once its goal stops
+   * holding (mark-ready: the PR back to draft). The kernel takes it under its own key, `<issue>/<goal>/undo-<n>`,
+   * when the action's last taking was ok and not undone and its goal is no longer holding; the IO half's `undo` does
    * it. Absent: the effect stands.
    */
   undo?: { effect: string; replay: string };
-  /** How `why` says flaiwheel crosses it (`opens it`); absent: `crosses it`. */
+  /** How `why` says flaiwheel takes it (`opens it`); absent: `takes it`. */
   verb?: string;
   /**
-   * How `status` shows it held, from its `door.finished`; undefined: the result's summary, else `done`.
+   * How `status` shows it held, from its `action.finished`; undefined: the result's summary, else `done`.
    * Pure: what it needs of the world comes through `held`.
    */
-  describe?(held: DoorHeld): string | undefined;
+  describe?(held: ActionHeld): string | undefined;
 }
 
-/** What a door's `describe` sees of its held `door.finished`, and lookups the caller answers. */
-export interface DoorHeld {
+/** What an action's `describe` sees of its held `action.finished`, and lookups the caller answers. */
+export interface ActionHeld {
   result: Record<string, unknown>;
-  /** Absent when the held entry is not a `door.finished`. */
+  /** Absent when the held entry is not a `action.finished`. */
   versions: Readonly<Record<string, string>> | undefined;
   /** The issue's base branch name. */
   base(): string;
@@ -117,12 +137,13 @@ export interface DoorHeld {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// observe (SPEC §5)
+// waits (SPEC §5)
 
-export type ObservedState = "holds" | "failed" | "pending";
+export type WaitState = "holds" | "failed" | "pending";
 
-export interface ObserveModule extends VersionRules {
+export interface WaitModule {
   name: string;
+  makes: "value";
   /** The name written in its `observed` entries (`observed.name`). */
   watch: string;
   /** How `explain` lists it under wakes. */
@@ -130,7 +151,7 @@ export interface ObserveModule extends VersionRules {
   /** Schema of the observed value. */
   value: z.ZodType;
   /** How a value maps to a goal state. Pure. */
-  state(value: unknown): ObservedState;
+  state(value: unknown): WaitState;
   /** One line for a value, for failure texts and wait escalations: `1 open: c1`, `PR #1 not merged`. Pure. */
   describe(key: string, value: unknown): string;
 }
@@ -167,30 +188,8 @@ export interface StartsModule {
   specificity(params: Record<string, unknown>): number;
   /** Whether some issue could match both param sets. */
   overlaps(a: Record<string, unknown>, b: Record<string, unknown>): boolean;
+  /** A phrase naming one issue both param sets match ("an issue labelled …"), for the precedence refusal; called only when they overlap. */
+  overlapExample(a: Record<string, unknown>, b: Record<string, unknown>): string;
   /** One line for `explain`, `match` and `check`. */
   describe(params: Record<string, unknown>): string;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// if conditions (SPEC §4.1, §5)
-
-/** What conditions read. An absent field is unknown. */
-export interface PredicateInputs {
-  paths?: readonly string[];
-  labels?: readonly string[];
-  size?: number;
-  policy?: string;
-  /** The policy's ancestors, nearest first. */
-  extends?: readonly string[];
-}
-
-export interface PredicateModule {
-  name: string;
-  /** `bool` is an atom; `number` is only used as `atom <cmp> number`. */
-  type: "bool" | "number";
-  args: { min: number; max: number };
-  /** Static conditions depend only on the policy, so the loader can decide them. */
-  static: boolean;
-  /** Pure. `undefined` when the inputs it needs are unknown. */
-  eval(args: readonly string[], inputs: PredicateInputs): boolean | number | undefined;
 }

@@ -9,7 +9,7 @@
  * nothing.
  */
 import { writeSync } from "node:fs";
-import { readJournal } from "./journal/index.ts";
+import { JournalTooOld, readJournal } from "./journal/index.ts";
 import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts";
 import { authorize, callerOf, type Caller } from "./runtime/authority.ts";
 import { readHistory } from "./kernel/index.ts";
@@ -17,6 +17,7 @@ import { isIssueId } from "./schema/index.ts";
 import { explainPolicy, matchPolicy, renderCheck, renderMatch } from "./loader/index.ts";
 import { init } from "./runtime/init.ts";
 import { migrate } from "./runtime/migrate.ts";
+import { builtinDrift, policyCopy } from "./runtime/policy-copy.ts";
 import { confinedIn } from "./runtime/confine.ts";
 import { answer, decide, failed, ok, refused, type CommandResult } from "./runtime/owner.ts";
 import { knownIssues, openRuntime, statePathsFor, type Env, type Runtime } from "./runtime/repo.ts";
@@ -29,9 +30,9 @@ export const USAGE = `usage: flaiwheel <command> [args] [--json]
 
 owner:  init [--github <owner/name>] | tick | watch [--interval <ms>] [--max-ticks <n>] | status [<issue>] | journal <issue>
         approve <issue> <goal> [--note <text>] | reject <issue> <goal> --note <text> | answer <issue> <text>
-        policy explain <policy> [--paths <p>…] [--labels <l>…] | policy match <issue> | policy check
+        policy explain <policy> | policy match <issue> | policy check | policy copy <name> [--as <new>]
         policy migrate <issue>
-agent:  brief | status | why <goal> | check <name> | ask <question> | end ok|waiting|stuck [--note <text>]
+agent:  brief | status | why <goal> | check <name> | question <question> | end ok|waiting|stuck [--note <text>]
 world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>
         (local forge only)
 `;
@@ -47,18 +48,14 @@ function emit(fd: 1 | 2, lines: string[]): void {
 interface Parsed {
   positional: string[];
   flags: Map<string, string | true>;
-  lists: Map<string, string[]>;
 }
 
-const VALUE_FLAGS = new Set(["note", "interval", "max-ticks", "github"]);
+const VALUE_FLAGS = new Set(["note", "interval", "max-ticks", "github", "as"]);
 const BOOL_FLAGS = new Set<string>();
-/** Flags that take every following argument up to the next flag; commas also separate. */
-const LIST_FLAGS = new Set(["paths", "labels"]);
 
 function parse(args: string[]): Parsed | string {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
-  const lists = new Map<string, string[]>();
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (!a.startsWith("--")) {
@@ -71,13 +68,9 @@ function parse(args: string[]): Parsed | string {
       if (v === undefined) return `--${name} needs a value`;
       flags.set(name, v);
     } else if (BOOL_FLAGS.has(name)) flags.set(name, true);
-    else if (LIST_FLAGS.has(name)) {
-      const list = lists.get(name) ?? [];
-      while (i + 1 < args.length && !args[i + 1]!.startsWith("--")) list.push(...args[++i]!.split(",").filter(Boolean));
-      lists.set(name, list);
-    } else return `unknown flag ${a}`;
+    else return `unknown flag ${a}`;
   }
-  return { positional, flags, lists };
+  return { positional, flags };
 }
 
 function str(p: Parsed, flag: string): string | undefined {
@@ -212,15 +205,13 @@ async function dispatch(rt: Runtime, caller: Caller, command: string, p: Parsed,
   return failed(USAGE.trimEnd(), 2);
 }
 
-/** `policy explain|match|check|migrate` (SPEC §11). */
+/** `policy explain|match|check|copy|migrate` (SPEC §11). */
 function policyCommand(rt: Runtime, p: Parsed): CommandResult {
   const [sub, arg, ...more] = p.positional;
   switch (sub) {
     case "explain": {
       if (arg === undefined || more.length > 0) break;
-      const paths = p.lists.get("paths");
-      const labels = p.lists.get("labels");
-      const r = explainPolicy(rt.load, arg, { base: rt.config.base, ...(paths ? { paths } : {}), ...(labels ? { labels } : {}) });
+      const r = explainPolicy(rt.load, arg, { base: rt.config.base });
       return r.ok ? ok(r.text) : failed(r.error);
     }
     case "match": {
@@ -236,14 +227,18 @@ function policyCommand(rt: Runtime, p: Parsed): CommandResult {
     }
     case "check": {
       if (arg !== undefined) break;
-      const text = renderCheck(rt.load);
+      const text = renderCheck(rt.load, builtinDrift(rt.repo));
       return rt.load.ok ? ok(text) : { code: 1, out: text.split("\n") };
+    }
+    case "copy": {
+      if (arg === undefined || more.length > 0) break;
+      return policyCopy(rt.repo, arg, str(p, "as"));
     }
     case "migrate":
       if (arg === undefined || more.length > 0) break;
       return migrate(rt, arg);
   }
-  return failed(`usage: flaiwheel policy explain <policy> [--paths …] [--labels …] | match <issue> | check | migrate <issue>`, 2);
+  return failed(`usage: flaiwheel policy explain <policy> | match <issue> | check | copy <name> [--as <new>] | migrate <issue>`, 2);
 }
 
 function issuesJson(rt: Runtime): unknown {
@@ -258,7 +253,8 @@ if (import.meta.main) {
   try {
     r = await main(process.argv.slice(2), process.env, process.cwd());
   } catch (err) {
-    r = failed(`error: ${err instanceof Error ? err.message : String(err)}`);
+    // SPEC §6: a v1 journal fails the command with the refusal line as written
+    r = failed(err instanceof JournalTooOld ? err.message : `error: ${err instanceof Error ? err.message : String(err)}`);
   }
   emit(1, r.out);
   if (r.err) emit(2, r.err);

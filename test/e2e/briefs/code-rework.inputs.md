@@ -62,12 +62,12 @@ story issue-1  "Add ok file"  rework 1 of 2
   spec            ✓ writer issue-1-r1 · text <hash>
   spec-approved   ✓ owner · spec <hash>
   code            ▶ coder issue-1-r5 planned: failed (1 open: c1), rework 1 of 2
-  tests           ○ on code
-  review          ○ needs tests
-  description     ○ needs review
-  pr              ○ needs review
-  up-to-date      ○ needs pr
-  comments        ○ needs pr
-  ready-approved  ○ needs pr
-  ready           ○ needs ready-approved, up-to-date, comments
-  merged          ○ needs ready
+  tests           ○ requires code
+  review          ○ requires tests
+  description     ○ requires review
+  pr              ○ requires description
+  up-to-date      ○ requires pr
+  comments        ○ requires pr
+  ready-approved  ○ requires pr
+  ready           ○ requires ready-approved, up-to-date, comments
+  merged          ○ requires ready

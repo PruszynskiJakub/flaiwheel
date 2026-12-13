@@ -7,6 +7,7 @@ import {
   JournalCorrupt,
   JournalInvalid,
   JournalLocked,
+  JournalTooOld,
   readJournal,
   runGoals,
   type AppendInput,
@@ -36,7 +37,7 @@ describe("append", () => {
     const a = append("world", observed(1), 0);
     const b = append("owner", { kind: "answered", data: { text: "yes" }, cause: 1 }, 1);
     expect(a).toEqual({
-      v: 1, seq: 1, id: "issue-1:1", at: "2026-12-04T10:00:00.000Z", issue: "issue-1", author: "world",
+      v: 2, seq: 1, id: "issue-1:1", at: "2026-12-04T10:00:00.000Z", issue: "issue-1", author: "world",
       kind: "observed", data: { name: "test", key: "k", value: 1 },
     });
     expect(b.seq).toBe(2);
@@ -151,7 +152,7 @@ describe("corrupt journals", () => {
   });
 
   test("a torn last line", () => {
-    appendFileSync(paths.journal("issue-1"), '{"v":1');
+    appendFileSync(paths.journal("issue-1"), '{"v":2');
     expectCorrupt(3, /torn/);
   });
 
@@ -172,15 +173,23 @@ describe("corrupt journals", () => {
   });
 
   test("an entry of another issue", () => {
-    const e = { v: 1, seq: 3, id: "issue-2:3", at: "2026-12-04T10:00:00.000Z", issue: "issue-2", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
+    const e = { v: 2, seq: 3, id: "issue-2:3", at: "2026-12-04T10:00:00.000Z", issue: "issue-2", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
     appendFileSync(paths.journal("issue-1"), `${JSON.stringify(e)}\n`);
     expectCorrupt(3, /issue issue-2/);
   });
 
   test("an old-format line (subject envelope) is corrupt: v1 journals are not migrated", () => {
-    const e = { v: 1, seq: 3, id: "issue-1:3", at: "2026-12-04T10:00:00.000Z", subject: "issue-1", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
+    const e = { v: 2, seq: 3, id: "issue-1:3", at: "2026-12-04T10:00:00.000Z", subject: "issue-1", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
     appendFileSync(paths.journal("issue-1"), `${JSON.stringify(e)}\n`);
     expectCorrupt(3, /issue|subject/);
+  });
+
+  test("a journal an older flaiwheel wrote (v: 1) is refused, naming what to do (SPEC §6)", () => {
+    const e = { v: 1, seq: 3, id: "issue-1:3", at: "2026-12-04T10:00:00.000Z", issue: "issue-1", author: "world", kind: "observed", data: { name: "s", key: "k", value: 1 } };
+    appendFileSync(paths.journal("issue-1"), `${JSON.stringify(e)}\n`);
+    expect(() => readJournal(paths, "issue-1")).toThrow(JournalTooOld);
+    expect(() => readJournal(paths, "issue-1")).toThrow("journal written by an older flaiwheel (v1): finish or abandon its issues before upgrading");
+    expect(() => append("world", observed(4), 3)).toThrow(JournalTooOld);
   });
 
   test("an append refuses to write on a corrupt journal", () => {

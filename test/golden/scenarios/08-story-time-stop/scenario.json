@@ -1,6 +1,6 @@
 {
   "description": "GOLDENS.md scenario 8, story-time-stop: a run killed at the time limit, escalation approved.",
-  "policies": {"story.yaml": "policy: story\nextends: story\nlimits: { time: 2s }\n"},
+  "policies": {"story.yaml": {"copy": "story", "replace": {"limits: { rework: 2, time: 60m, wait: 3d }": "limits: { rework: 2, time: 2s, wait: 3d }"}}},
   "steps": [
     {"tick": 1},
     {"fact": "waiting-md", "contains": ["spec-approved"], "lacks": ["escalation"], "note": "after tick 1 only the spec approval waits"},

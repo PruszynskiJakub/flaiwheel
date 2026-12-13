@@ -1,7 +1,17 @@
 policy: story
-extends: pr-delivery
-starts: { issue: { labels: [flaiwheel], assignee: owner } }
+starts: { issue: { labels: [flaiwheel], assignee: $owner } }
 goals:
-  spec:          { by: writer, files: [spec.md], skills: [flaiwheel-spec] }
-  spec-approved: { approve: owner, on: spec }
-  code:          { by: coder, commits: true, on: spec-approved, skills: [flaiwheel-build] }
+  spec:           { make: spec.md, by: writer, skills: [flaiwheel-spec] }
+  spec-approved:  { ask: $owner, requires: [spec], redo-when: spec }
+  code:           { make: $code, by: coder, requires: [spec-approved], redo-when: spec-approved, skills: [flaiwheel-build] }
+  tests:          { run: tests, requires: [code], if-fails: code }
+  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
+  description:    { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
+  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+  up-to-date:     { act: update-branch, requires: [pr], if-fails: code }
+  comments:       { wait-for: pr-comments-resolved, requires: [pr], if-fails: code }
+  ready-approved: { ask: $owner, requires: [pr], redo-when: $change }
+  ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }
+  merged:         { wait-for: pr-merged, requires: [ready] }
+done: [merged]
+limits: { rework: 2, time: 60m, wait: 3d }

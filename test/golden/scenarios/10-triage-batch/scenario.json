@@ -38,8 +38,8 @@
     {"fact":"path","path":"<state>/worktrees","exists":false,"note":"no worktrees/ folder: neither goal commits"},
     {"fact":"journal","issue":"issue-1","kind":"finding.raised","count":0,"note":"no finding.* entry"},
     {"fact":"journal","issue":"issue-2","kind":"finding.raised","count":0,"note":"no finding.* entry"},
-    {"fact":"journal","issue":"issue-1","kind":"door.finished","count":1,"note":"one comment door crossing for issue #1"},
-    {"fact":"journal","issue":"issue-2","kind":"door.finished","count":1,"note":"one comment door crossing for issue #2"},
+    {"fact":"journal","issue":"issue-1","kind":"action.finished","count":1,"note":"one comment action taken for issue #1"},
+    {"fact":"journal","issue":"issue-2","kind":"action.finished","count":1,"note":"one comment action taken for issue #2"},
     {"fact":"path","path":"<state>/runs/issue-1-r1/brief.md","contains":["a throwaway copy at the base","\n1. issue.md","## Outputs","- comment.md: "],"lacks":["Use the ","SKILL.md","Done when"],"note":"the triage brief has no skill line, says its copy is at the base, reads issue.md first, and has an Outputs line for comment.md"},
     {"fact":"waiting-md","empty":true,"note":"nothing waits: both issues closed"}
   ]

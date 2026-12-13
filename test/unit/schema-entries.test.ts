@@ -27,7 +27,7 @@ describe("every kind of SPEC §6", () => {
     expect<string[]>([...ENTRY_KINDS].sort()).toEqual(
       [
         "observed", "issue.started", "issue.closed", "policy.migrated", "run.planned", "run.started",
-        "run.crashed", "run.stopped", "run.cost", "door.requested", "door.finished", "evidence", "waiting",
+        "run.crashed", "run.stopped", "run.cost", "action.requested", "action.finished", "evidence", "waiting",
         "escalated", "finding.raised", "finding.resolved", "question.asked", "run.ended", "decided", "answered",
       ].sort(),
     );
@@ -44,8 +44,8 @@ describe("every kind of SPEC §6", () => {
       "run.crashed": "runtime",
       "run.stopped": "runtime",
       "run.cost": "runtime",
-      "door.requested": "runtime",
-      "door.finished": "runtime",
+      "action.requested": "runtime",
+      "action.finished": "runtime",
       evidence: "runtime",
       waiting: "runtime",
       escalated: "runtime",
@@ -117,8 +117,9 @@ describe("envelope", () => {
   test("id must be issue:seq", () => {
     expect(validateEntry(envelope("answered", { id: "issue-1:4" })).ok).toBe(false);
   });
-  test("v must be 1", () => {
-    expect(validateEntry(envelope("answered", { v: 2 })).ok).toBe(false);
+  test("v must be 2", () => {
+    expect(validateEntry(envelope("answered", { v: 1 })).ok).toBe(false);
+    expect(validateEntry(envelope("answered", { v: 3 })).ok).toBe(false);
   });
   test("issue must be issue-<n>", () => {
     expect(validateEntry(envelope("answered", { issue: "is-1", id: "is-1:3" })).ok).toBe(false);
@@ -208,23 +209,23 @@ describe("cross-field rules", () => {
     expect(validateEntry(envelope("decided", { data })).ok).toBe(false);
     expect(validateEntry(envelope("decided", { data, note: "not worth it" })).ok).toBe(true);
   });
-  test("door key must be <issue>/<goal>/<n>", () => {
-    const base = VALID["door.requested"].data as Record<string, unknown>;
-    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/review/1" } })).ok).toBe(false);
-    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-2/pr/1" } })).ok).toBe(false);
-    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/0" } })).ok).toBe(false);
-    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/2" } })).ok).toBe(true);
+  test("action key must be <issue>/<goal>/<n>", () => {
+    const base = VALID["action.requested"].data as Record<string, unknown>;
+    expect(validateEntry(envelope("action.requested", { data: { ...base, key: "issue-1/review/1" } })).ok).toBe(false);
+    expect(validateEntry(envelope("action.requested", { data: { ...base, key: "issue-2/pr/1" } })).ok).toBe(false);
+    expect(validateEntry(envelope("action.requested", { data: { ...base, key: "issue-1/pr/0" } })).ok).toBe(false);
+    expect(validateEntry(envelope("action.requested", { data: { ...base, key: "issue-1/pr/2" } })).ok).toBe(true);
   });
-  test("an undo's door key is <issue>/<goal>/undo-<n> (SPEC §6, §8)", () => {
-    const base = VALID["door.requested"].data as Record<string, unknown>;
-    const fin = VALID["door.finished"].data as Record<string, unknown>;
-    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/undo-1" } })).ok).toBe(true);
-    expect(validateEntry(envelope("door.finished", { data: { ...fin, key: "issue-1/pr/undo-12" } })).ok).toBe(true);
+  test("an undo's action key is <issue>/<goal>/undo-<n> (SPEC §6, §8)", () => {
+    const base = VALID["action.requested"].data as Record<string, unknown>;
+    const fin = VALID["action.finished"].data as Record<string, unknown>;
+    expect(validateEntry(envelope("action.requested", { data: { ...base, key: "issue-1/pr/undo-1" } })).ok).toBe(true);
+    expect(validateEntry(envelope("action.finished", { data: { ...fin, key: "issue-1/pr/undo-12" } })).ok).toBe(true);
     for (const key of ["issue-1/pr/undo-0", "issue-1/pr/undo-", "issue-1/pr/undo1", "issue-1/pr/redo-1", "issue-1/review/undo-1"]) {
-      expect(validateEntry(envelope("door.requested", { data: { ...base, key } })).ok).toBe(false);
+      expect(validateEntry(envelope("action.requested", { data: { ...base, key } })).ok).toBe(false);
     }
     // no other field: the key alone tells an undo, and the schemas stay strict
-    expect(validateEntry(envelope("door.requested", { data: { ...base, key: "issue-1/pr/undo-1", undo: true } })).ok).toBe(false);
+    expect(validateEntry(envelope("action.requested", { data: { ...base, key: "issue-1/pr/undo-1", undo: true } })).ok).toBe(false);
   });
   test("an escalation waits for the owner", () => {
     const data = { goal: "escalation", who: "world", versions: {} };
@@ -254,7 +255,7 @@ describe("cross-field rules", () => {
   });
   test("evidence: version is a map of ids; run is optional", () => {
     const base = VALID.evidence.data as Record<string, unknown>;
-    const agent = { ...base, goal: "description", versions: { code: "d1" }, version: { text: "h1" }, run: "issue-1-r4" };
+    const agent = { ...base, goal: "description", versions: { $change: "d1" }, version: { text: "h1" }, run: "issue-1-r4" };
     expect(validateEntry(envelope("evidence", { data: agent })).ok).toBe(true);
     expect(validateEntry(envelope("evidence", { data: { ...base, version: { text: 1 } } })).ok).toBe(false);
   });

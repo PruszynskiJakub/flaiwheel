@@ -94,7 +94,7 @@ function twoQuestions(): Sim {
   for (const [run, q] of [["issue-1-r1", "first?"], ["issue-1-r2", "second?"]] as const) {
     planned(s, run);
     started(s, run);
-    s.agentAsk(run, q);
+    s.agentQuestion(run, q);
     s.agentEnd(run, "waiting");
   }
   return s;
@@ -106,7 +106,7 @@ describe("questions", () => {
     s.start();
     planned(s, "issue-1-r1");
     started(s, "issue-1-r1");
-    s.agentAsk("issue-1-r1", "asked, then ended ok");
+    s.agentQuestion("issue-1-r1", "asked, then ended ok");
     s.agentEnd("issue-1-r1", "ok");
     expect(questions(readHistory(s.entries))).toEqual([]);
   });
@@ -130,7 +130,7 @@ describe("questions", () => {
     s.answer("too early");
     planned(s, "issue-1-r1");
     started(s, "issue-1-r1");
-    s.agentAsk("issue-1-r1", "q?");
+    s.agentQuestion("issue-1-r1", "q?");
     s.agentEnd("issue-1-r1", "waiting");
     expect(openQuestions(readHistory(s.entries)).map((q) => q.run.run)).toEqual(["issue-1-r1"]);
   });

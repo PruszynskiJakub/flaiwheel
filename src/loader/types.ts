@@ -17,25 +17,24 @@ export interface LoadInput {
 
 export type RefusalCode =
   | "parse"
-  | "keywords"
+  | "old-syntax"
+  | "verbs"
   | "duplicate-policy"
-  | "extends"
-  | "without"
-  | "if"
   | "starts"
   | "done"
   | "unknown-goal"
-  | "unknown-door"
-  | "unknown-observe"
+  | "unknown-action"
+  | "unknown-wait"
   | "unknown-check"
   | "unknown-with"
-  | "with-on-by"
-  | "by-only-key"
-  | "delivers-nothing"
-  | "commits-and-findings"
-  | "files-not-list"
-  | "on-kind"
-  | "rework"
+  | "make"
+  | "by"
+  | "ai-only-key"
+  | "with-not-action"
+  | "redo-when"
+  | "requires-missing"
+  | "needs-code"
+  | "if-fails"
   | "cycle"
   | "dangling"
   | "no-executor"
@@ -43,7 +42,8 @@ export type RefusalCode =
   | "executor-loop"
   | "precedence";
 
-export type WarningCode = "without-third" | "on-and-needs";
+/** `builtin-changed`: a home copy of a built-in whose built-in changed since (computed by the IO side, SPEC §11). */
+export type WarningCode = "builtin-changed";
 
 export interface Problem<C extends string = string> {
   code: C;
@@ -51,6 +51,8 @@ export interface Problem<C extends string = string> {
   policy?: string;
   goal?: string;
   file?: string;
+  /** Lines shown under the message (a warning's diff). */
+  detail?: string[];
 }
 export type Refusal = Problem<RefusalCode>;
 export type Warning = Problem<WarningCode>;
@@ -66,8 +68,8 @@ export interface LoadedPolicy {
   name: string;
   /** The file label of the policy's own file: `built-in story`, `.flaiwheel/policies/story.yaml`. */
   source: string;
-  /** A base has no `starts` (after inheritance) and can only be extended. */
-  base: boolean;
+  /** A home file whose first line is a copy header (SPEC §4.4): the built-in it was copied from. */
+  copyOf?: string;
   refused: boolean;
   /** The flattened graph, absent when it couldn't be built. */
   graph?: FlatGraph;
@@ -78,7 +80,7 @@ export interface LoadResult {
   ok: boolean;
   refusals: Refusal[];
   warnings: Warning[];
-  /** Built-ins in order (a home policy of a built-in's name in the built-in's place), then the home's others. */
+  /** Built-ins in order (a home policy of a built-in's name in the built-in's place, replacing it whole), then the home's others. */
   policies: LoadedPolicy[];
   repo?: RepoFile;
 }

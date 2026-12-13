@@ -1,6 +1,6 @@
 /**
  * The forge as the runtime and the vocabulary's IO halves use it (SPEC §8, §13): PRs by number and by issue, opened as
- * drafts, marked ready and returned to draft by doors, with the door keys that acted on them (for replay, SPEC §8);
+ * drafts, marked ready and returned to draft by actions, with the action keys that acted on them (for replay, SPEC §8);
  * merged, commented and resolved by the world. Built from repo.yaml `forge.kind` (src/adapters/registry.ts): `local`
  * (the state's `forge/prs/`) or `github` (through `gh`, ruling R10).
  *
@@ -55,7 +55,7 @@ export interface NewPr {
   base: string;
   title: string;
   body: string;
-  /** The door key that opens it. */
+  /** The action key that opens it. */
   key: string;
 }
 
@@ -65,7 +65,7 @@ export interface Forge {
   forIssue(issue: string): ForgePr | undefined;
   /** Open a draft PR under the next free number. */
   open(input: NewPr): ForgePr;
-  /** Record that a door key acted on the PR. */
+  /** Record that an action key acted on the PR. */
   addKey(n: number, key: string): ForgePr;
   /** Replace the PR's body (open-pr, each time it pushes: the body follows the branch). */
   setBody(n: number, body: string): ForgePr;

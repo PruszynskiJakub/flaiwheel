@@ -24,8 +24,8 @@ export function openQuestion(h: History): { run: string; question: string; seq: 
 }
 
 /** Whether an `approve` goal waits for the owner: then the open notes are named beside it (issue #7). */
-export function ownerApproveWaits(states: ReadonlyMap<string, GoalState>): boolean {
-  return [...states.values()].some((s) => s.goal.keyword === "approve" && s.producing?.kind === "wait" && s.producing.who === "owner");
+export function ownerApprovalWaits(states: ReadonlyMap<string, GoalState>): boolean {
+  return [...states.values()].some((s) => s.goal.kind === "approval" && s.producing?.kind === "wait" && s.producing.who === "owner");
 }
 
 /** `1 open note`, `2 open notes`. */
@@ -52,7 +52,7 @@ export function waitingItems(issue: string, entries: readonly Entry[]): { owner:
     const v = w ? versionsText(entries, graph, name, w.data.versions) : "";
     const item = { at: Date.parse(s.producing.at), seq: s.producing.seq, text: `${issue} ${name}${v ? ` · ${v}` : ""}` };
     // an approval names the open notes, so the owner reads them before approving (issue #7)
-    const read = s.goal.keyword === "approve" && notes.length > 0 ? ` · ${notesText(notes)}: flaiwheel status ${issue}` : "";
+    const read = s.goal.kind === "approval" && notes.length > 0 ? ` · ${notesText(notes)}: flaiwheel status ${issue}` : "";
     if (s.producing.who === "owner") owner.push({ ...item, text: `${item.text}${read} -> flaiwheel approve ${issue} ${name}` });
     else world.push(item);
   }

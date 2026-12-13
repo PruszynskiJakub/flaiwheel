@@ -168,7 +168,7 @@ export class GithubTracker implements Tracker {
   }
 }
 
-/** GitHub keeps text typed on the web with CRLF line ends; flaiwheel reads LF (the comment door's replay compares text). */
+/** GitHub keeps text typed on the web with CRLF line ends; flaiwheel reads LF (the comment action's replay compares text). */
 const lf = (s: string) => s.replace(/\r\n/g, "\n");
 
 const numberOf = (r: TrackerRead) => (r.ok ? r.issue.number : r.number);

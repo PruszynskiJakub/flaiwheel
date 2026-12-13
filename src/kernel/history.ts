@@ -4,7 +4,7 @@
  */
 import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
 
-/** What the kernel reads of the world besides the observe goals' own values (SPEC §12: the tracker, the base, the branch). */
+/** What the kernel reads of the world besides the waits' own values (SPEC §12: the tracker, the base, the branch). */
 export const OBSERVED = { issue: "issue", base: "base", branch: "branch" } as const;
 
 export type RunEnd =
@@ -49,8 +49,8 @@ export interface History {
   runs: RunInfo[];
   runById: Map<string, RunInfo>;
   evidence: Map<string, EntryOf<"evidence">[]>;
-  doorRequested: Map<string, EntryOf<"door.requested">[]>;
-  doorFinished: Map<string, EntryOf<"door.finished">[]>;
+  actionRequested: Map<string, EntryOf<"action.requested">[]>;
+  actionFinished: Map<string, EntryOf<"action.finished">[]>;
   /** By goal; `escalation` included. */
   decided: Map<string, EntryOf<"decided">[]>;
   /** By goal; `escalation` included. */
@@ -77,8 +77,8 @@ export function readHistory(entries: readonly Entry[]): History {
     runs: [],
     runById: new Map(),
     evidence: new Map(),
-    doorRequested: new Map(),
-    doorFinished: new Map(),
+    actionRequested: new Map(),
+    actionFinished: new Map(),
     decided: new Map(),
     waiting: new Map(),
     observed: new Map(),
@@ -156,11 +156,11 @@ export function readHistory(entries: readonly Entry[]): History {
       case "evidence":
         push(h.evidence, e.data.goal, e);
         break;
-      case "door.requested":
-        push(h.doorRequested, e.data.goal, e);
+      case "action.requested":
+        push(h.actionRequested, e.data.goal, e);
         break;
-      case "door.finished":
-        push(h.doorFinished, e.data.goal, e);
+      case "action.finished":
+        push(h.actionFinished, e.data.goal, e);
         break;
       case "decided":
         push(h.decided, e.data.goal, e);

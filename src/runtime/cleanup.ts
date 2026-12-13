@@ -1,11 +1,11 @@
 /**
  * Cleanup on close (SPEC §13, §12; rebuild-rulings R17). Once an issue's journal has `issue.closed` by a done goal
- * that observes `pr-merged` (pr-delivery's `merged`) and no run of the issue is there any more, the tick removes
+ * that waits for `pr-merged` (`story`'s and `hotfix`'s `merged`) and no run of the issue is there any more, the tick removes
  * `worktrees/<issue>/` and deletes the local `story/<issue>` branch, when the branch's head is in the base or in the
  * remote's copy of the branch (its remote-tracking ref, as last fetched).
  *
  * - Kept, with a note: uncommitted files in the worktree, a branch with commits nowhere else, a branch checked out
- *   somewhere else, or an issue closed without merging (a triage comment, skipped, abandoned). A refusal of git's (a
+ *   somewhere else, or an issue closed without merging (a triage comment, abandoned, withdrawn). A refusal of git's (a
  *   locked worktree) or any other failure is a note too, and the next tick tries again.
  * - A note is said once: the last one printed is kept in `journals/<issue>.kept` and printed again only when it
  *   changes. Cleanup prints nothing when it removes something or has nothing to do (SPEC §12 prints entries).
@@ -146,11 +146,11 @@ function decide(ctx: IssueContext): CleanupOutcome {
   return "removed";
 }
 
-/** Closed by a done goal that observes `pr-merged` (pr-delivery's `merged`). */
+/** Closed by a done goal that waits for `pr-merged` (`story`'s and `hotfix`'s `merged`). */
 function closedMerged(ctx: IssueContext, reason: string): boolean {
   const graph = pinnedGraph(ctx.journal.entries);
   const goal = graph?.goals.find((g) => g.name === reason);
-  return goal !== undefined && graph!.done.includes(reason) && goal.keyword === "observe" && goal.target === "pr-merged";
+  return goal !== undefined && graph!.done.includes(reason) && goal.kind === "wait" && goal.target === "pr-merged";
 }
 
 function branchHeadOf(repo: string, ref: string): string | undefined {

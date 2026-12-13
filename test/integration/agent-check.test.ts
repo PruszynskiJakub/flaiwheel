@@ -21,7 +21,7 @@ function runtime(): Runtime {
 
 /** Shell that appends one entry at the journal's head, unlocked (nothing else writes while the check runs). */
 function appendLine(journal: string, author: string, kind: string, data: string, run?: string): string {
-  const env = `"v":1,"seq":%d,"id":"issue-1:%d","at":"2026-12-04T10:05:00.000Z","issue":"issue-1","author":"${author}"${run ? `,"run":"${run}"` : ""}`;
+  const env = `"v":2,"seq":%d,"id":"issue-1:%d","at":"2026-12-04T10:05:00.000Z","issue":"issue-1","author":"${author}"${run ? `,"run":"${run}"` : ""}`;
   const line = `{${env},"kind":"${kind}","data":${data}}\\n`;
   return `n=$(($(wc -l < '${journal}') + 1)); printf '${line}' $n $n >> '${journal}'`;
 }
@@ -76,7 +76,7 @@ describe("an agent's check runs once per command (SPEC §9)", () => {
   }, 30_000);
 
   test("newer evidence for the goal at the same tree when the check ends: nothing recorded, said in the reply", () => {
-    const data = '{"goal":"tests","ok":true,"versions":{"code":"TREE"},"version":{},"detail":{}}';
+    const data = '{"goal":"tests","ok":true,"versions":{"$files":"TREE"},"version":{},"detail":{}}';
     const { rt, count } = setup((j) => appendLine(j, "runtime", "evidence", data));
     const r = check(rt);
     expect(r.code).toBe(0);
