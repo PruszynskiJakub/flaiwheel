@@ -75,6 +75,9 @@ export const Limits = z.strictObject({
 });
 export type Limits = z.infer<typeof Limits>;
 
+/** `act:` and `wait-for:` take a flaiwheel word, `$open-pr`; a bare `open-pr` passes here so the loader can say "write $open-pr". */
+const WordName = z.string().regex(/^\$?[a-z][a-z0-9-]*$/, "must be a flaiwheel word: $ and a lower-case kebab name");
+
 /** One name or a list: `redo-when:` and `make:` both take either. Their values are checked by the loader, in its words. */
 const OneOrList = z.union([z.string().min(1), z.array(z.string().min(1))]);
 
@@ -94,8 +97,8 @@ export const PolicyGoal = z
     make: OneOrList.optional(),
     by: Name.optional(),
     run: Name.optional(),
-    act: Name.optional(),
-    "wait-for": Name.optional(),
+    act: WordName.optional(),
+    "wait-for": WordName.optional(),
     ask: z.literal(OWNER, { error: `must be ${OWNER}: only the repo owner approves in v1` }).optional(),
     requires: z.array(Name).optional(),
     "redo-when": OneOrList.optional(),

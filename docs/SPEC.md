@@ -124,7 +124,7 @@ What a run may touch never follows from its executor: it follows from what its g
 Policy level: `policy`, `starts`, `goals`, `done`, `limits`.
 Goal level: exactly one verb, `make` (with `by`) · `run` · `act` · `wait-for` · `ask`, plus `requires`, `redo-when`, `if-fails`, `description`; an AI goal also takes `skills` and `do`; an action also takes `with`. Any other key is refused.
 
-`$` marks flaiwheel's own words wherever a home's name could stand: in `make:` (`$code`, `$findings`), `redo-when:` (`$change`, `$files`, `$main`, `$branch`), `ask:` (`$owner`) and `starts`' `assignee` (`$owner`). `act:` and `wait-for:` take only built-in names and need none.
+`$` marks every word of flaiwheel's in a value: in `make:` (`$code`, `$findings`), `act:` (`$open-pr`, …), `wait-for:` (`$pr-merged`, …), `redo-when:` (`$change`, `$files`, `$main`, `$branch`), `ask:` (`$owner`) and `starts`' `assignee` (`$owner`). A bare name is the home's: a file, a goal, a check, an executor, a login. An action or wait written without its `$` is refused: `<verb>: <name> is flaiwheel's word and takes a $: write <verb>: $<name>`.
 
 | Word | Rule |
 |---|---|
@@ -135,8 +135,8 @@ Goal level: exactly one verb, `make` (with `by`) · `run` · `act` · `wait-for`
 | `make` | an **AI goal**: what its run hands back. `$code` (commits in the issue's worktree), `$findings` (`findings.json`: the goal holds when no blocking finding is open after it, §5), a file name, or a list of these (`make: [$code, notes.md]`); never `$code` with `$findings`. Needs `by:`. |
 | `by` | beside `make:` only: an executor name (§3). Built-in policies use `coder`, `reviewer`, `writer`. |
 | `run` | a **check**: a name from `repo.yaml` `checks:`. |
-| `act` | an **action** (§8): `open-pr`, `update-branch`, `mark-ready`, `comment`. |
-| `wait-for` | a **wait**: `pr-merged`, `pr-comments-resolved` (§5). |
+| `act` | an **action** (§8): `$open-pr`, `$update-branch`, `$mark-ready`, `$comment`. |
+| `wait-for` | a **wait**: `$pr-merged`, `$pr-comments-resolved` (§5). |
 | `ask` | an **approval**: `$owner`, the only approver in v1. |
 | `requires` | a list of goal names: order only. A goal is blocked until every goal it requires holds. |
 | `redo-when` | one or a list of `$change`, `$files`, `$main`, `$branch` and goal names: when the goal stops counting (§5). Each verb allows only some; where the verb has a default (its one answer, or nothing for the verbs §5 marks so) the field may be left out and means that default. |
@@ -181,12 +181,12 @@ goals:
   tests:          { run: tests, requires: [code], if-fails: code }
   review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
   description:    { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
-  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
-  up-to-date:     { act: update-branch, requires: [pr], if-fails: code }
-  comments:       { wait-for: pr-comments-resolved, requires: [pr], if-fails: code }
+  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+  up-to-date:     { act: $update-branch, requires: [pr], if-fails: code }
+  comments:       { wait-for: $pr-comments-resolved, requires: [pr], if-fails: code }
   ready-approved: { ask: $owner, requires: [pr], redo-when: $change }
-  ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }
-  merged:         { wait-for: pr-merged, requires: [ready] }
+  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments] }
+  merged:         { wait-for: $pr-merged, requires: [ready] }
 done: [merged]
 limits: { rework: 2, time: 60m, wait: 3d }
 ```
@@ -199,12 +199,12 @@ goals:
   tests:          { run: tests, requires: [code], if-fails: code }
   review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
   description:    { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
-  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
-  up-to-date:     { act: update-branch, requires: [pr], if-fails: code }
-  comments:       { wait-for: pr-comments-resolved, requires: [pr], if-fails: code }
+  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+  up-to-date:     { act: $update-branch, requires: [pr], if-fails: code }
+  comments:       { wait-for: $pr-comments-resolved, requires: [pr], if-fails: code }
   ready-approved: { ask: $owner, requires: [pr], redo-when: $change }
-  ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }
-  merged:         { wait-for: pr-merged, requires: [ready] }
+  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments] }
+  merged:         { wait-for: $pr-merged, requires: [ready] }
 done: [merged]
 limits: { rework: 1, time: 30m, wait: 3d }
 ```
@@ -214,7 +214,7 @@ policy: triage
 starts: { issue: { unlabelled: true } }
 goals:
   answer:  { make: comment.md, by: writer }
-  comment: { act: comment, requires: [answer], redo-when: answer }
+  comment: { act: $comment, requires: [answer], redo-when: answer }
 done: [comment]
 limits: { rework: 0, time: 30m }
 ```
@@ -243,7 +243,7 @@ A home policy with a built-in's name replaces it whole, for every issue that sta
 
 ```yaml
   migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: "the owner reads the story's database migrations, if any, before the PR is marked ready" }
-  ready:              { act: mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
+  ready:              { act: $mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
 limits: { rework: 1, time: 60m, wait: 3d }
 ```
 
@@ -257,8 +257,8 @@ Each entry is a module with a fixed interface. Adding one changes neither the de
 |---|---|---|---|
 | `starts` | — | `issue` | params; the issue id; what it watches |
 | check | `run:` | any name in `repo.yaml` `checks` | (the command is repo config) |
-| action | `act:` | `open-pr`, `update-branch`, `mark-ready`, `comment` | params schema; key; replay lookup; its `redo-when:` rule and default (below); its version (its receipt); whether it touches the worktree; optionally an undo: the effect that takes its own back, with its replay lookup (§7.4; in v1 only `mark-ready`'s) |
-| wait | `wait-for:` | `pr-merged`, `pr-comments-resolved` | what it watches; how a value maps to holds, failed or pending (`pr-merged`: pending until merged; `pr-comments-resolved`: failed while a comment is open) |
+| action | `act:` | `$open-pr`, `$update-branch`, `$mark-ready`, `$comment` | params schema; key; replay lookup; its `redo-when:` rule and default (below); its version (its receipt); whether it touches the worktree; optionally an undo: the effect that takes its own back, with its replay lookup (§7.4; in v1 only `mark-ready`'s) |
+| wait | `wait-for:` | `$pr-merged`, `$pr-comments-resolved` | what it watches; how a value maps to holds, failed or pending (`pr-merged`: pending until merged; `pr-comments-resolved`: failed while a comment is open) |
 
 **What an AI goal makes.** Each of the three is a module too (its shape, the Outputs text the brief gives for it (§10.2), how `end ok` checks it (pure, with IO only where git must answer), its evidence rule and journal entries); a policy names them only by these words.
 
@@ -301,10 +301,10 @@ The code's versions are read from the branch, whoever moved it: a `make: $code` 
 | Goal | `redo-when:` may be | Left out |
 |---|---|---|
 | `run:` | exactly `[$files]` | `[$files]` |
-| `act: update-branch` | exactly `[$main, $files]` | `[$main, $files]` |
-| `act: open-pr` | `$branch`, plus at most one file goal (its first file is the PR body) | `[$branch]` |
-| `act: comment` | exactly one file goal (its first file is the text posted) | refused |
-| `act: mark-ready` | goal names only, or nothing (then it is recorded at no version, ruling R14) | nothing |
+| `act: $update-branch` | exactly `[$main, $files]` | `[$main, $files]` |
+| `act: $open-pr` | `$branch`, plus at most one file goal (its first file is the PR body) | `[$branch]` |
+| `act: $comment` | exactly one file goal (its first file is the text posted) | refused |
+| `act: $mark-ready` | goal names only, or nothing (then it is recorded at no version, ruling R14) | nothing |
 | `wait-for:` | nothing | nothing |
 | `ask:` | `$change` and/or file goals; `$files` refused (an approval is of a change or a text) | refused |
 | `make: $findings` | exactly `[$change]` | `[$change]` |
@@ -658,7 +658,7 @@ A hook that fails lets the call through (Claude Code's rule): the Stop hook allo
 | `flaiwheel approve <issue> <goal> [--note]` | `decided approve` for a waiting goal (or `escalation`) |
 | `flaiwheel reject <issue> <goal> --note` | `decided reject` |
 | `flaiwheel answer <issue> <text>` | `answered` |
-| `flaiwheel policy explain <policy>` | the policy's graph in graph order, one row per goal: `#`, `goal`, `does` (the verb and its value: `make <what> by <executor as written>`, `run <check>`, `act <action>`, `wait-for <entry>`, `ask $owner`), `requires`, `redo-when` (the effective value, a default included), `notes` (`if-fails <goal>`, `people last: after <goals>`, `wait <limit>` for a wait without `if-fails:`, `skills: <names>`, separated by `; `); a goal's `description:` on the row under it, from the `does` column; then `done`, the limits, and what the policy wakes on. Each column is as wide as its longest cell, the header's included, plus two spaces; trailing spaces are trimmed (GOLDENS 15) |
+| `flaiwheel policy explain <policy>` | the policy's graph in graph order, one row per goal: `#`, `goal`, `does` (the verb and its value: `make <what> by <executor as written>`, `run <check>`, `act $<action>`, `wait-for $<entry>`, `ask $owner`), `requires`, `redo-when` (the effective value, a default included), `notes` (`if-fails <goal>`, `people last: after <goals>`, `wait <limit>` for a wait without `if-fails:`, `skills: <names>`, separated by `; `); a goal's `description:` on the row under it, from the `does` column; then `done`, the limits, and what the policy wakes on. Each column is as wide as its longest cell, the header's included, plus two spaces; trailing spaces are trimmed (GOLDENS 15) |
 | `flaiwheel policy match <issue>` | which policy wins and why |
 | `flaiwheel policy check` | the load checks of §4.2 as a report, and a warning with a diff for each copy whose built-in changed (§4.4) |
 | `flaiwheel policy migrate <issue>` | pin the current graph |

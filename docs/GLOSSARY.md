@@ -1,5 +1,7 @@
 # flaiwheel in plain words
 
+Writing a policy: [POLICIES.md](POLICIES.md) lists the grammar, every `$` word and recipes.
+
 One page to read before [SPEC.md](SPEC.md). SPEC §2 is the exact list of words; this page explains them. Where the two differ, SPEC wins.
 
 ## Ten core words
@@ -96,5 +98,5 @@ The copy's first line says which flaiwheel it came from. When a later flaiwheel 
 
 ```yaml
   migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: "the owner reads the story's database migrations, if any, before the PR is marked ready" }
-  ready:              { act: mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
+  ready:              { act: $mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
 ```

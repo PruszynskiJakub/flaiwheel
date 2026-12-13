@@ -6,7 +6,7 @@
     {"owner":["approve","issue-1","spec-approved"]},
     {"tick":1},
     {"tick":2},
-    {"edit": {"path": ".flaiwheel/policies/story.yaml", "content": {"copy": "story", "replace": {"  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }": "  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }\n  second-review:  { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }", "  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }": "  pr:             { act: open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }"}}}},
+    {"edit": {"path": ".flaiwheel/policies/story.yaml", "content": {"copy": "story", "replace": {"  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }": "  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }\n  second-review:  { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }", "  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }": "  pr:             { act: $open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }"}}}},
     {"tick":1},
     {"fact":"journal","count":29,"note":"the tick after the edit changed nothing (the pin held)"},
     {"owner":["status","issue-1"]},

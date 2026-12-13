@@ -377,7 +377,7 @@ Assertions: exactly one forge PR; the crash did not count as rework (rework 0 of
 
 `.flaiwheel/policies/story.yaml`, a copy of `story` whose `pr` line is:
 ```yaml
-  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [INTERNAL-ONLY] } }
+  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [INTERNAL-ONLY] } }
 ```
 The first coder also commits `notes.txt` containing `INTERNAL-ONLY`; the second (`code` run 2) removes it and runs no check.
 
@@ -779,7 +779,7 @@ Assertions: status shows rework 0 of 2; the writer's brief carries the owner's n
 The home copies the built-in `story` with `flaiwheel policy copy`, then edits the copy: an approval asked on every story, written after `ready-approved`, and `ready` requiring it. The lines of `.flaiwheel/policies/story.yaml` that differ from the copy as written:
 ```yaml
   migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: "the owner reads the story's database migrations, if any, before the PR is marked ready" }
-  ready:              { act: mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
+  ready:              { act: $mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
 ```
 The scripts are the shared ones: the coder commits only `ok.txt`, no migration.
 
@@ -796,21 +796,21 @@ refused: .flaiwheel/policies/story.yaml exists
 $ flaiwheel policy explain story
 story (13 goals) from .flaiwheel/policies/story.yaml, a copy of built-in story
 
- #  goal                does                           requires                                                  redo-when             notes
- 1  spec                make spec.md by writer                                                                                         skills: flaiwheel-spec
- 2  spec-approved       ask $owner                     spec                                                      spec
- 3  code                make $code by coder            spec-approved                                             spec-approved         skills: flaiwheel-build
- 4  tests               run tests                      code                                                      $files                if-fails code
- 5  review              make $findings by reviewer     tests                                                     $change               if-fails code; skills: flaiwheel-review
- 6  description         make pr.md by writer           review                                                    $change               skills: flaiwheel-pr
- 7  pr                  act open-pr                    description                                               description, $branch  if-fails code
- 8  up-to-date          act update-branch              pr                                                        $main, $files         if-fails code
- 9  comments            wait-for pr-comments-resolved  pr                                                                              if-fails code
-10  ready-approved      ask $owner                     pr                                                        $change               people last: after tests, review, description
-11  migration-approved  ask $owner                     code                                                      $change               people last: after tests, review, description
+ #  goal                does                            requires                                                  redo-when             notes
+ 1  spec                make spec.md by writer                                                                                          skills: flaiwheel-spec
+ 2  spec-approved       ask $owner                      spec                                                      spec
+ 3  code                make $code by coder             spec-approved                                             spec-approved         skills: flaiwheel-build
+ 4  tests               run tests                       code                                                      $files                if-fails code
+ 5  review              make $findings by reviewer      tests                                                     $change               if-fails code; skills: flaiwheel-review
+ 6  description         make pr.md by writer            review                                                    $change               skills: flaiwheel-pr
+ 7  pr                  act $open-pr                    description                                               description, $branch  if-fails code
+ 8  up-to-date          act $update-branch              pr                                                        $main, $files         if-fails code
+ 9  comments            wait-for $pr-comments-resolved  pr                                                                              if-fails code
+10  ready-approved      ask $owner                      pr                                                        $change               people last: after tests, review, description
+11  migration-approved  ask $owner                      code                                                      $change               people last: after tests, review, description
                         the owner reads the story's database migrations, if any, before the PR is marked ready
-12  ready               act mark-ready                 ready-approved, up-to-date, comments, migration-approved
-13  merged              wait-for pr-merged             ready                                                                           wait 3d
+12  ready               act $mark-ready                 ready-approved, up-to-date, comments, migration-approved
+13  merged              wait-for $pr-merged             ready                                                                           wait 3d
 
 done: merged · limits: rework 2, time 60m, wait 3d
 wakes: tracker issue, base main, branch story/<issue>, forge PR comments, forge PR merged
@@ -892,7 +892,7 @@ Assertions:
 Mid-flight, the runner adds `.flaiwheel/policies/story.yaml`, a copy of `story` with a second review before `pr`; the lines that differ, `second-review` written after `review`:
 ```yaml
   second-review:  { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }
-  pr:             { act: open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }
+  pr:             { act: $open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }
 ```
 `agents.json` for `second-review`: run 1 writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` and ends ok.
 

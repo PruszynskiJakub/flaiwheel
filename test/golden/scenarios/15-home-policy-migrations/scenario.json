@@ -34,7 +34,7 @@
           "copy": "story",
           "replace": {
             "  ready-approved: { ask: $owner, requires: [pr], redo-when: $change }": "  ready-approved: { ask: $owner, requires: [pr], redo-when: $change }\n  migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: \"the owner reads the story's database migrations, if any, before the PR is marked ready\" }",
-            "  ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }": "  ready:              { act: mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }"
+            "  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments] }": "  ready:              { act: $mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }"
           }
         }
       }
