@@ -1,6 +1,7 @@
 /**
  * The release shape (owner ruling R13): the npm package `@pruszynskijakub/flaiwheel` on GitHub Packages, shipping
- * the TS source with a bun bin, published by the release workflow on a `v*` tag that equals the package version.
+ * the TS source with a bun bin, published by the release workflow on a `v*` tag that equals the package version, or on
+ * a push to main whose package.json version is not tagged yet, tagged after the publish.
  * Reads repo files only; no IO beyond that, so it lives in test/unit.
  */
 import { describe, expect, test } from "bun:test";
@@ -70,5 +71,18 @@ describe("release workflow", () => {
     expect(tests).toBeGreaterThan(check);
     expect(publish).toBeGreaterThan(tests);
     expect(wf).toContain("NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}");
+  });
+
+  test("on a push to main that changes package.json, releases an untagged version and tags it after publishing", () => {
+    expect(wf).toMatch(/branches:\s*\[\s*main\s*\]\s*\n\s*paths:\s*\[\s*package\.json\s*\]/);
+    expect(wf).toMatch(/contents:\s*write/);
+    const tagged = wf.indexOf('git ls-remote --tags origin "refs/tags/v${version}"');
+    const e2e = wf.indexOf("bun run test:e2e");
+    const publish = wf.indexOf("npm publish");
+    const push = wf.indexOf('git push origin "v${{ steps.v.outputs.version }}"');
+    expect(tagged).toBeGreaterThan(-1);
+    expect(e2e).toBeGreaterThan(tagged);
+    expect(publish).toBeGreaterThan(e2e);
+    expect(push).toBeGreaterThan(publish);
   });
 });

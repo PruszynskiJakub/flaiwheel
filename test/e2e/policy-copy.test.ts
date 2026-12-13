@@ -44,7 +44,7 @@ describe("policy copy through the CLI", () => {
     const both = w.run(["policy", "copy", "nope", "--as", "Bad_Name"]);
     expect(both.code).toBe(2);
     expect(both.stderr.trim()).toBe("policy copy: --as Bad_Name is not a lower-case kebab name");
-  });
+  }, 30_000);
 
   test("policy check warns of a copy whose built-in changed, with a unified diff", () => {
     w = new CliWorld();

@@ -23,7 +23,7 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 
 ## Operating
 
-- [release.md](release.md): how a maintainer releases flaiwheel to GitHub Packages (ruling R13).
+- [release.md](release.md): how flaiwheel is released to GitHub Packages (ruling R13): the home's `release` policy, the workflow that publishes and tags on a version change on main, and releasing by hand.
 
 ## Explorations (open proposals, not in v1)
 
