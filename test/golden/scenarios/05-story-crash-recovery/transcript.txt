@@ -33,10 +33,10 @@ issue-1:26 runtime evidence description ok · text H2 (issue-1-r5)
 $ flaiwheel journal issue-1
 …
 issue-1:26 runtime evidence description ok · text H2 (issue-1-r5)
-issue-1:27 runtime door.requested open-pr issue-1/pr/1
+issue-1:27 runtime action.requested open-pr issue-1/pr/1
 
 $ flaiwheel tick
-issue-1:28 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)
+issue-1:28 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)
 …  comments, up-to-date, waiting ready-approved · diff D1
 
 $ flaiwheel tick

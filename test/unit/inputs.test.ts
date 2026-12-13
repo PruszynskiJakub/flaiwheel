@@ -31,7 +31,7 @@ const SHA = (c: string) => c.repeat(40);
 function stateFor(policy: string, goalName: string, over: Partial<RunState> = {}, graph: FlatGraph = graphOf(load(), policy)): RunState {
   const goal = graph.goals.find((g) => g.name === goalName)!;
   const run = over.run ?? "issue-1-r1";
-  const workspace = goal.delivers?.commits ? "worktree" : "copy";
+  const workspace = goal.make?.includes("$code") ? "worktree" : "copy";
   const code = readsCode(graph, goal);
   return {
     issue: "issue-1",
@@ -82,10 +82,18 @@ describe("inputs: which files are written for which run", () => {
     expect(inputFiles(stateFor("story", "review"))["findings.md"]).toContain("None is open.");
   });
 
-  test("findings.md for another run only while a blocking finding is open", () => {
+  test("findings.md for another run while any finding, blocking or note, is open", () => {
     const note = { fid: "F1", blocking: false, title: "a note", diff: SHA("d") };
-    expect(hasFindings(stateFor("story", "description", { findings: [note] }))).toBe(false);
+    expect(hasFindings(stateFor("story", "description", { findings: [note] }))).toBe(true);
     expect(hasFindings(stateFor("story", "code", { findings: [{ ...note, blocking: true }] }))).toBe(true);
+    expect(hasFindings(stateFor("story", "description"))).toBe(false);
+  });
+
+  test("a description run with one open note gets findings.md listing it; with none open, no findings.md", () => {
+    const note = { fid: "F2", blocking: false, title: "README.md: slugify is not mentioned", diff: SHA("d"), run: "issue-1-r3" };
+    const f = inputFiles(stateFor("story", "description", { findings: [note] }))["findings.md"];
+    expect(f).toContain(`- F2 (note), raised by issue-1-r3 at diff ${SHA("d")}:\n  README.md: slugify is not mentioned\n`);
+    expect(names(stateFor("story", "description"))).not.toContain("findings.md");
   });
 
   test("rework.md for a round with a cause, answers.md with questions, do.md past 600 bytes", () => {
@@ -141,6 +149,15 @@ describe("inputs: content", () => {
     expect(f["status.md"]).toContain('story issue-1  "Add ok file"');
   });
 
+  test("repo.md shows the setup command beside the checks; nothing when there is none (ruling R19)", () => {
+    const plain = inputFiles(stateFor("story", "code"))["repo.md"]!;
+    expect(plain).not.toContain("setup");
+    const s = stateFor("story", "code");
+    const f = inputFiles({ ...s, repo: { ...s.repo, setup: "bun install --frozen-lockfile" } })["repo.md"]!;
+    expect(f).toContain("- setup, run first in every tree (yours too): `bun install --frozen-lockfile`\n- tests: `sh test.sh`");
+    expect(f.replace("- setup, run first in every tree (yours too): `bun install --frozen-lockfile`\n", "")).toBe(plain);
+  });
+
   test("a review's rework.md names the PR comment behind the rework, in full with its author", () => {
     const c1 = commentCause("1", { id: "c1", author: "alice", text: "Please also check for a trailing newline.\nThanks." });
     const f = inputFiles(stateFor("story", "review", { run: "issue-1-r6", reReview: { run: "issue-1-r5", causes: [c1] } }))["rework.md"]!;
@@ -169,10 +186,10 @@ describe("inputs: content", () => {
     expect(long.line.endsWith("…")).toBe(true);
   });
 
-  test("a rejection's note and a door's whole result are in rework.md", () => {
-    const door = { line: "- door open-pr failed: x", section: "## The door `open-pr` failed\n\nIts whole result:\n\n~~~json\n{}\n~~~", label: "door open-pr" };
-    const f = inputFiles(stateFor("story", "code", { causes: [door] }))["rework.md"]!;
-    expect(f).toContain("## The door `open-pr` failed");
+  test("a rejection's note and an action's whole result are in rework.md", () => {
+    const action = { line: "- action open-pr failed: x", section: "## The action `open-pr` failed\n\nIts whole result:\n\n~~~json\n{}\n~~~", label: "action open-pr" };
+    const f = inputFiles(stateFor("story", "code", { causes: [action] }))["rework.md"]!;
+    expect(f).toContain("## The action `open-pr` failed");
   });
 });
 
@@ -194,6 +211,15 @@ describe("inputs: the check log", () => {
     expect(c.section).toContain("Its whole log: /state/logs/issue-1-tests-1.log");
     expect(c.section).toContain("~~~\nok\nFAIL: ok.txt missing\n~~~");
     expect(c.line).toBe(`- check tests failed at tree ${"e".repeat(12)}: tests failed (exit 1); log tail in rework.md`);
+    expect(c.label).toBe("check tests");
+  });
+
+  test("a check whose setup failed reads `check <name> at <tree>: setup failed` (ruling R19)", () => {
+    const why = "setup failed (exit 4); tests not run";
+    const c = checkCause("tests", SHA("e"), why, "/state/logs/issue-1-tests-1.log", `installing\n${why}\n`, { setupFailed: true });
+    expect(c.section).toStartWith(`## check tests at ${SHA("e")}: setup failed\n\n${why}`);
+    expect(c.section).toContain("Its whole log: /state/logs/issue-1-tests-1.log");
+    expect(c.line).toBe(`- check tests at ${"e".repeat(12)}: setup failed (exit 4); tests not run; log tail in rework.md`);
     expect(c.label).toBe("check tests");
   });
 });

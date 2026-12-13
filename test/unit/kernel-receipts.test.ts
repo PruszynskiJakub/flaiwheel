@@ -1,42 +1,43 @@
 /**
- * Versions (SPEC §5): a door's receipt id is its module's declaration, never a door name in the kernel; what each
- * keyword and delivered key makes and how it reads its `on:` targets.
+ * Versions (SPEC §5): an action's receipt id is its module's declaration, never an action name in the kernel; what
+ * each kind of goal makes; what each `redo-when:` target records.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { receiptId, rulesOf } from "../../src/kernel/index.ts";
+import { currentVersions, makesOfGoal, readHistory, receiptId, versionKeyText, type Made } from "../../src/kernel/index.ts";
 import type { FlatGoal } from "../../src/schema/index.ts";
-import { DOORS, type DoorModule } from "../../src/vocab/index.ts";
+import { ACTIONS, type ActionModule } from "../../src/vocab/index.ts";
+import { Sim, storyGraph } from "../helpers/kernel-sim.ts";
 
-const held = { id: "J7", versions: { head: "C1", base: "B1", tree: "T1" } };
+const held = { id: "J7", versions: { $branch: "C1", $main: "B1", $files: "T1" } };
 
-describe("receipt ids come from the door's declaration", () => {
-  // SPEC §5: open-pr the head commit it pushed; update-branch the base it merged; the others their door.finished
+describe("receipt ids come from the action's declaration", () => {
+  // SPEC §5: open-pr the head commit it pushed; update-branch the base it merged; the others their action.finished
   const table: [string, string][] = [
     ["open-pr", "C1"],
     ["update-branch", "B1"],
     ["mark-ready", "J7"],
     ["comment", "J7"],
   ];
-  for (const [door, id] of table) {
-    test(`${door} -> ${id}`, () => {
-      expect(receiptId(DOORS[door], held)).toBe(id);
+  for (const [action, id] of table) {
+    test(`${action} -> ${id}`, () => {
+      expect(receiptId(ACTIONS[action], held)).toBe(id);
     });
   }
 
-  test("every registered door is in the table", () => {
-    expect(Object.keys(DOORS).sort()).toEqual(table.map(([d]) => d).sort());
+  test("every registered action is in the table", () => {
+    expect(Object.keys(ACTIONS).sort()).toEqual(table.map(([d]) => d).sort());
   });
 
-  test("a door declaring a version key reads that key", () => {
-    const tree: Pick<DoorModule, "receiptVersion"> = { receiptVersion: "head" };
-    expect(receiptId(tree, { id: "J1", versions: { head: "H9" } })).toBe("H9");
+  test("an action declaring a version key reads that key", () => {
+    const tree: Pick<ActionModule, "receiptVersion"> = { receiptVersion: "$branch" };
+    expect(receiptId(tree, { id: "J1", versions: { $branch: "H9" } })).toBe("H9");
   });
 
   test("a declared key with no version falls back to the entry id", () => {
-    expect(receiptId(DOORS["open-pr"], { id: "J2", versions: { base: "B1" } })).toBe("J2");
-    expect(receiptId(DOORS["update-branch"], { id: "J3" })).toBe("J3");
+    expect(receiptId(ACTIONS["open-pr"], { id: "J2", versions: { $main: "B1" } })).toBe("J2");
+    expect(receiptId(ACTIONS["update-branch"], { id: "J3" })).toBe("J3");
   });
 
   test("no declaration, or no module: the entry id", () => {
@@ -45,32 +46,55 @@ describe("receipt ids come from the door's declaration", () => {
   });
 });
 
-describe("what a goal makes and the version of its on: targets it records (SPEC §5, Versions)", () => {
-  const g = (x: Partial<FlatGoal> & Pick<FlatGoal, "keyword" | "target">): FlatGoal => ({ name: "g", on: [], needs: [], source: "test", ...x });
-  const table: [string, FlatGoal, string, Record<string, string>, string[]][] = [
-    ["commits", g({ keyword: "by", target: "coder", delivers: { commits: true } }), "code", { decision: "whole" }, []],
-    ["commits and files", g({ keyword: "by", target: "coder", delivers: { commits: true, files: ["notes.md"] } }), "code", { decision: "whole" }, []],
-    ["files only", g({ keyword: "by", target: "writer", delivers: { files: ["pr.md"] } }), "text", { code: "diff" }, []],
-    ["findings", g({ keyword: "by", target: "reviewer", delivers: { findings: true } }), "decision", { code: "diff" }, []],
-    ["findings and files", g({ keyword: "by", target: "reviewer", delivers: { findings: true, files: ["log.txt"] } }), "decision", { code: "diff" }, []],
-    ["check", g({ keyword: "check", target: "tests" }), "decision", { code: "tree" }, []],
-    ["approve", g({ keyword: "approve", target: "owner" }), "decision", { code: "diff", text: "hash" }, []],
-    ["open-pr", g({ keyword: "door", target: "open-pr" }), "receipt", { text: "hash" }, ["head"]],
-    ["update-branch", g({ keyword: "door", target: "update-branch" }), "receipt", { code: "tree" }, ["tree"]],
-    ["comment", g({ keyword: "door", target: "comment" }), "receipt", { text: "hash" }, []],
-    ["observe", g({ keyword: "observe", target: "pr-merged" }), "value", {}, []],
+describe("what a goal makes (SPEC §5, Versions)", () => {
+  const g = (x: Partial<FlatGoal> & Pick<FlatGoal, "kind" | "target">): FlatGoal => ({ name: "g", requires: [], redoWhen: [], ...x });
+  const table: [string, FlatGoal, string][] = [
+    ["$code", g({ kind: "ai", target: "coder", make: ["$code"] }), "code"],
+    ["$code and files", g({ kind: "ai", target: "coder", make: ["$code", "notes.md"] }), "code"],
+    ["files only", g({ kind: "ai", target: "writer", make: ["pr.md"] }), "text"],
+    ["$findings", g({ kind: "ai", target: "reviewer", make: ["$findings"] }), "decision"],
+    ["$findings and files", g({ kind: "ai", target: "reviewer", make: ["$findings", "log.txt"] }), "decision"],
+    ["check", g({ kind: "check", target: "tests" }), "decision"],
+    ["approval", g({ kind: "approval", target: "$owner" }), "decision"],
+    ["open-pr", g({ kind: "action", target: "open-pr" }), "receipt"],
+    ["update-branch", g({ kind: "action", target: "update-branch" }), "receipt"],
+    ["comment", g({ kind: "action", target: "comment" }), "receipt"],
+    ["wait", g({ kind: "wait", target: "pr-merged" }), "value"],
   ];
-  for (const [label, goal, makes, reads, implied] of table) {
+  for (const [label, goal, makes] of table) {
     test(label, () => {
-      const r = rulesOf(goal);
-      expect(r.makes).toBe(makes as never);
-      for (const [k, v] of Object.entries(reads)) expect(r.reads[k as keyof typeof r.reads]).toBe(v as never);
-      expect([...r.implied]).toEqual(implied as never);
+      expect(makesOfGoal(goal)).toBe(makes as never);
     });
   }
 });
 
-describe("src/kernel names no door", () => {
+describe("what each redo-when target records (SPEC §5)", () => {
+  function history(branch: Record<string, string | null> | undefined, base: string | undefined) {
+    const s = new Sim(storyGraph());
+    s.start();
+    if (base !== undefined) s.add("observed", "world", { name: "base", key: "main", value: base });
+    if (branch) s.add("observed", "world", { name: "branch", key: "story/issue-1", value: branch });
+    return readHistory(s.entries);
+  }
+  const made = (name: string): Made | undefined => (name === "spec" ? { makes: "text", whole: "H1" } : undefined);
+  const goal: FlatGoal = { name: "g", kind: "action", target: "mark-ready", requires: [], redoWhen: ["$change", "$files", "$main", "$branch", "spec"] };
+
+  test("$change the diff, $files the tree, $main the base, $branch the head, a goal its own version, keyed as written", () => {
+    const h = history({ diff: "D1", tree: "T1", head: "K1" }, "C0");
+    expect(currentVersions(goal, h, made)).toEqual({ versions: { $change: "D1", $files: "T1", $main: "C0", $branch: "K1", spec: "H1" }, missing: [] });
+  });
+
+  test("what has no version yet is missing: an empty diff has no $change (its tree is still $files), an unobserved base none", () => {
+    const h = history({ diff: null, tree: "T0", head: "K0" }, undefined);
+    expect(currentVersions(goal, h, () => undefined)).toEqual({ versions: { $files: "T0", $branch: "K0" }, missing: ["$change", "$main", "spec"] });
+  });
+
+  test("a stale reason names the code for $change and $files, base, branch, a goal by its name", () => {
+    expect(["$change", "$files", "$main", "$branch", "spec"].map(versionKeyText)).toEqual(["code", "code", "base", "branch", "spec"]);
+  });
+});
+
+describe("src/kernel names no action", () => {
   const KERNEL = resolve(import.meta.dir, "..", "..", "src", "kernel");
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((n) => {
@@ -83,10 +107,10 @@ describe("src/kernel names no door", () => {
     expect(files.length).toBeGreaterThan(0);
   });
 
-  for (const door of Object.keys(DOORS)) {
-    test(door, () => {
-      // as a string literal: a door name the kernel could compare a goal's target with
-      const re = new RegExp(`["'\`]${door}["'\`]`);
+  for (const action of Object.keys(ACTIONS)) {
+    test(action, () => {
+      // as a string literal: an action name the kernel could compare a goal's target with
+      const re = new RegExp(`["'\`]${action}["'\`]`);
       const hits = files.filter((f) => re.test(readFileSync(f, "utf8")));
       expect(hits).toEqual([]);
     });

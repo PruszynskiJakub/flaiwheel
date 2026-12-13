@@ -1,7 +1,7 @@
 /**
  * The local tracker (SPEC §3 `tracker: { kind: local, dir: issues }`): one JSON file per issue,
  * `<repo>/<dir>/<n>.json`, holding `{ title, body, labels, assignee, comments }`, each comment `{ author, text }`.
- * The number is the file name. Written only by the `comment` door and by tests (the world).
+ * The number is the file name. Written only by the `comment` action and by tests (the world).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,15 +1,14 @@
-/** Graph order (SPEC §4.2): a topological sort; ties go by declaration order. Pure. */
-import { depsOf } from "./work.ts";
+/** Graph order (SPEC §4.2): a topological sort over `requires`; ties go by declaration order. Pure. */
 
 export type OrderResult = { ok: true; order: string[] } | { ok: false; cycle: string[] };
 
-export function graphOrder(goals: ReadonlyMap<string, { on: readonly string[]; needs: readonly string[] }>): OrderResult {
+export function graphOrder(goals: ReadonlyMap<string, { requires: readonly string[] }>): OrderResult {
   const names = [...goals.keys()];
   const done = new Set<string>();
   const order: string[] = [];
   while (order.length < names.length) {
     const next = names.find(
-      (n) => !done.has(n) && depsOf(goals.get(n)!).every((d) => done.has(d) || !goals.has(d)),
+      (n) => !done.has(n) && goals.get(n)!.requires.every((d) => done.has(d) || !goals.has(d)),
     );
     if (next === undefined) return { ok: false, cycle: findCycle(goals, names.filter((n) => !done.has(n))) };
     done.add(next);
@@ -18,7 +17,7 @@ export function graphOrder(goals: ReadonlyMap<string, { on: readonly string[]; n
   return { ok: true, order };
 }
 
-function findCycle(goals: ReadonlyMap<string, { on: readonly string[]; needs: readonly string[] }>, left: string[]): string[] {
+function findCycle(goals: ReadonlyMap<string, { requires: readonly string[] }>, left: string[]): string[] {
   const inLeft = new Set(left);
   for (const start of left) {
     const path: string[] = [];
@@ -28,7 +27,7 @@ function findCycle(goals: ReadonlyMap<string, { on: readonly string[]; needs: re
       if (seen.has(n)) return null;
       seen.add(n);
       path.push(n);
-      for (const d of depsOf(goals.get(n)!)) {
+      for (const d of goals.get(n)!.requires) {
         if (!inLeft.has(d)) continue;
         const c = walk(d);
         if (c) return c;

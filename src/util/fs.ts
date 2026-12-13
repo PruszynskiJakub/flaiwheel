@@ -83,6 +83,10 @@ export interface RunPaths {
   inputs: string;
   /** `$FLAIWHEEL_OUT`: the run's delivered files (SPEC §10.1). */
   out: string;
+  /** `setup.log`: the output of repo.yaml's `setup:` before the run (ruling R19). */
+  setupLog: string;
+  /** `tmp/`: the run's `TMPDIR`, `TMP` and `TEMP`, made at launch and kept after the run; nothing in flaiwheel reads it. */
+  tmp: string;
 }
 
 /** Paths inside the state folder (SPEC §13). Every id is checked before it becomes part of a path. */
@@ -130,6 +134,8 @@ export function statePaths(root: string): StatePaths {
         shim: join(dir, "bin", "flaiwheel"),
         inputs: join(dir, "inputs"),
         out: join(dir, "out"),
+        setupLog: join(dir, "setup.log"),
+        tmp: join(dir, "tmp"),
       };
     },
     log: (who, check, n) => {

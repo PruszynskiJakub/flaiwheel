@@ -2,13 +2,14 @@
  * A check, IO half (SPEC §9): `sh -c <checks[name]>` in a fresh detached checkout of the commit at the branch head (with
  * the tree asked for; if the branch moved on, the newest commit with it), no hook of the home running, never in
  * a run's worktree or copy, with a time limit (10 minutes). The log goes to `logs/<run or issue>-<check>-<n>.log`,
- * capped at 64 KB (the tail is kept). Versions are keyed by the goal's `on:` targets, at the tree (`{ code: <tree> }`).
+ * capped at 64 KB (the tail is kept). Versions are its `redo-when:`, `$files`: the tree (`{ $files: <tree> }`).
  */
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { AppendInput } from "../journal/index.ts";
 import type { Json, Versions } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
+import { runSetup } from "../util/setup.ts";
 import { commitWithTree, uncommittedFiles, withCheckout } from "../util/worktree.ts";
 import { CHECK_ENV } from "./check.ts";
 import { storyBranch, type IssueContext } from "./context.io.ts";
@@ -30,14 +31,14 @@ export const CHECK_DROPPED_ENV = [
 export interface CheckRequest {
   check: string;
   goal: string;
-  /** The goal's `on:` targets; each is versioned at the tree. */
-  on: readonly string[];
   tree: string;
   /** The commit to check out; default: the story branch head when its tree is `tree`, else the newest commit with it. */
   commit?: string;
   /** Names the log: the asking run, else the issue. */
   logOwner: string;
   timeoutMs?: number;
+  /** repo.yaml's `setup:`'s own time limit (default 10 minutes, ruling R19). */
+  setupTimeoutMs?: number;
   /** A run's worktree: its uncommitted files are named in the reply, never checked (SPEC §9). */
   uncommittedIn?: string;
 }
@@ -45,7 +46,7 @@ export interface CheckRequest {
 export interface CheckResult {
   ok: boolean;
   versions: Versions;
-  detail: { summary: string; exit: number | null; tail: string; log: string; timedOut?: true };
+  detail: { summary: string; exit: number | null; tail: string; log: string; timedOut?: true; setup?: false };
   /** Uncommitted files of `uncommittedIn`, not checked. */
   uncommitted: string[];
 }
@@ -99,13 +100,15 @@ function claimLog(ctx: IssueContext, owner: string, check: string): { log: strin
 /**
  * The env of a check. A check runs agent-written code, so it must never act as anyone: none of flaiwheel's state,
  * run or home variables, and `FLAIWHEEL_CHECK` set, which the CLI refuses for every command (src/runtime/authority.ts).
- * Without the marker, dropping the run would make its code the owner (SPEC §10.4).
+ * Without the marker, dropping the run would make its code the owner (SPEC §10.4). With `tmp`, `TMPDIR`, `TMP` and
+ * `TEMP` are set to it, over the caller's.
  */
-export function checkEnv(check: string, base: Record<string, string | undefined> = process.env): Record<string, string> {
+export function checkEnv(check: string, base: Record<string, string | undefined> = process.env, tmp?: string): Record<string, string> {
   const dropped = new Set<string>([...CHECK_DROPPED_ENV, "FLAIWHEEL_HOME"]);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) if (v !== undefined && !dropped.has(k)) env[k] = v;
   env[CHECK_ENV] = check;
+  if (tmp !== undefined) Object.assign(env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp });
   return env;
 }
 
@@ -122,8 +125,7 @@ function killGroup(pid: number | undefined): void {
 export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
   const cmd = ctx.config.checks[req.check];
   if (cmd === undefined) throw new Error(`no check named ${req.check} in repo.yaml`);
-  const versions: Versions = {};
-  for (const t of req.on) versions[t] = req.tree;
+  const versions: Versions = { $files: req.tree };
   const uncommitted = req.uncommittedIn ? uncommittedFiles(req.uncommittedIn) : [];
   const { log, fd } = claimLog(ctx, req.logOwner, req.check);
 
@@ -145,12 +147,26 @@ export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
   // the group leader's pid, written before the check's command starts: the CLI refuses owner commands from anything
   // inside a live check's group (src/runtime/confine.ts), whatever its env says
   const pidFile = join(container, `${basename(log, ".log")}.pid`);
+  // the check's own TMPDIR, beside its checkout in the container, made before setup and removed with the checkout
+  const tmp = join(container, `${basename(log, ".log")}.tmp`);
+  const env = checkEnv(req.check, process.env, tmp);
+  // repo.yaml's `setup:` first, in the same checkout, with the check's env and into the same log (ruling R19)
+  let setupFailed: string | undefined;
   const r = withCheckout(ctx.repo, join(container, basename(log, ".log")), commit, (dir) => {
     try {
+      ensureDir(tmp);
+      if (ctx.config.setup !== undefined) {
+        const s = runSetup({ dir, cmd: ctx.config.setup, env, fd, ...(req.setupTimeoutMs !== undefined ? { timeoutMs: req.setupTimeoutMs } : {}) });
+        if (!s.ok) {
+          setupFailed = `setup failed (${s.reason}); ${req.check} not run`;
+          writeFileSync(fd, `${setupFailed}\n`);
+          return undefined;
+        }
+      }
       // its own process group (detached), so the timeout and the cleanup kill grandchildren too
       const p = Bun.spawnSync(["sh", "-c", 'echo $$ > "$0" && exec sh -c "$1"', pidFile, cmd], {
         cwd: dir,
-        env: checkEnv(req.check),
+        env,
         stdin: "ignore",
         stdout: fd,
         stderr: fd,
@@ -163,12 +179,17 @@ export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
     } finally {
       closeSync(fd);
       rmSync(pidFile, { force: true });
+      rmSync(tmp, { recursive: true, force: true });
     }
   });
   try {
     rmdirSync(container);
   } catch {
     // another check still uses it
+  }
+  if (r === undefined) {
+    capLog(log);
+    return { ok: false, versions, uncommitted, detail: { summary: setupFailed!, exit: null, tail: tailOf(log), log, setup: false } };
   }
   const timedOut = r.exitedDueToTimeout === true;
   if (timedOut) writeFileSync(log, `\n[timed out after ${formatMs(timeoutMs)}]\n`, { flag: "a" });

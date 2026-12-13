@@ -1,6 +1,6 @@
 /**
- * Findings (SPEC §7.4): open blocking findings are those raised and not resolved on this issue, by any goal with
- * `findings: true`. Only `flaiwheel end ok` of such a goal's run writes either kind. Pure.
+ * Findings (SPEC §7.4): open blocking findings are those raised and not resolved on this issue, by any goal that
+ * makes `$findings`. Only `flaiwheel end ok` of such a goal's run writes either kind. Pure.
  */
 import type { EntryOf } from "../schema/index.ts";
 import type { History } from "./history.ts";

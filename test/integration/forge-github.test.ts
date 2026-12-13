@@ -1,20 +1,23 @@
 /**
  * The github forge (SPEC §8.2, rulings R10, R12) over the fake gh (test/helpers/fake-gh.ts): PRs opened as drafts with
  * the marker, keys and bodies rewritten keeping it, ready and back, the state GitHub gives, review threads as PR
- * comments, the world's side refused, reads cached per instance. Then the doors over it, as a tick crosses them.
+ * comments, the world's side refused, reads cached per instance. Then the actions over it, as a tick takes them.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRANCHES_PER_QUERY, GithubForge, parseMarker, withMarker } from "../../src/adapters/forge-github.ts";
 import { makeGh } from "../../src/adapters/gh.ts";
 import type { Entry, EntryOf, Json } from "../../src/schema/index.ts";
-import { IssueJournal, type DoorRequest, type DoorResult, type IssueContext } from "../../src/vocab/context.io.ts";
-import { DOOR_EFFECTS } from "../../src/vocab/doors/index.io.ts";
-import { readPrComments } from "../../src/vocab/observe/pr-comments-resolved.io.ts";
-import { readPrMerged } from "../../src/vocab/observe/pr-merged.io.ts";
+import { IssueJournal, type ActionRequest, type ActionResult, type IssueContext } from "../../src/vocab/context.io.ts";
+import { ACTION_EFFECTS } from "../../src/vocab/actions/index.io.ts";
+import { readPrComments } from "../../src/vocab/waits/pr-comments-resolved.io.ts";
+import { readPrMerged } from "../../src/vocab/waits/pr-merged.io.ts";
 import { fakeGh, fakePr, type FakeGh } from "../helpers/fake-gh.ts";
-import { makeDoorWorld, type DoorWorld } from "../helpers/git-repo.ts";
+import { makeActionWorld, type ActionWorld } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let fake: FakeGh;
 afterEach(() => {
@@ -316,29 +319,29 @@ describe("github forge (SPEC §8.2)", () => {
   });
 });
 
-// --- the doors over the github forge -------------------------------------------------------------------------
+// --- the actions over the github forge -------------------------------------------------------------------------
 
-let w: DoorWorld;
+let w: ActionWorld;
 
 /** The issue's context as a tick builds it: a fresh journal reader and a fresh github forge. */
 function ctxNow(): IssueContext {
   return { ...w.ctx, forge: forge(), journal: new IssueJournal(w.ctx.paths, w.ctx.issue, w.ctx.journal.clock) };
 }
 
-function finish(ctx: IssueContext, req: DoorRequest, requested: Entry, out: DoorResult, replayed: boolean): EntryOf<"door.finished"> {
-  const { door, goal, key } = req;
+function finish(ctx: IssueContext, req: ActionRequest, requested: Entry, out: ActionResult, replayed: boolean): EntryOf<"action.finished"> {
+  const { action, goal, key } = req;
   return ctx.journal.append("runtime", {
-    kind: "door.finished",
+    kind: "action.finished",
     cause: requested.seq,
-    data: { door, goal, key, ok: out.ok, result: out.result as Json, replayed, versions: out.versions },
-  }) as EntryOf<"door.finished">;
+    data: { action, goal, key, ok: out.ok, result: out.result as Json, replayed, versions: out.versions },
+  }) as EntryOf<"action.finished">;
 }
 
-/** A crossing as the runtime makes it: requested, the lookup, else the effect (then `afterEffect`), finished. */
-async function cross(req: DoorRequest, o: { afterEffect?: () => void; undo?: boolean } = {}): Promise<EntryOf<"door.finished">> {
+/** Taking an action as the runtime does it: requested, the lookup, else the effect (then `afterEffect`), finished. */
+async function take(req: ActionRequest, o: { afterEffect?: () => void; undo?: boolean } = {}): Promise<EntryOf<"action.finished">> {
   const ctx = ctxNow();
-  const requested = ctx.journal.append("runtime", { kind: "door.requested", data: { door: req.door, goal: req.goal, key: req.key, params: req.params } });
-  const fx = o.undo ? DOOR_EFFECTS[req.door]!.undo! : DOOR_EFFECTS[req.door]!;
+  const requested = ctx.journal.append("runtime", { kind: "action.requested", data: { action: req.action, goal: req.goal, key: req.key, params: req.params } });
+  const fx = o.undo ? ACTION_EFFECTS[req.action]!.undo! : ACTION_EFFECTS[req.action]!;
   let out = await fx.lookup(ctx, req);
   if (!out) {
     out = await fx.effect(ctx, req);
@@ -347,39 +350,39 @@ async function cross(req: DoorRequest, o: { afterEffect?: () => void; undo?: boo
   return finish(ctx, req, requested, out, false);
 }
 
-/** Finish every `door.requested` without a `door.finished`, in a new tick: the lookup first, else the effect. */
-async function replay(): Promise<EntryOf<"door.finished">[]> {
+/** Finish every `action.requested` without a `action.finished`, in a new tick: the lookup first, else the effect. */
+async function replay(): Promise<EntryOf<"action.finished">[]> {
   const ctx = ctxNow();
-  const done = new Set(ctx.journal.entries.filter((e) => e.kind === "door.finished").map((e) => (e as EntryOf<"door.finished">).data.key));
-  const out: EntryOf<"door.finished">[] = [];
+  const done = new Set(ctx.journal.entries.filter((e) => e.kind === "action.finished").map((e) => (e as EntryOf<"action.finished">).data.key));
+  const out: EntryOf<"action.finished">[] = [];
   for (const e of [...ctx.journal.entries]) {
-    if (e.kind !== "door.requested" || done.has(e.data.key)) continue;
-    const req: DoorRequest = { door: e.data.door, goal: e.data.goal, key: e.data.key, params: e.data.params, versions: {} };
-    const fx = /\/undo-[0-9]+$/.test(req.key) ? DOOR_EFFECTS[req.door]!.undo! : DOOR_EFFECTS[req.door]!;
+    if (e.kind !== "action.requested" || done.has(e.data.key)) continue;
+    const req: ActionRequest = { action: e.data.action, goal: e.data.goal, key: e.data.key, params: e.data.params, versions: {} };
+    const fx = /\/undo-[0-9]+$/.test(req.key) ? ACTION_EFFECTS[req.action]!.undo! : ACTION_EFFECTS[req.action]!;
     const r = (await fx.lookup(ctx, req)) ?? (await fx.effect(ctx, req));
     out.push(finish(ctx, req, e, r, true));
   }
   return out;
 }
 
-const openPr = (n: number): DoorRequest => ({ door: "open-pr", goal: "pr", key: `issue-1/pr/${n}`, params: {}, versions: {} });
-const ready = (n: number): DoorRequest => ({ door: "mark-ready", goal: "ready", key: `issue-1/ready/${n}`, params: {}, versions: {} });
-const undo = (n: number): DoorRequest => ({ door: "mark-ready", goal: "ready", key: `issue-1/ready/undo-${n}`, params: {}, versions: {} });
+const openPr = (n: number): ActionRequest => ({ action: "open-pr", goal: "pr", key: `issue-1/pr/${n}`, params: {}, versions: {} });
+const ready = (n: number): ActionRequest => ({ action: "mark-ready", goal: "ready", key: `issue-1/ready/${n}`, params: {}, versions: {} });
+const undo = (n: number): ActionRequest => ({ action: "mark-ready", goal: "ready", key: `issue-1/ready/undo-${n}`, params: {}, versions: {} });
 
 const crash = () => {
   throw new Error("killed after the effect");
 };
 
-describe("doors over the github forge (SPEC §8, §8.2)", () => {
+describe("actions over the github forge (SPEC §8, §8.2)", () => {
   beforeEach(() => {
     fake = fakeGh();
-    w = makeDoorWorld();
+    w = makeActionWorld();
   });
   afterEach(() => w.cleanup());
 
   test("open-pr pushes and opens one draft PR on GitHub; after a rework it pushes and keeps the PR; then 'already at'", async () => {
     const tree = w.build({ "ok.txt": "ok\n" });
-    const fin = await cross(openPr(1));
+    const fin = await take(openPr(1));
     expect(fin.data).toMatchObject({ ok: true, result: { summary: `PR #1 (draft) at ${tree}`, pr: 1, tree, opened: true } });
     expect(w.remote.tree("story/issue-1")).toBe(tree);
     const pr = fake.state().prs[0]!;
@@ -387,9 +390,9 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
     expect(pr.body).toBe("Closes #1.\n\nOpened by flaiwheel for issue-1.\n\n<!-- flaiwheel: issue=issue-1 keys=issue-1/pr/1 -->");
 
     const t2 = w.build({ "ok.txt": "ok\n", "b.txt": "b\n" }, "rework");
-    const again = await cross(openPr(2));
+    const again = await take(openPr(2));
     expect(again.data.result).toEqual({ summary: `pushed ${t2} to PR #1`, pr: 1, tree: t2 });
-    const same = await cross(openPr(3));
+    const same = await take(openPr(3));
     expect(same.data.result).toEqual({ summary: `PR #1 already at ${t2}`, pr: 1, tree: t2 });
     expect(fake.state().prs).toHaveLength(1);
     expect(forge().read(1)!.keys).toEqual(["issue-1/pr/1", "issue-1/pr/2"]);
@@ -397,7 +400,7 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
 
   test("open-pr replay after a crash between the effect and the journal: one PR, finished from what is on GitHub", async () => {
     w.build({ "ok.txt": "ok\n" });
-    await expect(cross(openPr(1), { afterEffect: crash })).rejects.toThrow("killed");
+    await expect(take(openPr(1), { afterEffect: crash })).rejects.toThrow("killed");
     const [rep] = await replay();
     expect(rep!.data).toMatchObject({ key: "issue-1/pr/1", ok: true, replayed: true, result: { pr: 1, opened: true } });
     expect(fake.state().prs).toHaveLength(1);
@@ -405,18 +408,18 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
 
   test("mark-ready and its undo: gh pr ready, --undo; replays find the PR ready or a draft", async () => {
     w.build({ "ok.txt": "ok\n" });
-    await cross(openPr(1));
-    const fin = await cross(ready(1));
+    await take(openPr(1));
+    const fin = await take(ready(1));
     expect(fin.data).toMatchObject({ ok: true, result: { summary: "PR #1 ready", pr: 1 } });
     expect(fake.state().prs[0]!.isDraft).toBe(false);
     // already ready: the lookup, no effect
-    await cross(ready(2), { afterEffect: crash });
-    const back = await cross(undo(1), { undo: true });
+    await take(ready(2), { afterEffect: crash });
+    const back = await take(undo(1), { undo: true });
     expect(back.data).toMatchObject({ ok: true, result: { summary: "PR #1 back to draft" } });
     expect(fake.state().prs[0]!.isDraft).toBe(true);
     expect(forge().read(1)!.keys).toEqual(["issue-1/pr/1", "issue-1/ready/1", "issue-1/ready/undo-1"]);
     // a crash right after marking ready: the replay records it without marking again
-    await expect(cross(ready(3), { afterEffect: crash })).rejects.toThrow("killed");
+    await expect(take(ready(3), { afterEffect: crash })).rejects.toThrow("killed");
     const n = fake.calls().filter((c) => c.args[1] === "ready").length;
     const [rep] = await replay();
     expect(rep!.data).toMatchObject({ key: "issue-1/ready/3", ok: true, replayed: true });
@@ -425,18 +428,18 @@ describe("doors over the github forge (SPEC §8, §8.2)", () => {
 
   test("mark-ready on a PR someone merged on GitHub fails; pr-merged observes the merge", async () => {
     w.build({ "ok.txt": "ok\n" });
-    await cross(openPr(1));
+    await take(openPr(1));
     fake.update((s) => {
       s.prs[0]!.state = "MERGED";
     });
-    const fin = await cross(ready(1));
+    const fin = await take(ready(1));
     expect(fin.data).toMatchObject({ ok: false, result: { error: "PR #1 is merged" } });
     expect(readPrMerged(ctxNow())).toMatchObject({ key: "1", value: "merged" });
   });
 
   test("pr-comments-resolved observes unresolved review threads, and none once resolved on GitHub", async () => {
     w.build({ "ok.txt": "ok\n" });
-    await cross(openPr(1));
+    await take(openPr(1));
     fake.update((s) => {
       s.prs[0]!.threads.push({ id: "PRRT_kwDOa1", isResolved: false, comments: [{ author: "bob", body: "rename it" }] });
       s.prs[0]!.comments.push({ author: "bob", body: "conversation, not read" });

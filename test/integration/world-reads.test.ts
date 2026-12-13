@@ -1,16 +1,19 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readBase, readBranch, recordObservation } from "../../src/runtime/world-reads.ts";
-import { OBSERVE_READERS } from "../../src/vocab/observe/index.io.ts";
-import { OBSERVATIONS } from "../../src/vocab/index.ts";
+import { WAIT_READERS } from "../../src/vocab/waits/index.io.ts";
+import { WAITS } from "../../src/vocab/index.ts";
 import { readIssue, listIssues } from "../../src/vocab/starts/issue.io.ts";
-import { DOOR_EFFECTS } from "../../src/vocab/doors/index.io.ts";
-import { DOORS } from "../../src/vocab/index.ts";
+import { ACTION_EFFECTS } from "../../src/vocab/actions/index.io.ts";
+import { ACTIONS } from "../../src/vocab/index.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRepo, issueBase, stateOf, statePathsFor } from "../../src/runtime/repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: World;
 beforeEach(() => (w = makeWorld()));
@@ -18,11 +21,11 @@ afterEach(() => w.cleanup());
 
 const openPr = () => w.forge.open({ issue: "issue-1", branch: "story/issue-1", base: "main", title: "Add ok file", body: "", key: "issue-1/pr/1" });
 
-test("every door has an effect and every observe module a reader", () => {
-  expect(Object.keys(DOOR_EFFECTS).sort()).toEqual(Object.keys(DOORS).sort());
-  expect(Object.keys(DOOR_EFFECTS)).toEqual(["open-pr", "update-branch", "mark-ready", "comment"]);
-  expect(Object.keys(OBSERVE_READERS).sort()).toEqual(Object.keys(OBSERVATIONS).sort());
-  expect(Object.keys(OBSERVE_READERS)).toEqual(["pr-merged", "pr-comments-resolved"]);
+test("every action has an effect and every wait a reader", () => {
+  expect(Object.keys(ACTION_EFFECTS).sort()).toEqual(Object.keys(ACTIONS).sort());
+  expect(Object.keys(ACTION_EFFECTS)).toEqual(["open-pr", "update-branch", "mark-ready", "comment"]);
+  expect(Object.keys(WAIT_READERS).sort()).toEqual(Object.keys(WAITS).sort());
+  expect(Object.keys(WAIT_READERS)).toEqual(["pr-merged", "pr-comments-resolved"]);
 });
 
 describe("issue", () => {
@@ -63,7 +66,7 @@ describe("base", () => {
 });
 
 describe("branch", () => {
-  test("no branch: nothing; an empty diff has a null id; then diff id, tree, head commit, changed paths and size", () => {
+  test("no branch: nothing; an empty diff has a null id; then diff id, tree and head commit", () => {
     expect(readBranch(w.ctx)).toBeUndefined();
     w.worktree();
     const empty = readBranch(w.ctx)!;
@@ -72,19 +75,16 @@ describe("branch", () => {
       diff: null,
       tree: git(["rev-parse", "main^{tree}"], { cwd: w.repo }),
       head: revParse(w.repo, "main"),
-      paths: [],
-      size: 0,
     });
     const tree = w.build({ "ok.txt": "ok\n", "migrations/001.sql": "create table x;\nselect 1;\n" });
     const v = readBranch(w.ctx)!.value as Record<string, unknown>;
     expect(v.diff).toMatch(/^[0-9a-f]{40}$/);
     expect(v.tree).toBe(tree);
     expect(v.head).toBe(w.branchHead());
-    expect(v.paths).toEqual(["migrations/001.sql", "ok.txt"]);
-    expect(v.size).toBe(3);
+    expect(Object.keys(v).sort()).toEqual(["diff", "head", "tree"]);
   });
 
-  test("measured against the base: a moved base merged into the branch keeps the diff and paths", () => {
+  test("measured against the base: a moved base merged into the branch keeps the diff", () => {
     w.build({ "ok.txt": "ok\n" });
     const before = readBranch(w.ctx)!.value as Record<string, unknown>;
     w.remote.commitOnBase("main", { "other.txt": "x" }, "base moves");
@@ -92,7 +92,6 @@ describe("branch", () => {
     git(["merge", "-q", "--no-edit", "refs/remotes/origin/main"], { cwd: w.worktree() });
     const after = readBranch(w.ctx)!.value as Record<string, unknown>;
     expect(after.diff).toBe(before.diff);
-    expect(after.paths).toEqual(["ok.txt"]);
     expect(after.tree).not.toBe(before.tree);
   });
 
@@ -109,17 +108,17 @@ describe("branch", () => {
 
 describe("pr-merged and pr-comments", () => {
   test("nothing before a PR; then the state and the open comments, keyed by PR number", () => {
-    expect(OBSERVE_READERS["pr-merged"]!(w.ctx)).toBeUndefined();
-    expect(OBSERVE_READERS["pr-comments-resolved"]!(w.ctx)).toBeUndefined();
+    expect(WAIT_READERS["pr-merged"]!(w.ctx)).toBeUndefined();
+    expect(WAIT_READERS["pr-comments-resolved"]!(w.ctx)).toBeUndefined();
     openPr();
-    expect(OBSERVE_READERS["pr-merged"]!(w.ctx)).toEqual({ name: "pr-merged", key: "1", value: "open" });
-    expect(OBSERVE_READERS["pr-comments-resolved"]!(w.ctx)).toEqual({ name: "pr-comments", key: "1", value: { open: [] } });
+    expect(WAIT_READERS["pr-merged"]!(w.ctx)).toEqual({ name: "pr-merged", key: "1", value: "open" });
+    expect(WAIT_READERS["pr-comments-resolved"]!(w.ctx)).toEqual({ name: "pr-comments", key: "1", value: { open: [] } });
     w.forge.comment(1, "please also check for a trailing newline");
     w.forge.comment(1, "nit");
     w.forge.resolve(1, "c2");
-    expect(OBSERVE_READERS["pr-comments-resolved"]!(w.ctx)!.value).toEqual({ open: ["c1"] });
+    expect(WAIT_READERS["pr-comments-resolved"]!(w.ctx)!.value).toEqual({ open: ["c1"] });
     w.forge.merge(1);
-    expect(OBSERVE_READERS["pr-merged"]!(w.ctx)!.value).toBe("merged");
+    expect(WAIT_READERS["pr-merged"]!(w.ctx)!.value).toBe("merged");
   });
 });
 
@@ -127,7 +126,7 @@ describe("observed only on change (SPEC §6)", () => {
   test("the same value twice writes once; a new value writes again; key order doesn't matter", () => {
     const head = w.ctx.journal.entries.length;
     openPr();
-    const sense = OBSERVE_READERS["pr-comments-resolved"]!;
+    const sense = WAIT_READERS["pr-comments-resolved"]!;
     expect(recordObservation(w.ctx, sense(w.ctx))?.data).toEqual({ name: "pr-comments", key: "1", value: { open: [] } });
     expect(recordObservation(w.ctx, sense(w.ctx))).toBeUndefined();
     w.forge.comment(1, "c");

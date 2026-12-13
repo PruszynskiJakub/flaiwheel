@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { authorize, callerOf, OWNER_COMMANDS, type Caller } from "../../src/runtime/authority.ts";
 
-const AGENT = ["brief", "status", "why", "check", "ask", "end"] as const;
+const AGENT = ["brief", "status", "why", "check", "question", "end"] as const;
 const owner: Caller = { kind: "owner" };
 const agent: Caller = { kind: "agent", run: "issue-1-r2" };
 const check: Caller = { kind: "check", check: "tests" };
@@ -66,7 +66,7 @@ describe("authorize", () => {
     expect(asked).toBe(1);
   });
 
-  test("no command that writes a finding or crosses a door is anyone's", () => {
+  test("no command that writes a finding or takes an action is anyone's", () => {
     for (const c of ["finding", "resolve", "outcome", "handoff", "news", "record", "open-pr", "merge"]) {
       expect(AGENT as readonly string[]).not.toContain(c);
       expect(OWNER_COMMANDS as readonly string[]).not.toContain(c);

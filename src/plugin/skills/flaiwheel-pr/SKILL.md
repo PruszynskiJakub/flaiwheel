@@ -22,6 +22,10 @@ The reviewer reads the body before the diff and should judge it in a minute. Wit
 
    - **<what the requirement says, in a few words>**: <what shows it holds>
 
+   ## Open notes
+
+   - <id>: <title> (raised at <diff>)
+
    ## Merge danger
 
    **Door:** <one-way or two-way>: <why, in one line>
@@ -33,8 +37,10 @@ The reviewer reads the body before the diff and should judge it in a minute. Wit
 
 **Evidence.** One entry per requirement of the spec, in its order, at most three lines each. Name a test and what it asserts in one line; a check that passed, by name. A requirement nothing shows, or that only a person can judge: say so and how to check it. Never claim what nobody observed.
 
+**Open notes.** Each open note in `findings.md`, one line each: id, title, the diff it was raised at. No open note: leave the section out.
+
 **Merge danger.** Two-way: a revert undoes it all. One-way: a revert leaves something behind (rewritten data, a published format or API others now read, deleted files). Say low risk when it is low.
 
 No title, issue link or `Closes` line: they are added under the body. No preamble, no list of files touched, no restating the spec.
 
-Done when: the body has the three sections, every claim traces to the diff, a test or a check, and the reviewer can judge it in a minute.
+Done when: the body has the three sections (and Open notes when any is open), every claim traces to the diff, a test or a check, and the reviewer can judge it in a minute.

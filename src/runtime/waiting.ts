@@ -3,7 +3,7 @@
  * open question and escalation, newest first, each with the command that answers it; then the waits on the world;
  * then the issues skipped as malformed. Empty when nothing waits.
  */
-import { goalStates, issuePhase, openEscalation, openQuestions, readHistory, type History } from "../kernel/index.ts";
+import { goalStates, issuePhase, openEscalation, openFindings, openQuestions, readHistory, type GoalState, type History } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import type { Entry } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
@@ -23,6 +23,14 @@ export function openQuestion(h: History): { run: string; question: string; seq: 
   return q && { run: q.run.run, question: q.asked.data.question, seq: q.asked.seq, at: q.asked.at };
 }
 
+/** Whether an `approve` goal waits for the owner: then the open notes are named beside it (issue #7). */
+export function ownerApprovalWaits(states: ReadonlyMap<string, GoalState>): boolean {
+  return [...states.values()].some((s) => s.goal.kind === "approval" && s.producing?.kind === "wait" && s.producing.who === "owner");
+}
+
+/** `1 open note`, `2 open notes`. */
+export const notesText = (notes: readonly string[]) => `${notes.length} open note${notes.length === 1 ? "" : "s"}`;
+
 export function waitingItems(issue: string, entries: readonly Entry[]): { owner: Item[]; world: Item[] } {
   const owner: Item[] = [];
   const world: Item[] = [];
@@ -37,12 +45,15 @@ export function waitingItems(issue: string, entries: readonly Entry[]): { owner:
   for (const q of openQuestions(h)) {
     owner.push({ at: Date.parse(q.asked.at), seq: q.asked.seq, text: `${issue} question from ${q.run.run}: ${JSON.stringify(q.asked.data.question)} -> flaiwheel answer ${issue} <text>` });
   }
+  const notes = openFindings(h).filter((f) => !f.data.blocking).map((f) => f.data.fid);
   for (const [name, s] of goalStates(entries, graph)) {
     if (s.producing?.kind !== "wait") continue;
     const w = h.waiting.get(name)?.at(-1);
     const v = w ? versionsText(entries, graph, name, w.data.versions) : "";
     const item = { at: Date.parse(s.producing.at), seq: s.producing.seq, text: `${issue} ${name}${v ? ` · ${v}` : ""}` };
-    if (s.producing.who === "owner") owner.push({ ...item, text: `${item.text} -> flaiwheel approve ${issue} ${name}` });
+    // an approval names the open notes, so the owner reads them before approving (issue #7)
+    const read = s.goal.kind === "approval" && notes.length > 0 ? ` · ${notesText(notes)}: flaiwheel status ${issue}` : "";
+    if (s.producing.who === "owner") owner.push({ ...item, text: `${item.text}${read} -> flaiwheel approve ${issue} ${name}` });
     else world.push(item);
   }
   return { owner, world };

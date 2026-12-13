@@ -11,11 +11,11 @@ issue-1:11 runtime run.started issue-1-r2 code by coder (scripted, worktree at T
   | commit "add ok.txt"
   | $ flaiwheel why pr
   |   pr: blocked
-  |     needs review: blocked
-  |       needs tests: blocked
-  |         on code: producing (your run, issue-1-r2)
-  |     on description: blocked
-  |   pr is a door: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.
+  |     requires description: blocked
+  |       requires review: blocked
+  |         requires tests: blocked
+  |           requires code: producing (your run, issue-1-r2)
+  |   pr is an action: flaiwheel opens it once these hold. Your part: commit, then `flaiwheel check tests`, then `flaiwheel end ok`.
   | $ flaiwheel check tests
   |   tests passed at T1 (…)
   | $ flaiwheel end ok

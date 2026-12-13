@@ -61,10 +61,10 @@ story issue-1  "Add ok file"
   code            ✓ coder issue-1-r2 · <sha> <sha>
   tests           ✓ tests at <sha>
   review          ▶ reviewer issue-1-r3 planned: due, never produced
-  description     ○ needs review
-  pr              ○ needs review
-  up-to-date      ○ needs pr
-  comments        ○ needs pr
-  ready-approved  ○ needs pr
-  ready           ○ needs ready-approved, up-to-date, comments
-  merged          ○ needs ready
+  description     ○ requires review
+  pr              ○ requires description
+  up-to-date      ○ requires pr
+  comments        ○ requires pr
+  ready-approved  ○ requires pr
+  ready           ○ requires ready-approved, up-to-date, comments
+  merged          ○ requires ready

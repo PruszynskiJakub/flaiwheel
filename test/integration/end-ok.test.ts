@@ -4,13 +4,17 @@
  * `findings.json` becomes `finding.raised` / `finding.resolved` (author the run, at the run's diff), then
  * `run.ended` carries each delivered file's sha256. A file the goal doesn't name is ignored.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentCommand } from "../../src/runtime/agent.ts";
+import { IssueJournal } from "../../src/runtime/context.ts";
 import { issueContext, openRuntime, type Runtime } from "../../src/runtime/repo.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let w: World;
 afterEach(() => w.cleanup());
@@ -53,7 +57,7 @@ describe("end ok refuses a missing or invalid delivered file, writing nothing", 
     test(`findings.json: ${name}`, () => {
       w = makeWorld();
       const rt = runtime();
-      const out = startRun(rt, 1, "review", "reviewer", "copy", { code: DIFF });
+      const out = startRun(rt, 1, "review", "reviewer", "copy", { $change: DIFF });
       if (content !== undefined) writeFileSync(join(out, "findings.json"), content);
       const before = kinds(rt);
       const r = end(rt, "issue-1-r1");
@@ -92,7 +96,7 @@ describe("end ok writes the finding entries, then run.ended", () => {
   test("raised in file order at the run's diff, numbered on; resolved; reply lines; then a second end is refused", () => {
     w = makeWorld();
     const rt = runtime();
-    let out = startRun(rt, 1, "review", "reviewer", "copy", { code: DIFF });
+    let out = startRun(rt, 1, "review", "reviewer", "copy", { $change: DIFF });
     const first = '{"raised": [{"title": "no newline", "blocking": true}, {"title": "naming", "blocking": false}], "resolved": []}';
     writeFileSync(join(out, "findings.json"), first);
     let r = end(rt, "issue-1-r1", "--note", "x");
@@ -108,7 +112,7 @@ describe("end ok writes the finding entries, then run.ended", () => {
     expect(end(rt, "issue-1-r1").code).toBe(3);
 
     const DIFF2 = "e".repeat(40);
-    out = startRun(rt, 2, "review", "reviewer", "copy", { code: DIFF2 });
+    out = startRun(rt, 2, "review", "reviewer", "copy", { $change: DIFF2 });
     const second = '{"raised": [{"title": "late", "blocking": true}], "resolved": ["F1", "F1"]}';
     writeFileSync(join(out, "findings.json"), second);
     r = end(rt, "issue-1-r2");
@@ -135,6 +139,76 @@ describe("end ok writes the finding entries, then run.ended", () => {
   });
 });
 
+/** Once, just before the `nth` append of `kind` by an agent: another writer appends (a tick), so that append conflicts. */
+function conflictBefore(kind: string, nth = 1): () => void {
+  const original = IssueJournal.prototype.append;
+  let seen = 0;
+  IssueJournal.prototype.append = function (this: IssueJournal, author, input) {
+    if (author.startsWith("agent:") && input.kind === kind && ++seen === nth) {
+      new IssueJournal(this.paths, this.issue, this.clock).append("world", { kind: "observed", data: { name: "probe", key: "x", value: 1 } });
+    }
+    return original.call(this, author, input);
+  };
+  return () => {
+    IssueJournal.prototype.append = original;
+  };
+}
+
+describe("end ok after a JournalConflict: each entry once, then run.ended", () => {
+  const ownEntries = (rt: Runtime, run: string) =>
+    issueContext(rt, "issue-1")
+      .journal.entries.filter((e) => e.run === run)
+      .map((e) => [e.kind, e.kind === "finding.raised" || e.kind === "finding.resolved" ? e.data.fid : e.kind === "run.ended" ? e.data.status : ""]);
+
+  test("a conflict on run.ended after a raise and a resolve: no finding twice, not refused", () => {
+    w = makeWorld();
+    const rt = runtime();
+    let out = startRun(rt, 1, "review", "reviewer", "copy", { $change: DIFF });
+    writeFileSync(join(out, "findings.json"), '{"raised": [{"title": "first", "blocking": true}], "resolved": []}');
+    expect(end(rt, "issue-1-r1").code).toBe(0);
+    out = startRun(rt, 2, "review", "reviewer", "copy", { $change: DIFF });
+    writeFileSync(join(out, "findings.json"), '{"raised": [{"title": "second", "blocking": true}], "resolved": ["F1"]}');
+    const restore = conflictBefore("run.ended");
+    let r;
+    try {
+      r = end(rt, "issue-1-r2");
+    } finally {
+      restore();
+    }
+    expect(r.err).toBeUndefined();
+    expect(r.code).toBe(0);
+    expect(ownEntries(rt, "issue-1-r2")).toEqual([
+      ["finding.raised", "F2"],
+      ["finding.resolved", "F1"],
+      ["run.ended", "ok"],
+    ]);
+    const ended = issueContext(rt, "issue-1").journal.entries.at(-1)!;
+    expect(r.out).toEqual([`raised F2 (blocking) at ${DIFF}`, `resolved F1 at ${DIFF}`, `ended ok (${ended.id})`]);
+  });
+
+  test("a conflict on the second of two finding appends: each finding once, in order, then run.ended", () => {
+    w = makeWorld();
+    const rt = runtime();
+    const out = startRun(rt, 1, "review", "reviewer", "copy", { $change: DIFF });
+    writeFileSync(join(out, "findings.json"), '{"raised": [{"title": "one", "blocking": true}, {"title": "two", "blocking": false}], "resolved": []}');
+    const restore = conflictBefore("finding.raised", 2);
+    let r;
+    try {
+      r = end(rt, "issue-1-r1");
+    } finally {
+      restore();
+    }
+    expect(r.code).toBe(0);
+    expect(ownEntries(rt, "issue-1-r1")).toEqual([
+      ["finding.raised", "F1"],
+      ["finding.raised", "F2"],
+      ["run.ended", "ok"],
+    ]);
+    const titles = issueContext(rt, "issue-1").journal.entries.flatMap((e) => (e.kind === "finding.raised" ? [e.data.title] : []));
+    expect(titles).toEqual(["one", "two"]);
+  });
+});
+
 describe("end waiting and stuck", () => {
   test("end waiting needs a question first; end stuck needs a note", () => {
     w = makeWorld();
@@ -143,11 +217,12 @@ describe("end waiting and stuck", () => {
     const before = kinds(rt);
     const waiting = agentCommand(rt, "issue-1-r1", "end", { positional: ["waiting"] });
     expect(waiting.code).toBe(3);
-    expect(waiting.err).toEqual(["refused: end waiting needs a question first: `flaiwheel ask <question>`"]);
+    expect(waiting.err).toEqual(["refused: end waiting needs a question first: `flaiwheel question <question>`"]);
     expect(agentCommand(rt, "issue-1-r1", "end", { positional: ["stuck"] }).code).toBe(2);
     expect(kinds(rt)).toEqual(before);
 
-    const asked = agentCommand(rt, "issue-1-r1", "ask", { positional: ["Which", "file?"] });
+
+    const asked = agentCommand(rt, "issue-1-r1", "question", { positional: ["Which", "file?"] });
     expect(asked.code).toBe(0);
     const r = agentCommand(rt, "issue-1-r1", "end", { positional: ["waiting"] });
     expect(r.code).toBe(0);

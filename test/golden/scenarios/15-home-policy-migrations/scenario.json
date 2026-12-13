@@ -1,25 +1,155 @@
 {
-  "description": "GOLDENS.md scenario 15, home-policy-migrations: a home policy adds an approval; people last; explain.",
-  "policies": {
-    "story.yaml": "policy: story\nextends: story\ngoals:\n  migration-approved: { approve: owner, on: code, if: paths(migrations/**) }\n  ready: { door: mark-ready, needs: [ready-approved, up-to-date, comments, migration-approved] }\n"
-  },
+  "description": "GOLDENS.md scenario 15, home-policy-migrations: a home copies story with policy copy and adds an approval asked on every story; people last; explain. The last step (policy check) is not in the paper's steps: it shows the paper's assertion that the edited copy gets no warning.",
   "steps": [
-    {"owner":["policy","explain","story","--paths","migrations/001.sql"]},
-    {"tick":1},
-    {"owner":["approve","issue-1","spec-approved"]},
-    {"tick":1},
-    {"tick":1},
-    {"fact":"journal","kind":"waiting","count":1,"note":"migration-approved not asked before the review and the PR body held: after the review only spec-approved was ever waited for"},
-    {"fact":"waiting-md","lacks":["migration-approved"],"note":"migration-approved not asked before the review and the PR body held"},
-    {"tick":1},
-    {"fact":"waiting-md","contains":["migration-approved","ready-approved"],"note":"waiting.md lists both approvals"},
-    {"owner":["approve","issue-1","migration-approved"]},
-    {"owner":["approve","issue-1","ready-approved"]},
-    {"tick":1},
-    {"owner":["policy","explain","story","--paths","src/x.ts"],"out":"explain-src.txt"},
-    {"fact":"runs","goals":["spec","code","review","description"]},
-    {"fact":"remote","files":["migrations/001.sql","ok.txt"],"note":"the coder also committed migrations/001.sql"},
-    {"fact":"prs","count":1,"states":["open"],"note":"one PR, marked ready, not merged"},
-    {"fact":"journal","kind":"door.requested","count":3,"note":"open-pr, update-branch, mark-ready"}
+    {
+      "owner": [
+        "policy",
+        "copy",
+        "story"
+      ]
+    },
+    {
+      "fact": "path",
+      "path": "<repo>/.flaiwheel/policies/story.yaml",
+      "copyOf": "story",
+      "note": "the copy is the header line, then the built-in story byte for byte"
+    },
+    {
+      "owner": [
+        "policy",
+        "copy",
+        "story"
+      ]
+    },
+    {
+      "fact": "path",
+      "path": "<repo>/.flaiwheel/policies/story.yaml",
+      "copyOf": "story",
+      "note": "the refused second copy left it unchanged"
+    },
+    {
+      "edit": {
+        "path": ".flaiwheel/policies/story.yaml",
+        "content": {
+          "copy": "story",
+          "replace": {
+            "  ready-approved: { ask: $owner, requires: [pr], redo-when: $change }": "  ready-approved: { ask: $owner, requires: [pr], redo-when: $change }\n  migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: \"the owner reads the story's database migrations, if any, before the PR is marked ready\" }",
+            "  ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }": "  ready:              { act: mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }"
+          }
+        }
+      }
+    },
+    {
+      "owner": [
+        "policy",
+        "explain",
+        "story"
+      ]
+    },
+    {
+      "tick": 1
+    },
+    {
+      "owner": [
+        "approve",
+        "issue-1",
+        "spec-approved"
+      ]
+    },
+    {
+      "tick": 1
+    },
+    {
+      "tick": 1
+    },
+    {
+      "fact": "journal",
+      "kind": "waiting",
+      "count": 1,
+      "note": "migration-approved not asked before the review and the PR body held: after the review only spec-approved was ever waited for"
+    },
+    {
+      "fact": "waiting-md",
+      "lacks": [
+        "migration-approved"
+      ],
+      "note": "migration-approved not asked before the review and the PR body held"
+    },
+    {
+      "tick": 1
+    },
+    {
+      "fact": "waiting-md",
+      "contains": [
+        "migration-approved",
+        "ready-approved"
+      ],
+      "note": "waiting.md lists both approvals after the fourth tick"
+    },
+    {
+      "owner": [
+        "status",
+        "issue-1"
+      ]
+    },
+    {
+      "owner": [
+        "approve",
+        "issue-1",
+        "migration-approved"
+      ]
+    },
+    {
+      "owner": [
+        "approve",
+        "issue-1",
+        "ready-approved"
+      ]
+    },
+    {
+      "tick": 1
+    },
+    {
+      "owner": [
+        "policy",
+        "check"
+      ]
+    },
+    {
+      "fact": "runs",
+      "goals": [
+        "spec",
+        "code",
+        "review",
+        "description"
+      ]
+    },
+    {
+      "fact": "remote",
+      "files": [
+        "ok.txt"
+      ],
+      "note": "migration-approved was asked on a story whose diff has no migration"
+    },
+    {
+      "fact": "prs",
+      "count": 1,
+      "states": [
+        "open"
+      ],
+      "note": "one PR, marked ready, not merged"
+    },
+    {
+      "fact": "journal",
+      "kind": "action.requested",
+      "count": 3,
+      "note": "open-pr, update-branch, mark-ready: ready taken once, after both approvals"
+    },
+    {
+      "fact": "journal",
+      "kind": "decided",
+      "count": 3,
+      "note": "spec-approved, migration-approved, ready-approved"
+    }
   ]
 }

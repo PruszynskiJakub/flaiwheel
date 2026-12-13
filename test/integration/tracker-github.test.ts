@@ -2,16 +2,19 @@
  * The github tracker (SPEC §3, §8.2, rulings R10, R11) over the fake gh (test/helpers/fake-gh.ts; never the real
  * GitHub API): only open issues assigned to the owner are listed, never a PR; `read` reads any issue by number;
  * malformed data is an error value, never fatal; reads are cached per instance and the instance's own comment drops
- * them; the comment door posts through `gh issue comment` and its replay finds the comment.
+ * them; the comment action posts through `gh issue comment` and its replay finds the comment.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { makeGh, type Gh } from "../../src/adapters/gh.ts";
 import { trackerOf } from "../../src/adapters/registry.ts";
 import { GithubTracker } from "../../src/adapters/tracker-github.ts";
-import type { DoorRequest, IssueContext } from "../../src/vocab/context.io.ts";
-import { commentEffect } from "../../src/vocab/doors/comment.io.ts";
+import type { ActionRequest, IssueContext } from "../../src/vocab/context.io.ts";
+import { commentEffect } from "../../src/vocab/actions/comment.io.ts";
 import { fakeGh, fakeIssue, type FakeGh } from "../helpers/fake-gh.ts";
-import { makeDoorWorld } from "../helpers/git-repo.ts";
+import { makeActionWorld } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 let fake: FakeGh;
 let t: GithubTracker;
@@ -204,14 +207,14 @@ describe("github tracker: comment (SPEC §8.2)", () => {
     expect(built.list().map((r) => (r.ok ? r.issue.number : 0))).toEqual([1, 6]);
   });
 
-  test("the comment door end to end: posts comment.md once, and the replay finds it on GitHub", async () => {
-    const w = makeDoorWorld({ title: "Crash on start", labels: [] });
+  test("the comment action end to end: posts comment.md once, and the replay finds it on GitHub", async () => {
+    const w = makeActionWorld({ title: "Crash on start", labels: [] });
     try {
       fake.update((s) => (s.issues[0]!.comments = []));
       const ctx: IssueContext = { ...w.ctx, tracker: new GithubTracker("you/home", makeGh(fake.env), "you") };
       const TEXT = "Thanks: I can reproduce the crash on start.\n";
       w.deliver("answer", "issue-1-r1", "comment.md", TEXT);
-      const req: DoorRequest = { door: "comment", goal: "comment", key: "issue-1/comment/1", params: {}, versions: {} };
+      const req: ActionRequest = { action: "comment", goal: "comment", key: "issue-1/comment/1", params: {}, versions: {} };
       expect(await commentEffect.lookup(ctx, req)).toBeUndefined();
       expect(await commentEffect.effect(ctx, req)).toEqual({ ok: true, result: { summary: "1 comment", issue: 1 }, versions: {} });
       // a crash after posting: the next tick's fresh adapter finds the comment, so nothing is posted twice

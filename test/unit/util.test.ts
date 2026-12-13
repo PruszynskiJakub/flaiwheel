@@ -85,6 +85,8 @@ describe("state (§13)", () => {
       shim: "/s/runs/issue-1-r1/bin/flaiwheel",
       inputs: "/s/runs/issue-1-r1/inputs",
       out: "/s/runs/issue-1-r1/out",
+      setupLog: "/s/runs/issue-1-r1/setup.log",
+      tmp: "/s/runs/issue-1-r1/tmp",
     });
     expect(p.log("issue-1-r2", "tests", 1)).toBe("/s/logs/issue-1-r2-tests-1.log");
     expect(p.log("issue-1", "tests", 2)).toBe("/s/logs/issue-1-tests-2.log");

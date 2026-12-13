@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** A kebab-case name: goals, checks, doors, observe entries, executors, policies. */
+/** A kebab-case name: goals, checks, actions, waits, executors, policies. */
 export const NAME_RE = /^[a-z][a-z0-9-]*$/;
 export const Name = z.string().regex(NAME_RE, "must be a lower-case kebab name");
 
@@ -75,13 +75,9 @@ export function parseDuration(text: string): number {
 export const Json = z.json();
 export type Json = z.infer<typeof Json>;
 
-/** A goal's versions (SPEC §5, §6): for each goal in its `on:` (and a door's own key), the version it was made at. */
+/** A goal's versions (SPEC §5, §6): for each entry of its `redo-when:` (a flaiwheel word or a goal name), the version it was made at. */
 export const Versions = z.record(z.string().min(1), z.string().min(1));
 export type Versions = z.infer<typeof Versions>;
-
-/** `if:` expression: one atom string, or a non-empty list (AND). Parsed by the loader. */
-export const Expr = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-export type Expr = z.infer<typeof Expr>;
 
 /** Format a zod error as one line: `path: message; path: message`. */
 export function formatZodError(err: z.ZodError): string {

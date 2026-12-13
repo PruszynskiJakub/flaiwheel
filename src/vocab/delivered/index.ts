@@ -1,48 +1,58 @@
 /**
- * What an agent goal delivers (SPEC §5, §10.1): one module per key a policy names (`commits`, `findings`, `files`),
- * one registry line each. A goal's delivered modules decide what it makes, where its run works, what its brief's
+ * What an AI goal makes (SPEC §5, §10.1): one module per kind of thing `make:` names (`$code`, `$findings`, file
+ * names), one registry line each. A goal's delivered modules decide what it makes, where its run works, what its brief's
  * Outputs say and what `end ok` checks; the executor never does. Pure: reading and hashing the files is ./index.io.ts.
  */
 import type { FlatGoal, FlatGraph } from "../../schema/index.ts";
-import type { DeliveredKey, DeliveredModule, DeliveredProblem, Makes, VersionRules } from "../types.ts";
-import { commits, commitsHowToEnd } from "./commits.ts";
+import type { DeliveredKey, DeliveredModule, DeliveredProblem, Makes } from "../types.ts";
+import { code, codeHowToEnd } from "./code.ts";
 import { FINDINGS_FILE, findings } from "./findings.ts";
 import { andList, files, namedFiles } from "./files.ts";
 
 /** Registry: one line per key. */
 export const DELIVERED: Readonly<Record<DeliveredKey, DeliveredModule>> = {
-  commits,
-  findings,
+  $code: code,
+  $findings: findings,
   files,
 };
 
-/** The modules a goal delivers by: `commits` or `findings` first (the goal's version is theirs), then `files`. */
-export function deliveredOf(goal: FlatGoal): DeliveredModule[] {
-  const d = goal.delivers ?? {};
+type MakeShape = Pick<FlatGoal, "make">;
+
+/** Whether an AI goal makes `$code`. */
+export function makesCode(goal: MakeShape): boolean {
+  return goal.make?.includes("$code") ?? false;
+}
+
+/** Whether an AI goal makes `$findings`. */
+export function makesFindings(goal: MakeShape): boolean {
+  return goal.make?.includes("$findings") ?? false;
+}
+
+/** The modules a goal's `make:` names: `$code` or `$findings` first (the goal's version is theirs), then the files. */
+export function deliveredOf(goal: MakeShape): DeliveredModule[] {
   const out: DeliveredModule[] = [];
-  if (d.commits) out.push(commits);
-  if (d.findings) out.push(findings);
-  if (d.files && d.files.length > 0) out.push(files);
+  if (makesCode(goal)) out.push(code);
+  if (makesFindings(goal)) out.push(findings);
+  if (namedFiles(goal).length > 0) out.push(files);
   return out;
 }
 
-/** What a `by:` goal makes (SPEC §5): code with `commits`, a decision with `findings`, else text. */
-export function makesOf(goal: FlatGoal): Makes {
+/** What an AI goal makes (SPEC §5): code with `$code`, a decision with `$findings`, else text. */
+export function makesOf(goal: MakeShape): Makes {
   return deliveredOf(goal)[0]?.makes ?? "text";
 }
 
-/** The version rules of a `by:` goal: its first module's (the one its version is). */
-export function deliveredRules(goal: FlatGoal): VersionRules {
-  const m = deliveredOf(goal)[0] ?? files;
-  return { makes: m.makes, reads: m.reads, ...(m.readsBase ? { readsBase: true } : {}), ...(m.implied ? { implied: m.implied } : {}) };
+/** The module an AI goal's version and `redo-when:` rule are: its first. */
+export function primaryOf(goal: MakeShape): DeliveredModule {
+  return deliveredOf(goal)[0] ?? files;
 }
 
-/** Where its run works (SPEC §10.1): the issue's worktree iff it commits, else a copy. */
-export function workspaceOf(goal: FlatGoal): "worktree" | "copy" {
-  return goal.delivers?.commits ? "worktree" : "copy";
+/** Where its run works (SPEC §10.1): the issue's worktree iff it makes `$code`, else a copy. */
+export function workspaceOf(goal: MakeShape): "worktree" | "copy" {
+  return makesCode(goal) ? "worktree" : "copy";
 }
 
-/** Every file it delivers in `$FLAIWHEEL_OUT`, in order: `findings.json`, then its `files:`. */
+/** Every file it delivers in `$FLAIWHEEL_OUT`, in order: `findings.json`, then the files its `make:` names. */
 export function deliveredFiles(goal: FlatGoal): string[] {
   return deliveredOf(goal).flatMap((m) => m.files(goal));
 }
@@ -52,10 +62,12 @@ export function outputsOf(goal: FlatGoal): string[] {
   return deliveredOf(goal).flatMap((m) => m.outputLines(goal));
 }
 
-/** The checks on a `commits: true` goal's code: what its run runs before `end ok` (its How to end, its Stop reason). */
+/**
+ * The checks on a `make: $code` goal's code: what its run runs before `end ok` (its How to end, its Stop reason).
+ * Every check is on the code (its `redo-when:` is `$files`), so these are the graph's checks, in graph order.
+ */
 export function checksOnCode(graph: FlatGraph): string[] {
-  const code = new Set(graph.goals.filter((g) => g.keyword === "by" && g.delivers?.commits).map((g) => g.name));
-  return graph.goals.filter((g) => g.keyword === "check" && g.on.some((t) => code.has(t))).map((g) => g.target);
+  return graph.goals.filter((g) => g.kind === "check").map((g) => g.target);
 }
 
 /** Its first How to end line (SPEC §10.2 section 6), also the Stop hook's reason (SPEC §10.6). */
@@ -64,8 +76,8 @@ export function howToEndOf(goal: FlatGoal, checksOnCode: readonly string[]): str
   const extra = namedFiles(goal);
   const first = mods[0];
   if (!first) return "`flaiwheel end ok --note '<what you did>'`.";
-  if (first.key === "commits" && extra.length > 0) return commitsHowToEnd(checksOnCode, extra);
-  if (first.key === "findings" && extra.length > 0) {
+  if (first.key === "$code" && extra.length > 0) return codeHowToEnd(checksOnCode, extra);
+  if (first.key === "$findings" && extra.length > 0) {
     return `When ${andList([FINDINGS_FILE, ...extra])} are written: \`flaiwheel end ok --note '<what you checked>'\`.`;
   }
   return first.howToEnd(goal, checksOnCode);
@@ -85,7 +97,7 @@ export function refusalLine(path: string, p: DeliveredProblem): string {
   return `refused: end ok: ${path} ${p.problem}; expected ${p.expected}`;
 }
 
-export { codeEvidence, commits, failedSummary, type BranchVersions } from "./commits.ts";
+export { codeEvidence, code, failedSummary, type BranchVersions } from "./code.ts";
 export {
   FINDINGS_EXAMPLE,
   FINDINGS_FILE,

@@ -19,19 +19,19 @@ import { GhError } from "../adapters/gh.ts";
 import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy } from "../loader/index.ts";
-import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, step, UNLISTED, type Action } from "../kernel/index.ts";
+import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, step, UNLISTED, type Move } from "../kernel/index.ts";
 import { compareIssues, type FlatGraph } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/check.io.ts";
 import { readDelivered, textHash } from "../vocab/delivered/index.io.ts";
-import { OBSERVATIONS } from "../vocab/observe/index.ts";
-import { OBSERVE_READERS } from "../vocab/observe/index.io.ts";
+import { WAITS } from "../vocab/waits/index.ts";
+import { WAIT_READERS } from "../vocab/waits/index.io.ts";
 import { issueNumberOf } from "../vocab/context.io.ts";
 import { readIssue, listIssues, type IssueListing } from "../vocab/starts/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
 import { writeFileAtomic } from "../util/fs.ts";
 import { killTree } from "../util/proctree.ts";
 import { baseRef, storyBranch, type IssueContext, type RepoContext } from "./context.ts";
-import { crossDoor, faultHook, replayDoors } from "./doors.ts";
+import { takeAction, faultHook, replayActions } from "./actions.ts";
 import { branchHead, evidenceHead, stopEndedRunsGently } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
 import { cleanupClosed } from "./cleanup.ts";
@@ -159,7 +159,7 @@ export class Tick {
   private readonly contexts = new Map<string, IssueContext>();
   private readonly releases: (() => void)[] = [];
   private readonly busy = new Set<string>();
-  /** Issues with an ended run whose process is still there: no worktree door crosses. */
+  /** Issues with an ended run whose process is still there: no worktree action is taken. */
   private readonly lingering = new Set<string>();
   readonly out: Printer;
 
@@ -306,7 +306,7 @@ export class Tick {
     this.out.warn(`${ctx.issue}: the journal kept moving; left for the next tick`);
   }
 
-  /** `retrying` for work that awaits (a door's effect). */
+  /** `retrying` for work that awaits (an action's effect). */
   async retryingAsync(ctx: IssueContext, fn: () => Promise<void>): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -338,7 +338,7 @@ export class Tick {
 
   private observeBase(ctx: IssueContext): void {
     const graph = pinnedGraph(ctx.journal.entries);
-    if (graph?.goals.some((g) => g.on.includes("base"))) recordObservation(ctx, readBase(ctx));
+    if (graph?.goals.some((g) => g.redoWhen.includes("$main"))) recordObservation(ctx, readBase(ctx));
   }
 
   // 2. Reconcile
@@ -355,7 +355,7 @@ export class Tick {
     } else {
       this.lingering.delete(ctx.issue);
       const hook = faultHook(this.rt.env);
-      await replayDoors(ctx, hook ? { afterEffect: hook } : {});
+      await replayActions(ctx, hook ? { afterEffect: hook } : {});
       this.out.flush(ctx);
     }
     const h = readHistory(ctx.journal.entries);
@@ -412,11 +412,11 @@ export class Tick {
 
   // 3. Settle
 
-  /** Observe what settle derives from (SPEC §12 step 3): the branch, and every observe goal neither off nor blocked. */
+  /** Observe what settle derives from (SPEC §12 step 3): the branch, and every wait that isn't blocked. */
   refresh(ctx: IssueContext, graph: FlatGraph): void {
     // a branch with nothing of its own yet (the worktree was just cut, the run committed nothing) is not a change:
     // its first observation is the first diff; after that an empty diff (a revert) is recorded like any change
-    // a `commits: true` run's evidence is for the branch at its end; a commit after the end is observed once that is recorded
+    // a `make: $code` run's evidence is for the branch at its end; a commit after the end is observed once that is recorded
     const at = evidenceHead(ctx, readHistory(ctx.journal.entries));
     const head = at ? branchHead(ctx) : undefined;
     if (at && head !== undefined && head !== at.head) {
@@ -431,14 +431,14 @@ export class Tick {
     const done = new Set<string>();
     const doneGoals = new Set(graph.done);
     for (const g of graph.goals) {
-      if (g.keyword !== "observe" || done.has(g.target)) continue;
+      if (g.kind !== "wait" || done.has(g.target)) continue;
       const st = states.get(g.name)?.state;
       // a done goal already read once is read again while blocked: done is judged on its own evidence, and a base
       // move in the same tick (often the merge itself) blocks it through up-to-date
-      const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, OBSERVATIONS[g.target]?.watch ?? g.target) !== undefined;
-      if (st === "off" || (st === "blocked" && !readAgain)) continue;
+      const readAgain = doneGoals.has(g.name) && lastObserved(ctx.journal.entries, WAITS[g.target]?.watch ?? g.target) !== undefined;
+      if (st === "blocked" && !readAgain) continue;
       done.add(g.target);
-      const read = OBSERVE_READERS[g.target];
+      const read = WAIT_READERS[g.target];
       if (read) recordObservation(ctx, read(ctx));
     }
   }
@@ -450,16 +450,16 @@ export class Tick {
         if (!graph) return;
         this.refresh(ctx, graph);
         this.out.flush(ctx);
-        // the kernel gates worktree doors on the journal's live run; an ended run's process still there is the runtime's to know
+        // the kernel gates worktree actions on the journal's live run; an ended run's process still there is the runtime's to know
         const lingering = this.lingering.has(ctx.issue);
-        const actions = step(ctx.journal.entries, graph, this.now()).filter((a) => !(lingering && a.kind === "cross_door" && a.touchesWorktree));
+        const actions = step(ctx.journal.entries, graph, this.now()).filter((a) => !(lingering && a.kind === "take_action" && a.touchesWorktree));
         if (actions.length === 0) return;
         for (const a of actions) {
           await this.execute(ctx, graph, a);
           this.out.flush(ctx);
-          // a door that moves the branch (update-branch): the rest of this step was decided on the old head;
+          // an action that moves the branch (update-branch): the rest of this step was decided on the old head;
           // stop here, observe the branch and step again in the next round (live run findings, 2)
-          if (a.kind === "cross_door" && a.touchesWorktree) break;
+          if (a.kind === "take_action" && a.touchesWorktree) break;
         }
       } catch (err) {
         if (!(err instanceof JournalConflict)) throw err;
@@ -470,7 +470,7 @@ export class Tick {
     this.out.warn(`${ctx.issue}: settle did not converge in ${SETTLE_ROUNDS} rounds`);
   }
 
-  /** The backstop again, right before a worktree door: true (and noted) while an ended run's tree is still there. */
+  /** The backstop again, right before a worktree action: true (and noted) while an ended run's tree is still there. */
   private async endedRunLingers(ctx: IssueContext): Promise<boolean> {
     const lingering = await stopEndedRunsGently(ctx, readHistory(ctx.journal.entries), 0);
     if (lingering.length === 0) return false;
@@ -480,7 +480,7 @@ export class Tick {
   }
 
   /** Execute one action by writing the entries the kernel expects. */
-  private async execute(ctx: IssueContext, graph: FlatGraph, a: Action): Promise<void> {
+  private async execute(ctx: IssueContext, graph: FlatGraph, a: Move): Promise<void> {
     const j = ctx.journal;
     switch (a.kind) {
       case "close": {
@@ -534,19 +534,17 @@ export class Tick {
         return;
       }
       case "run_check": {
-        const goal = graph.goals.find((g) => g.name === a.goal)!;
-        const on = goal.on.filter((t) => t !== "base");
-        const tree = on.map((t) => a.versions[t]).find((v) => v !== undefined) ?? Object.values(a.versions)[0];
+        const tree = a.versions.$files;
         if (tree === undefined) throw new Error(`run_check ${a.goal}: no tree in ${JSON.stringify(a.versions)}`);
-        const out = runCheck(ctx, { check: a.check, goal: a.goal, on, tree, logOwner: ctx.issue });
+        const out = runCheck(ctx, { check: a.check, goal: a.goal, tree, logOwner: ctx.issue });
         j.append("runtime", checkEvidence(a.goal, out));
         return;
       }
-      case "cross_door": {
-        // a run may have ended since the reconcile: its process tree goes before a door touches its worktree
+      case "take_action": {
+        // a run may have ended since the reconcile: its process tree goes before an action touches its worktree
         if (a.touchesWorktree && (await this.endedRunLingers(ctx))) return;
         const hook = faultHook(this.rt.env);
-        await crossDoor(ctx, { door: a.door, goal: a.goal, key: a.key, params: a.params, versions: a.versions }, hook ? { afterEffect: hook } : {});
+        await takeAction(ctx, { action: a.action, goal: a.goal, key: a.key, params: a.params, versions: a.versions }, hook ? { afterEffect: hook } : {});
         return;
       }
     }

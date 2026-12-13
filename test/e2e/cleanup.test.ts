@@ -130,15 +130,18 @@ describe("withdrawn: the issue's file is gone (rebuild-rulings R18)", () => {
   }, LONG);
 
   test("a live run is stopped with the close: run.stopped closed, its process tree killed", async () => {
-    w = new CliWorld({ agents: { ...HAPPY, code: [[{ sh: "sleep 60" }]] } });
+    // the marker is written after the script printed `$ …` to the tick: killing the tick before that print would break
+    // its pipe and kill the script, a crash, which a loaded CI runner hit
+    w = new CliWorld({ agents: { ...HAPPY, code: [[{ sh: 'touch "$HOME/sleeping"; sleep 60' }]] } });
     const cw = w;
     cw.tick();
     cw.ok(["approve", "issue-1", "spec-approved"]);
     // a tick killed mid-run leaves the run live, its process group still there
     const proc = Bun.spawn([process.execPath, CLI, "tick"], { cwd: cw.repo, env: cw.env(), stdout: "ignore", stderr: "ignore" });
     const pidFile = join(cw.state, "runs", "issue-1-r2", "pid");
-    for (let i = 0; i < 200 && !existsSync(pidFile); i++) await Bun.sleep(50);
-    await Bun.sleep(300);
+    const sleeping = join(cw.root, "sleeping");
+    for (let i = 0; i < 400 && !existsSync(sleeping); i++) await Bun.sleep(50);
+    expect(existsSync(sleeping)).toBe(true);
     expect(cw.kinds().at(-1)).toBe("run.started");
     proc.kill("SIGKILL");
     await proc.exited;

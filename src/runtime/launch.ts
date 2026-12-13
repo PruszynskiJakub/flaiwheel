@@ -1,7 +1,8 @@
 /**
  * Launch (SPEC §12 step 4) for one issue: the planned run, if none is live: pick the executor (the first definition
  * its `by:` name resolves to whose harness is built and available, SPEC §10.3), prepare its workspace (the issue's
- * worktree for a `commits: true` goal, else a copy at the code's head or the base, §10.1), empty its `out/`, write
+ * worktree for a `make: $code` goal, else a copy at the code's head or the base, §10.1), run repo.yaml's `setup:`
+ * in it (ruling R19: before the run's time starts; a failure is recorded on `run.started`), empty its `out/`, write
  * its input files and the brief (§10.2; a brief over 8 KB is refused: `cannot launch`, nothing in the journal, the
  * run stays planned) and the harness's own files (claude: the hook settings), `run.started` with the versions it
  * sees, start the harness. A synchronous harness (scripted) runs inside the tick, so the launcher does the
@@ -23,7 +24,7 @@ import { readRunState, writeInputs } from "./inputs.ts";
 import { stopEndedRunsGently } from "./ended.ts";
 import { baseRef, type IssueContext } from "./context.ts";
 import { CLI_PATH, type Env, type Runtime } from "./repo.ts";
-import { dropCopy, ensureIssueWorktree, makeCopy } from "./workspace.ts";
+import { dropCopy, ensureIssueWorktree, makeCopy, setupTree } from "./workspace.ts";
 
 /** The harness a definition names, from the harness registry; undefined for a name it has no line for. */
 export function harnessFor(rt: Runtime, name: string, model?: string): Harness | undefined {
@@ -52,7 +53,8 @@ const NAMES_HOME = new Set(["FLAIWHEEL_REPO", "FLAIWHEEL_HOME"]);
 
 /**
  * The run's env (SPEC §10.3): the user's env as is, nothing removed but what names the home, plus
- * `FLAIWHEEL_STATE`, `RUN`, `ISSUE`, `BRIEF`, `OUT`, and the shim first on PATH. (The claude adapter removes the
+ * `FLAIWHEEL_STATE`, `RUN`, `ISSUE`, `BRIEF`, `OUT`, the shim first on PATH, and `TMPDIR`, `TMP` and `TEMP` set to the
+ * run's `tmp/` over the user's, for every harness. (The claude adapter removes the
  * calling session's `CLAUDECODE` / `CLAUDE_CODE_*` itself.)
  */
 export function runEnv(rt: Runtime, ctx: IssueContext, run: string): Record<string, string> {
@@ -67,6 +69,9 @@ export function runEnv(rt: Runtime, ctx: IssueContext, run: string): Record<stri
     FLAIWHEEL_BRIEF: p.brief,
     FLAIWHEEL_OUT: p.out,
     PATH: `${p.bin}:${env.PATH ?? "/usr/bin:/bin"}`,
+    TMPDIR: p.tmp,
+    TMP: p.tmp,
+    TEMP: p.tmp,
   };
 }
 
@@ -101,6 +106,18 @@ export interface LaunchIo {
  */
 export type Launched = "none" | "detached" | "returned";
 
+/** Whether the journal as it is now still plans `run` of `goal` at `versions`: then its launch stands. */
+function stillPlanned(ctx: IssueContext, run: string, goal: string, versions: Record<string, string>): boolean {
+  const h = readHistory(ctx.journal.entries);
+  const graph = h.pinned;
+  if (!graph || issuePhase(h) !== "open" || openEscalation(h)) return false;
+  const r = last(h.runs);
+  if (!r || r.run !== run || r.goal !== goal || runPhase(r) !== "planned") return false;
+  const now = goalStates(ctx.journal.entries, graph).get(goal)?.versions ?? {};
+  const keys = Object.keys(versions);
+  return keys.length === Object.keys(now).length && keys.every((k) => now[k] === versions[k]);
+}
+
 /** Launch the issue's planned run, if any and none is live. */
 export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, attempt = 0): Promise<Launched> {
   ctx.journal.reload(); // an owner command may have written since the settle
@@ -111,8 +128,8 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
   const r = last(h.runs);
   if (!r || runPhase(r) !== "planned") return "none";
   const goal = graph.goals.find((g) => g.name === r.goal);
-  if (!goal || goal.keyword !== "by") {
-    io.note(`cannot launch ${r.run}: ${r.goal} is not an agent goal of the pinned graph`);
+  if (!goal || goal.kind !== "ai") {
+    io.note(`cannot launch ${r.run}: ${r.goal} is not an AI goal of the pinned graph`);
     return "none";
   }
 
@@ -157,13 +174,17 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     // a copy at the branch head, or at the base when the issue has no branch yet (SPEC §10.1)
     if (workspace === "worktree") cwd = ensureIssueWorktree(ctx);
     else cwd = makeCopy(ctx, r.run, baseValue(h) ?? baseRef(ctx)).cwd;
+    // the run's TMPDIR, before setup and the harness use it; kept after the run
+    ensureDir(p.tmp);
+    // repo.yaml's `setup:` before anything runs in it (ruling R19): a failure is recorded and said, the run still launches
+    const setup = setupTree(ctx, r.run, cwd, runEnv(rt, ctx, r.run));
 
     const versions = goalStates(ctx.journal.entries, graph).get(goal.name)?.versions ?? {};
     writeShim(rt.repo, p.shim);
     removePath(p.out);
     ensureDir(p.out);
     // the brief and its input files from one state (SPEC §10.2); past 8 KB nothing is cut: the launch is refused
-    const state = readRunState(rt, ctx, r, cwd);
+    const state = readRunState(rt, ctx, r, cwd, setup);
     const brief = buildBrief(state);
     if (!brief.ok) {
       dropCopy(ctx, r.run);
@@ -175,14 +196,22 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
     // the harness's own files (claude: the hook settings) before `run.started` (SPEC §12 step 4)
     harness.prepare?.(spec(cwd));
 
-    try {
-      started = ctx.journal.append("runtime", {
-        kind: "run.started",
-        data: { run: r.run, goal: goal.name, executor: goal.target, harness: def.harness, model: def.model, workspace, cwd, versions },
-      });
-    } catch (err) {
-      if (!(err instanceof JournalConflict) || attempt >= 2) throw err;
-      conflict = true;
+    // a conflict redoes only the append while the decision holds: the copy and its setup stay (SPEC §12 step 4)
+    for (let i = attempt; ; i++) {
+      try {
+        started = ctx.journal.append("runtime", {
+          kind: "run.started",
+          data: { run: r.run, goal: goal.name, executor: goal.target, harness: def.harness, model: def.model, workspace, cwd, versions, ...(setup ? { setup } : {}) },
+        });
+        break;
+      } catch (err) {
+        if (!(err instanceof JournalConflict) || i >= 2) throw err;
+        ctx.journal.reload();
+        if (!stillPlanned(ctx, r.run, goal.name, versions)) {
+          conflict = true;
+          break;
+        }
+      }
     }
   } catch (err) {
     dropCopy(ctx, r.run);

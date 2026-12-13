@@ -10,7 +10,7 @@ import { join } from "node:path";
 import type { Entry } from "../../src/schema/index.ts";
 import { git } from "../../src/util/git.ts";
 import { CLI, CliWorld, CODE_RUN, entryLines, HAPPY, SPEC_RUN } from "../helpers/cli-world.ts";
-import { REPO } from "../helpers/load.ts";
+import { editedCopy, REPO } from "../helpers/load.ts";
 
 let w: CliWorld | undefined;
 afterEach(() => {
@@ -24,9 +24,9 @@ const GOLDEN_1_KINDS = [
   "decided",
   "run.planned", "run.started", "evidence", "run.ended", "observed", "evidence", "run.planned",
   "run.started", "run.ended", "evidence", "run.planned",
-  "run.started", "run.ended", "evidence", "door.requested", "door.finished", "observed", "door.requested", "door.finished", "waiting",
+  "run.started", "run.ended", "evidence", "action.requested", "action.finished", "observed", "action.requested", "action.finished", "waiting",
   "decided",
-  "door.requested", "door.finished", "observed", "waiting",
+  "action.requested", "action.finished", "observed", "waiting",
   "observed", "issue.closed",
 ];
 
@@ -112,11 +112,11 @@ describe("golden 1: story-happy", () => {
       "  | [agent issue-1-r4 exited 0]",
       "issue-1:22 agent:issue-1-r4 run.ended ok",
       "issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)",
-      "issue-1:24 runtime door.requested open-pr issue-1/pr/1",
-      "issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1",
+      "issue-1:24 runtime action.requested open-pr issue-1/pr/1",
+      "issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1",
       "issue-1:26 world observed pr-comments #1 · 0 open",
-      "issue-1:27 runtime door.requested update-branch issue-1/up-to-date/1",
-      "issue-1:28 runtime door.finished update-branch issue-1/up-to-date/1 ok · already contains C0",
+      "issue-1:27 runtime action.requested update-branch issue-1/up-to-date/1",
+      "issue-1:28 runtime action.finished update-branch issue-1/up-to-date/1 ok · already contains C0",
       "issue-1:29 runtime waiting ready-approved for owner · diff D1",
     ]);
     expect(cw.waitingMd()).toContain("ready-approved");
@@ -135,14 +135,14 @@ describe("golden 1: story-happy", () => {
       "  up-to-date      ✓ contains main C0",
       "  comments        ✓ 0 open",
       "  ready-approved  ⏸ waiting for you · diff D1 -> flaiwheel approve issue-1 ready-approved",
-      "  ready           ○ needs ready-approved",
-      "  merged          ○ needs ready",
+      "  ready           ○ requires ready-approved",
+      "  merged          ○ requires ready",
     ]);
 
     expect(cw.named(cw.ok(["approve", "issue-1", "ready-approved"]))).toEqual(["approved ready-approved · diff D1 (issue-1:30)"]);
     expect(tick()).toEqual([
-      "issue-1:31 runtime door.requested mark-ready issue-1/ready/1",
-      "issue-1:32 runtime door.finished mark-ready issue-1/ready/1 ok · PR #1 ready",
+      "issue-1:31 runtime action.requested mark-ready issue-1/ready/1",
+      "issue-1:32 runtime action.finished mark-ready issue-1/ready/1 ok · PR #1 ready",
       "issue-1:33 world observed pr-merged #1 · open",
       "issue-1:34 runtime waiting merged for world · PR #1",
     ]);
@@ -289,11 +289,11 @@ describe("crash and replay (GOLDENS 5)", () => {
     const dead = w.run(["tick"], { FLAIWHEEL_FAULT: "open-pr.after_effect" });
     expect(dead.code).toBe(137);
     expect(w.named(entryLines(dead.stdout.trimEnd().split("\n"))).at(-1)).toBe("issue-1:26 runtime evidence description ok · text H2 (issue-1-r5)");
-    expect(w.kinds().slice(-2)).toEqual(["evidence", "door.requested"]);
+    expect(w.kinds().slice(-2)).toEqual(["evidence", "action.requested"]);
     expect(w.entries()).toHaveLength(27);
 
     const t4 = w.named(entryLines(w.tick()));
-    expect(t4[0]).toBe("issue-1:28 runtime door.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)");
+    expect(t4[0]).toBe("issue-1:28 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1 (replayed)");
     expect(t4.at(-1)).toBe("issue-1:32 runtime waiting ready-approved for owner · diff D1");
     expect(w.tick()).toEqual(["nothing to do"]);
     expect(w.forge().list()).toHaveLength(1);
@@ -327,23 +327,24 @@ describe("crash and replay (GOLDENS 5)", () => {
 
 describe("time stop (GOLDENS 8)", () => {
   test("a run past the time limit is killed and stopped; the escalation approved, the goal is planned again", () => {
+    // 4 s, not GOLDENS 8's 2 s: the retried run must finish inside it on a loaded CI runner
     w = new CliWorld({
-      policies: { "story.yaml": "policy: story\nextends: story\nlimits: { time: 2s }\n" },
-      agents: { ...HAPPY, code: [[{ sleep: 5000 }], CODE_RUN] },
+      policies: { "story.yaml": editedCopy("story", { limits: "{ rework: 2, time: 4s, wait: 3d }" }) },
+      agents: { ...HAPPY, code: [[{ sleep: 10_000 }], CODE_RUN] },
     });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const t0 = Date.now();
     const t = w.tick();
-    expect(Date.now() - t0).toBeLessThan(4500);
-    expect(t).toContain("  | sleep 5000 ms");
-    expect(t).toContain("  | killed at the run time limit (2000 ms)");
+    expect(Date.now() - t0).toBeLessThan(8000);
+    expect(t).toContain("  | sleep 10000 ms");
+    expect(t).toContain("  | killed at the run time limit (4000 ms)");
     expect(entryLines(t).slice(-3)).toEqual([
       "issue-1:12 runtime run.stopped issue-1-r2 time",
-      "issue-1:13 runtime escalated run issue-1-r2 stopped at the time limit (2 s)",
+      "issue-1:13 runtime escalated run issue-1-r2 stopped at the time limit (4 s)",
       "issue-1:14 runtime waiting escalation for owner",
     ]);
-    expect(w.waitingMd()).toContain("escalation: run issue-1-r2 stopped at the time limit (2 s)");
+    expect(w.waitingMd()).toContain("escalation: run issue-1-r2 stopped at the time limit (4 s)");
     expect(w.waitingMd()).not.toContain("spec-approved");
     expect(w.tick()).toEqual(["nothing to do"]);
     expect(w.ok(["approve", "issue-1", "escalation"])).toEqual(["approved escalation (issue-1:15)"]);
@@ -356,11 +357,18 @@ describe("time stop (GOLDENS 8)", () => {
 });
 
 describe("reconcile (SPEC §12 step 2)", () => {
+  /**
+   * A script step that marks when it is inside its `sleep`: after it printed `$ …` to the tick. Killing the tick before
+   * that print breaks the pipe the print then writes to, and the script dies with it (a crash a loaded CI runner hit).
+   */
+  const SLEEP_MARKED = { sh: 'touch "$HOME/sleeping"; sleep 60' };
+
   async function killTickMidRun(world: CliWorld, run: string): Promise<number> {
     const proc = Bun.spawn([process.execPath, CLI, "tick"], { cwd: world.repo, env: world.env(), stdout: "ignore", stderr: "ignore" });
     const pidFile = `${world.state}/runs/${run}/pid`;
-    for (let i = 0; i < 200 && !existsSync(pidFile); i++) await Bun.sleep(50);
-    await Bun.sleep(300); // the script's `sh` step is running
+    const sleeping = join(world.root, "sleeping");
+    for (let i = 0; i < 400 && !existsSync(sleeping); i++) await Bun.sleep(50);
+    expect(existsSync(sleeping)).toBe(true);
     expect(world.kinds().at(-1)).toBe("run.started");
     proc.kill("SIGKILL");
     await proc.exited;
@@ -368,7 +376,7 @@ describe("reconcile (SPEC §12 step 2)", () => {
   }
 
   test("a live run whose process is gone without run.ended (the tick died mid-run) is a crash, retried", async () => {
-    w = new CliWorld({ agents: { ...HAPPY, code: [[{ sh: "sleep 60" }], CODE_RUN] } });
+    w = new CliWorld({ agents: { ...HAPPY, code: [[SLEEP_MARKED], CODE_RUN] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const pid = await killTickMidRun(w, "issue-1-r2");
@@ -385,7 +393,7 @@ describe("reconcile (SPEC §12 step 2)", () => {
   }, 60_000);
 
   test("a live run past the time limit is killed and stopped by the next tick", async () => {
-    w = new CliWorld({ policies: { "story.yaml": "policy: story\nextends: story\nlimits: { time: 2s }\n" }, agents: { ...HAPPY, code: [[{ sh: "sleep 60" }]] } });
+    w = new CliWorld({ policies: { "story.yaml": editedCopy("story", { limits: "{ rework: 2, time: 2s, wait: 3d }" }) }, agents: { ...HAPPY, code: [[SLEEP_MARKED]] } });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const pid = await killTickMidRun(w, "issue-1-r2");

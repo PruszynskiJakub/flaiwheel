@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Forge } from "../../src/adapters/forge.ts";
@@ -11,7 +11,10 @@ import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeTmp } from "../helpers/tmp.ts";
-import { makeDoorWorld as makeWorld, type DoorWorld as World } from "../helpers/git-repo.ts";
+import { makeActionWorld as makeWorld, type ActionWorld as World } from "../helpers/git-repo.ts";
+import { SPAWNING } from "../helpers/spawning.ts";
+
+setDefaultTimeout(SPAWNING);
 
 describe("local tracker (SPEC §3)", () => {
   let tmp: ReturnType<typeof makeTmp>;

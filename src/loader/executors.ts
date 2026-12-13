@@ -53,17 +53,18 @@ export function resolveExecutor(executors: Readonly<Record<string, ExecutorEntry
   }
 }
 
-/** A refusal for every `by:` goal whose name resolves to no executor (SPEC §4.2 step 3). */
+/** A refusal for every AI goal whose `by:` name resolves to no executor (SPEC §4.2 step 4). */
 export function checkExecutors(
   executors: Readonly<Record<string, ExecutorEntry>>,
-  goals: readonly Pick<FlatGoal, "name" | "keyword" | "target" | "source">[],
+  goals: readonly Pick<FlatGoal, "name" | "kind" | "target">[],
   policy: string,
+  file: string,
 ): Refusal[] {
   const out: Refusal[] = [];
   for (const g of goals) {
-    if (g.keyword !== "by") continue;
+    if (g.kind !== "ai" || g.target === "") continue;
     const r = resolveExecutor(executors, g.target);
-    if (!r.ok) out.push({ code: r.code, policy, goal: g.name, file: g.source, message: `${policy}: goal ${g.name} (${g.source}): ${r.message}` });
+    if (!r.ok) out.push({ code: r.code, policy, goal: g.name, file, message: `${policy}: goal ${g.name} (${file}): ${r.message}` });
   }
   return out;
 }

@@ -14,9 +14,9 @@ Status: decided by the owner, on questions raised while building v1 and after li
 | **D6** hooks for claude runs | Through `--settings`: a `Stop` hook blocks ending a turn without `run.ended` (at most 2 blocks per run); `SessionStart` and `UserPromptSubmit` remind the run who it is. No hook on tool calls. |
 | **D7** repo config loads natively | Every run loads the checkout's `CLAUDE.md`, `.claude/skills` and settings as the harness does. There is no restricted mode. |
 | **D8** pass by reference | *"Instead of passing huge chunks of text, pass by reference using progressive disclosure with file paths."* The brief is a **short map, not a container**: every sizable input is a file in `runs/<run>/inputs/` (`issue.md`, `rework.md`, `findings.md`, `answers.md`, `history.md`, `repo.md`, `status.md`, ...), named by path with one line on what it is and when to read it. A run with earlier runs gets `history.md`: each earlier run's end and its `end --note`. Target 4 KB, refusal at 8 KB, no cut order. |
-| **D9** tool policy at the harness | *"Limiting Bash only to flaiwheel is killing agent productivity. Instead we should steer or limit tools at harness level."* Authority is the harness's and the runner's, **never a parse of shell text**. One tool policy for every run, with any shell inside its checkout, no writes outside it except `$FLAIWHEEL_OUT`, and the door commands denied (`git push`, `git remote`, `gh`, `curl`, `wget`, `ssh`, `scp`, `rsync`, `nc`). A goal has no tool settings of its own. |
+| **D9** tool policy at the harness | *"Limiting Bash only to flaiwheel is killing agent productivity. Instead we should steer or limit tools at harness level."* Authority is the harness's and the runner's, **never a parse of shell text**. One tool policy for every run, with any shell inside its checkout, no writes outside it except `$FLAIWHEEL_OUT`, and the outward commands denied (`git push`, `git remote`, `gh`, `curl`, `wget`, `ssh`, `scp`, `rsync`, `nc`). A goal has no tool settings of its own. |
 | **D10** skills by name | *"Avoid loading SKILL.md content into the brief, just signal the agent to use it via its name."* The brief names a skill and never quotes it. |
-| **U1** runs as the user | Every run gets the user's environment and harness configuration (MCP servers, plugins, settings) as is. flaiwheel adds only its skills plugin, its hooks, the door-command denies, and path denies for its state and the owner's clone. It guarantees outside actions only through its doors and these denies. |
+| **U1** runs as the user | Every run gets the user's environment and harness configuration (MCP servers, plugins, settings) as is. flaiwheel adds only its skills plugin, its hooks, the outward-command denies, and path denies for its state and the owner's clone. It guarantees outward effects only through its actions (doors, in the words of the day) and these denies. |
 
 ## Why D8
 
@@ -28,7 +28,7 @@ A Bash guard that parses shell text both blocks honest work (read-only `git`, te
 
 ## Open
 
-- **Deny rules under `--dangerously-skip-permissions`** were never confirmed live. Every run has any shell, so the door-command denies rest on them, plus a copy having no remote.
+- **Deny rules under `--dangerously-skip-permissions`** were never confirmed live. Every run has any shell, so the outward-command denies rest on them, plus a copy having no remote.
 
 ## Decided by simplest reading
 

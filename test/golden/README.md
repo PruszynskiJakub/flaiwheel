@@ -51,7 +51,10 @@ the caller. The home is found from the cwd; a run's env doesn't name it (its `fl
 ```json
 {
   "description": "GOLDENS.md scenario N, name: …",
-  "policies": { "story.yaml": "policy: story\nextends: story\ngoals: …\n" }, // optional: home policies, .flaiwheel/policies/<file>
+  "policies": { "story.yaml": { "copy": "story", "replace": { "<a line of the built-in>": "<its new line(s)>" } } },
+                                                    // optional: home policies, .flaiwheel/policies/<file>: a text, or a
+                                                    // copy of a built-in as `policy copy` writes it (header line
+                                                    // included) with exact lines replaced (GOLDENS shows only those)
   "repo":     "owner: you\n…",                                             // optional: replaces repo.yaml
   "files":    { "notes.txt": "…" },                                        // optional: more files in C0
   "issues":   { "1": { "title": "Add ok file", "labels": ["flaiwheel"], "assignee": "you", "body": "…" } },
@@ -62,7 +65,7 @@ the caller. The home is found from the cwd; a run's env doesn't name it (its `fl
 }
 ```
 (No comments in the real file: it is plain JSON.) A home policy added mid-flight (GOLDENS 16) is an `edit` step, not
-`policies`.
+`policies`; its `content` takes the same two forms.
 
 Steps, played in order:
 
@@ -70,7 +73,7 @@ Steps, played in order:
 |---|---|---|
 | `{"tick": n}` | `flaiwheel tick`, n times | `$ flaiwheel tick` + output, one block per tick |
 | `{"tick": 1, "fault": "open-pr.after_effect"}` | the tick with `FLAIWHEEL_FAULT` | `$ FLAIWHEEL_FAULT=open-pr.after_effect flaiwheel tick` + output + `[exit 137]` |
-| `{"owner": ["approve", "issue-1", "spec-approved"]}` | an owner command (any CLI args: `status`, `journal`, `policy explain …`, `policy migrate …`, `reject … --note "…"`) | `$ flaiwheel <args>` (an arg with spaces in `"…"`) + output |
+| `{"owner": ["approve", "issue-1", "spec-approved"]}` | an owner command (any CLI args: `status`, `journal`, `policy explain …`, `policy copy …`, `policy check`, `policy migrate …`, `reject … --note "…"`) | `$ flaiwheel <args>` (an arg with spaces in `"…"`) + output |
 | `{"world": ["merge", "1"], "label": "merge PR 1"}` | `flaiwheel world <args>` (`merge <pr>`, `comment <pr> <text>`, `resolve <pr> <comment>`, `push-base <file> <content>`) | `$ world: <label>` (default: the args joined by spaces); its output is shown only on a non-zero exit |
 | `{"edit": {"path": ".flaiwheel/policies/story.yaml", "content": "…"}}` | writes the file in the home's checkout (uncommitted) | none |
 | `{"advance": "4d"}` | moves the clock: from now on every command gets `FLAIWHEEL_NOW` = real now + the total advanced (`s m h d`) | none |
@@ -92,7 +95,7 @@ every journal) plays script k (SPEC §10.3; GOLDENS 10's `answer` run 2 is issue
 | Step | Does | Agent output |
 |---|---|---|
 | `{"cli": ["end", "ok"]}` | a `flaiwheel` command, through the run's shim | `$ flaiwheel …`, its output indented |
-| `{"write": {"path": "$FLAIWHEEL_OUT/spec.md", "content": "…"}}` | a path starting `$FLAIWHEEL_OUT/` is written in the run's `runs/<run>/out/` (a delivered file); any other path in the run's workspace (the worktree for a `commits: true` goal, the copy for any other) | `write <path as written> (<n> bytes)` |
+| `{"write": {"path": "$FLAIWHEEL_OUT/spec.md", "content": "…"}}` | a path starting `$FLAIWHEEL_OUT/` is written in the run's `runs/<run>/out/` (a delivered file); any other path in the run's workspace (the worktree for a `make: $code` goal, the copy for any other) | `write <path as written> (<n> bytes)` |
 | `{"commit": "msg"}` | `git add -A && git commit` in the workspace | `commit "msg"` |
 | `{"sh": "cmd"}` | `sh -c cmd` in the workspace, with the run's env (`$FLAIWHEEL_BRIEF`, `$FLAIWHEEL_OUT`, …) | `$ cmd`, its output indented |
 | `{"sleep": ms}` · `{"exit": code}` | waits · exits | `sleep <ms> ms` · none |
@@ -116,7 +119,7 @@ its `contains`/`lacks` texts) are replaced by the real paths.
 | `{"fact": "ended", "run": "issue-1-r1", "files": ["spec.md"]}` | that run's `run.ended` names exactly these delivered files (`[]`: no `files` key), each the sha256 of `runs/<run>/out/<file>` |
 | `{"fact": "journal", "issue": "issue-3", "exists": false}` · `{"fact": "journal", "count": 29}` · `{"fact": "journal", "kind": "escalated", "count": 1}` · `{"fact": "journal", "kind": "evidence", "goal": "tests", "count": 1}` | the journal's existence, length, or count of one kind (of one goal, with `goal`) |
 | `{"fact": "remote", "branch": "story/issue-1", "atLocal": true, "merge": true, "containsBase": true, "files": ["ok.txt"]}` | a branch on the bare remote (default `story/<issue>`): at the local branch's head, a merge commit, containing the remote's `main`, changing exactly `files` against its merge base with `main` (the PR's diff) |
-| `{"fact": "path", "path": "<state>/runs/issue-1-r1/out/spec.md", "exists": true}` · `{"fact": "path", "path": "<state>/runs/issue-1-r2/brief.md", "contains": [".."], "lacks": [".."]}` · `"empty": true` | a path exists / is missing / is an empty dir / is a file holding each `contains` text and no `lacks` text |
+| `{"fact": "path", "path": "<state>/runs/issue-1-r1/out/spec.md", "exists": true}` · `{"fact": "path", "path": "<state>/runs/issue-1-r2/brief.md", "contains": [".."], "lacks": [".."]}` · `"empty": true` · `"copyOf": "story"` | a path exists / is missing / is an empty dir / is a file holding each `contains` text and no `lacks` text / is the built-in's copy as `policy copy` writes it, byte for byte |
 | `{"fact": "issue", "number": 1, "labels": [], "comments": 1}` | the local tracker's issue: its labels (in order) and how many comments (`{author, text}`) it has |
 
 After the steps the runner checks every brief in `runs/` (GOLDENS setup, SPEC §10.2, §10.5): at most 4096 bytes; its

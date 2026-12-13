@@ -21,6 +21,13 @@ import { makeTmp } from "./tmp.ts";
 
 export const CLI = resolve(import.meta.dir, "../../src/cli.ts");
 
+/**
+ * The temp HOME's git config: an identity, as a real user's machine has, so a script's own `git merge` or `git commit`
+ * can commit. `useConfigOnly`: without it, macOS's git guesses one from the account and Linux's refuses, so a test
+ * that leaned on the guess passed on a Mac and failed in CI.
+ */
+export const HOME_GITCONFIG = "[user]\n\tname = flaiwheel-test\n\temail = flaiwheel-test@localhost\n\tuseConfigOnly = true\n";
+
 export interface CliResult {
   code: number;
   stdout: string;
@@ -62,6 +69,7 @@ export class CliWorld {
     if (pad < 1) throw new Error(`the temp dir ${this.root} is too long for a state of ${o.stateLength} characters`);
     this.state = join(this.root, "state".padEnd(pad, "-").slice(0, pad));
     this.agentsFile = join(this.root, "agents.json");
+    writeFileSync(join(this.root, ".gitconfig"), HOME_GITCONFIG);
     mkdirSync(remote);
     git(["init", "-q", "--bare", "-b", "main"], { cwd: remote });
     git(["clone", "-q", remote, this.repo], { cwd: this.root });
@@ -146,7 +154,7 @@ export function entryLines(out: string[]): string[] {
 }
 
 /**
- * pr-delivery's `description`: every world gets a `description` queue unless its test scripts one, so a test about
+ * story's and hotfix's `description`: every world gets a `description` queue unless its test scripts one, so a test about
  * something else needn't. Several, since a rework rewrites the body.
  */
 const PR_BODY: ScriptStep[][] = Array.from({ length: 8 }, () => [
