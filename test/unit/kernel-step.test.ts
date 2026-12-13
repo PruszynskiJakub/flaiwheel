@@ -3,7 +3,7 @@
  * Journals are built with the simulator's `add` (validated entries) or played up to a point and then edited.
  */
 import { describe, expect, test } from "bun:test";
-import { formatDuration, openBlocking, questions, readHistory, rejectionRework, step, targetVersion, type Move } from "../../src/kernel/index.ts";
+import { dueText, formatDuration, openBlocking, questions, readHistory, rejectionRework, step, targetVersion, type Move } from "../../src/kernel/index.ts";
 import type { FlatGraph } from "../../src/schema/index.ts";
 import { bare, DAY, hotfixGraph, kinds, MIN, policyGraph, Sim, storyGraph, triageGraph, withGoals } from "../helpers/kernel-sim.ts";
 
@@ -94,7 +94,7 @@ describe("§7.1 goal states", () => {
     s.observe();
     const st = s.states();
     expect(st.get("spec")!.state).toBe("due");
-    expect(st.get("spec")!.dueReason).toBe("due, never produced");
+    expect(st.get("spec")!.due).toEqual({ why: "never-produced" });
     expect(st.get("spec-approved")!).toMatchObject({ state: "blocked", blockedBy: ["spec"] });
     expect(st.get("up-to-date")!.blockedBy).toEqual(["pr"]);
   });
@@ -129,7 +129,7 @@ describe("§7.1 goal states", () => {
     expect(s.state("review")).toBe("due"); // the run ended: no evidence until it is recorded
     s.exec(s.step()[0]!);
     expect(s.state("review")).toBe("failed");
-    expect(s.states().get("review")!.failure).toMatchObject({ rework: "code", counted: true, handled: false, held: { text: "F1 open" } });
+    expect(s.states().get("review")!.failure).toMatchObject({ rework: "code", counted: true, phase: "rework-owed", held: { text: "F1 open" } });
   });
 
   test("holds is transitive: evidence at the current versions, but a needed goal is stale, is blocked", () => {
@@ -195,7 +195,8 @@ describe("§5 versions and staleness", () => {
     s.observe();
     const st = s.states();
     expect(st.get("tests")!.versions).toEqual({ $files: "T5" });
-    expect(st.get("tests")!.dueReason).toBe("due, stale (code changed: T1 → T5)");
+    expect(st.get("tests")!.due).toMatchObject({ why: "stale", from: "T1", to: "T5" });
+    expect(dueText(st.get("tests")!.due!)).toBe("due, stale (code changed: T1 → T5)");
     expect(st.get("review")!.state).toBe("blocked"); // needs tests
     s.settle(); // the check runs at T5: review holds again at D1, without a run
     expect(s.state("review")).toBe("holds");
@@ -314,7 +315,7 @@ describe("§7.2 failure and rework", () => {
     s.exec(s.step()[0]!); // record_evidence code
     s.failAction.pr = "again";
     const st = s.states().get("pr")!;
-    expect(st).toMatchObject({ state: "due", dueReason: "due again after rework issue-1-r5" });
+    expect(st).toMatchObject({ state: "due", due: { why: "after-rework", run: "issue-1-r5" } });
   });
 
   test("a failed check reworks code once; when the rework ends the check runs again", () => {
@@ -359,10 +360,10 @@ describe("§7.2 failure and rework", () => {
       "33 escalated ready failed (the forge said no), no rework",
       "34 waiting escalation for owner",
     ]);
-    expect(s.states().get("ready")!).toMatchObject({ state: "failed", failure: { handled: false } });
+    expect(s.states().get("ready")!).toMatchObject({ state: "failed", failure: { phase: "escalation-owed" } });
     expect(s.step()).toEqual([]);
     s.approve("escalation");
-    expect(s.states().get("ready")!).toMatchObject({ state: "due", dueReason: "due again after escalation" });
+    expect(s.states().get("ready")!).toMatchObject({ state: "due", due: { why: "after-escalation" } });
     const actions = s.step();
     expect(actions).toMatchObject([{ kind: "take_action", goal: "ready", key: "issue-1/ready/2" }]);
   });
@@ -1234,7 +1235,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     s.resolveComment("c1"); // the world resolves it before any rework ran
     s.observe();
     const st = s.states().get("ready")!;
-    expect(st).toMatchObject({ state: "due", dueReason: "due again after undo", versions: {} });
+    expect(st).toMatchObject({ state: "due", due: { why: "again-after-undo" }, versions: {} });
     expect(st.held).toBeUndefined();
     expect(s.step().find((a) => a.kind === "take_action")).toMatchObject({ key: "issue-1/ready/2", action: "mark-ready" });
     expect(s.step().find((a) => a.kind === "take_action")).not.toHaveProperty("undo");

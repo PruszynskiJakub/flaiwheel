@@ -4,7 +4,7 @@
  * descending into the blocked ones, every goal shown once. The last line says who makes the goal and what the
  * calling run's part is. Nothing is written.
  */
-import { goalStates, readHistory, versionKeyText, type GoalState, type History } from "../kernel/index.ts";
+import { dueText, goalStates, readHistory, versionKeyText, type GoalState, type History } from "../kernel/index.ts";
 import type { Entry, FlatGoal, FlatGraph } from "../schema/index.ts";
 import { checksOnCode, deliveredOf, ACTIONS } from "../vocab/index.ts";
 import type { IssueContext } from "./context.ts";
@@ -42,7 +42,7 @@ function stateText(rt: Runtime, entries: readonly Entry[], h: History, graph: Fl
     return r.run === run ? `producing (your run, ${run})` : `producing (${r.executor ?? s.goal.target} ${r.run} ${r.started ? "running" : "planned"})`;
   }
   if (s.state === "blocked") return s.state;
-  if (s.state === "due") return `due${s.dueReason ? ` (${s.dueReason})` : ""}`;
+  if (s.state === "due") return `due${s.due ? ` (${dueText(s.due)})` : ""}`;
   // the row without its state glyph: the state is named in words before it
   return `${s.state} · ${goalDetail(rt, issue, entries, h, graph, s).replace(/^\S+ /, "")}`;
 }

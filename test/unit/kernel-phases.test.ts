@@ -3,7 +3,7 @@
  * phase, questions paired with their answers, and whether an escalation about an entry was approved.
  */
 import { describe, expect, test } from "bun:test";
-import { escalationApprovedFor, issuePhase, openQuestions, questions, readHistory, reworkCount, runPhase } from "../../src/kernel/index.ts";
+import { escalationApprovedFor, issuePhase, openQuestions, questions, readHistory, reworkCount, runPhase, runStatus } from "../../src/kernel/index.ts";
 import { Sim, storyGraph } from "../helpers/kernel-sim.ts";
 
 const story = () => storyGraph();
@@ -22,18 +22,19 @@ describe("runPhase and RunInfo", () => {
       s.start();
       planned(s, "issue-1-r1");
       expect(runPhase(readHistory(s.entries).runById.get("issue-1-r1")!)).toBe("planned");
-      expect(readHistory(s.entries).runById.get("issue-1-r1")!.status).toBe("planned");
+      expect(runStatus(readHistory(s.entries).runById.get("issue-1-r1")!)).toBe("planned");
       started(s, "issue-1-r1");
       const live = readHistory(s.entries).runById.get("issue-1-r1")!;
       expect(runPhase(live)).toBe("live");
-      expect(live).toMatchObject({ status: "live", executor: "writer", goal: "spec" });
+      expect(runStatus(live)).toBe("live");
+      expect(live).toMatchObject({ executor: "writer", goal: "spec" });
       if (end === "ended") s.agentEnd("issue-1-r1");
       else if (end === "crashed") s.add("run.crashed", "runtime", { run: "issue-1-r1" });
       else s.add("run.stopped", "runtime", { run: "issue-1-r1", reason: "time" });
       const r = readHistory(s.entries).runById.get("issue-1-r1")!;
       expect(runPhase(r)).toBe("ended");
       expect(r.end?.kind).toBe(end);
-      expect(r.status).toBe(end === "ended" ? "ok" : end);
+      expect(runStatus(r)).toBe(end === "ended" ? "ok" : end);
       expect(r.endedAt).toBe(s.iso());
     }
   });
