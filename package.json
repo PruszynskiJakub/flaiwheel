@@ -1,6 +1,6 @@
 {
   "name": "@pruszynskijakub/flaiwheel",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "flaiwheel: an issue-driven loop that runs coding agents against your repo's policies",
   "type": "module",
   "bin": {
