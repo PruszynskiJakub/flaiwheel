@@ -1,15 +1,24 @@
 name: release
 
-# Publishes @pruszynskijakub/flaiwheel to GitHub Packages when a v* tag is pushed.
-# The tag must equal v<package.json version>; test:local (with the typecheck) and test:e2e must pass first.
+# Publishes @pruszynskijakub/flaiwheel to GitHub Packages (docs/wiki/release.md).
+# - A push to main that changes package.json: if v<version> is not tagged yet, test, publish, then push the tag
+#   (the release policy's merged PR lands here). A tag pushed by this job's token starts no second run.
+# - A pushed v* tag (by hand): the tag must equal v<package.json version>; test and publish.
+# test:local (with the typecheck) and test:e2e must pass first.
 
 on:
   push:
+    branches: [main]
+    paths: [package.json]
     tags: ["v*"]
 
 permissions:
-  contents: read
+  contents: write
   packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -25,21 +34,53 @@ jobs:
           node-version: 22
           registry-url: https://npm.pkg.github.com
           scope: "@pruszynskijakub"
-      - name: tag matches package.json version
+      - name: version to release
+        id: v
         run: |
           version="$(node -p "require('./package.json').version")"
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version v${version}"
-            exit 1
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+              echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version v${version}"
+              exit 1
+            fi
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$(git ls-remote --tags origin "refs/tags/v${version}")" ]; then
+            echo "v${version} is already tagged: package.json changed, the version didn't; nothing to release"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: git identity (the tests make commits)
+      - name: git identity (the tests make commits; the tag is annotated)
+        if: steps.v.outputs.release == 'true'
         run: |
           git config --global user.name "flaiwheel-ci"
           git config --global user.email "flaiwheel-ci@users.noreply.github.com"
           git config --global init.defaultBranch main
-      - run: bun install --frozen-lockfile
-      - run: bun run test:local
-      - run: bun run test:e2e
-      - run: npm publish
+      - if: steps.v.outputs.release == 'true'
+        run: bun install --frozen-lockfile
+      - if: steps.v.outputs.release == 'true'
+        run: bun run test:local
+      - if: steps.v.outputs.release == 'true'
+        run: bun run test:e2e
+      - if: steps.v.outputs.release == 'true'
+        run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: tag the release
+        if: steps.v.outputs.release == 'true' && github.ref_type == 'branch'
+        run: |
+          git tag -a "v${{ steps.v.outputs.version }}" -m "flaiwheel ${{ steps.v.outputs.version }}"
+          git push origin "v${{ steps.v.outputs.version }}"
+      - name: GitHub Release with the CHANGELOG.md entry
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          awk -v v="${VERSION}" 'index($0, "## " v " ") == 1 || $0 == "## " v { f = 1; next } /^## / && f { exit } f' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then
+            gh release create "v${VERSION}" --verify-tag --title "flaiwheel ${VERSION}" --notes-file notes.md
+          else
+            gh release create "v${VERSION}" --verify-tag --title "flaiwheel ${VERSION}" --generate-notes
+          fi

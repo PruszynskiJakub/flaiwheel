@@ -754,7 +754,7 @@ src/
 - A new vocabulary entry is a new file in `vocab/` and a line in its registry. If it needs a change in `kernel/`, the change is a grammar change and needs an ADR.
 - A tracker or forge kind is a file in `adapters/` and a line in its registry; repo.yaml accepts exactly the registry's kinds.
 
-**Release.** The npm package `@pruszynskijakub/flaiwheel` on GitHub Packages (`npm.pkg.github.com`) ships the TypeScript source with the bin `flaiwheel` (`src/cli.ts`, `#!/usr/bin/env bun`): Bun is required to run it, and there is no build step. A GitHub Actions workflow publishes it on a pushed `v*` tag, after typecheck and the unit and integration tests pass ([release.md](wiki/release.md)).
+**Release.** The npm package `@pruszynskijakub/flaiwheel` on GitHub Packages (`npm.pkg.github.com`) ships the TypeScript source with the bin `flaiwheel` (`src/cli.ts`, `#!/usr/bin/env bun`): Bun is required to run it, and there is no build step. A GitHub Actions workflow publishes it, after typecheck and the unit, integration and e2e tests pass: on a push to the base that changes `package.json` to a version not yet tagged, then tagging it `v<version>`; or on a pushed `v*` tag that equals `v<version>`. The home's `release` policy drafts the version and notes and opens the PR whose merge does the first ([release.md](wiki/release.md)).
 
 ## 15. Tests
 

@@ -66,19 +66,11 @@ flaiwheel watch
 
 ## Release
 
-Maintainers publish a new version from a clean `main`:
-
-```sh
-# 1. bump "version" in package.json (e.g. 0.2.0) and commit it
-git commit -am "Release 0.2.0"
-# 2. tag it with the same version, prefixed by v
-git tag v0.2.0
-# 3. push the commit and the tag
-git push origin main v0.2.0
-```
-
-The `release` workflow (`.github/workflows/release.yml`) checks that the tag equals `v<package.json version>`, runs
-the typecheck and `bun run test:local`, and publishes to GitHub Packages. Details: [docs/wiki/release.md](docs/wiki/release.md).
+flaiwheel releases itself through the home's `release` policy: open an issue assigned to the owner with the labels
+`flaiwheel`, `release` and `version`, approve the release notes and version it drafts, and merge its PR. The merge
+changes `package.json`'s version on `main`; the `release` workflow (`.github/workflows/release.yml`) then runs
+`test:local` and `test:e2e`, publishes to GitHub Packages, pushes the tag `vX.Y.Z` and creates its GitHub Release. Each release is in
+[CHANGELOG.md](CHANGELOG.md). Details, and releasing by hand: [docs/wiki/release.md](docs/wiki/release.md).
 
 ## Development
 
