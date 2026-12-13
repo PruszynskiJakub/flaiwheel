@@ -1,7 +1,7 @@
 /**
- * Real-git fixtures for integration tests of one component: a plain repo, and a door world (a bare remote, the home
+ * Real-git fixtures for integration tests of one component: a plain repo, and an action world (a bare remote, the home
  * cloned from it with `.flaiwheel/repo.yaml` and `test.sh`, a state folder, a tracker issue and its journal started
- * under a small pinned graph). The door world builds the vocabulary's IO context directly, without the runtime.
+ * under a small pinned graph). The action world builds the vocabulary's IO context directly, without the runtime.
  * Everything lives in one temp dir; nothing touches a real remote or the network.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -37,36 +37,36 @@ function writeAll(dir: string, files: Record<string, string>): void {
   }
 }
 
-const by = (name: string, target: string, delivers: NonNullable<FlatGraph["goals"][number]["delivers"]>, on: string[] = []) => ({
+type MakeList = NonNullable<FlatGraph["goals"][number]["make"]>;
+const ai = (name: string, target: string, make: MakeList, requires: string[] = [], redoWhen: string[] = []) => ({
   name,
-  keyword: "by" as const,
+  kind: "ai" as const,
   target,
-  delivers,
-  on,
-  needs: [],
-  source: "test",
+  make,
+  requires,
+  redoWhen,
 });
-const door = (name: string, target: string, on: string[], needs: string[] = []) => ({ name, keyword: "door" as const, target, on, needs, source: "test" });
+const action = (name: string, target: string, requires: string[], redoWhen: string[] = []) => ({ name, kind: "action" as const, target, requires, redoWhen });
 
-/** The doors' graph: pr-delivery's code, description and doors, triage's answer and comment. */
-export const DOOR_GRAPH: FlatGraph = {
-  policy: "doors",
-  extends: [],
-  sources: ["test"],
+/** The actions' graph: story's code, description and actions, triage's answer and comment. */
+export const ACTION_GRAPH: FlatGraph = {
+  policy: "actions",
+  starts: { issue: { labels: ["actions"] } },
+  source: "test",
   goals: [
-    by("code", "coder", { commits: true }),
-    by("description", "writer", { files: ["pr.md"] }, ["code"]),
-    door("pr", "open-pr", ["description"]),
-    door("up-to-date", "update-branch", ["base"], ["pr"]),
-    door("ready", "mark-ready", [], ["up-to-date"]),
-    by("answer", "writer", { files: ["comment.md"] }),
-    door("comment", "comment", ["answer"]),
+    ai("code", "coder", ["$code"]),
+    ai("description", "writer", ["pr.md"], ["code"], ["$change"]),
+    action("pr", "open-pr", ["description"], ["description", "$branch"]),
+    action("up-to-date", "update-branch", ["pr"], ["$main", "$files"]),
+    action("ready", "mark-ready", ["up-to-date"]),
+    ai("answer", "writer", ["comment.md"]),
+    action("comment", "comment", ["answer"], ["answer"]),
   ],
   done: ["ready", "comment"],
   limits: {},
 };
 
-export interface DoorWorld {
+export interface ActionWorld {
   root: string;
   remoteDir: string;
   repo: string;
@@ -76,19 +76,19 @@ export interface DoorWorld {
   forge: LocalForge;
   remote: LocalRemote;
   cleanup: () => void;
-  /** Commit files on the story branch in the issue's worktree (a `commits: true` run's work); returns the new tree. */
+  /** Commit files on the story branch in the issue's worktree (a `make: $code` run's work); returns the new tree. */
   build: (files: Record<string, string>, message?: string) => string;
   worktree: () => string;
   branchTree: () => string;
   branchHead: () => string;
   /**
-   * A delivered file as a run of `goal` wrote it, and that run's ok evidence (at `versions`): what a door goal on
+   * A delivered file as a run of `goal` wrote it, and that run's ok evidence (at `versions`): what an action goal on
    * `goal` reads. Returns the run id.
    */
   deliver: (goal: string, run: string, file: string, text: string, versions?: Versions) => string;
 }
 
-export interface DoorWorldOptions {
+export interface ActionWorldOptions {
   title?: string;
   labels?: string[];
   checks?: Record<string, string>;
@@ -96,8 +96,8 @@ export interface DoorWorldOptions {
   files?: Record<string, string>;
 }
 
-export function makeDoorWorld(o: DoorWorldOptions = {}): DoorWorld {
-  const tmp = makeTmp("flaiwheel-doors-");
+export function makeActionWorld(o: ActionWorldOptions = {}): ActionWorld {
+  const tmp = makeTmp("flaiwheel-actions-");
   const root = tmp.dir;
   const remoteDir = join(root, "remote.git");
   const repo = join(root, "repo");
@@ -126,7 +126,7 @@ export function makeDoorWorld(o: DoorWorldOptions = {}): DoorWorld {
   const issue = "issue-1";
   const journal = new IssueJournal(paths, issue, clock);
   journal.append("world", { kind: "observed", data: { name: "issue", key: "1", value: { labels, assignee: "you" } } });
-  journal.append("runtime", { kind: "issue.started", data: { policy: DOOR_GRAPH.policy, graph: DOOR_GRAPH, number: 1, title, owner: "you" } });
+  journal.append("runtime", { kind: "issue.started", data: { policy: ACTION_GRAPH.policy, graph: ACTION_GRAPH, number: 1, title, owner: "you" } });
 
   const remote = new LocalRemote(repo, config.remote);
   const forge = new LocalForge(state);

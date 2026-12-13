@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { describeForbidden, diffSources, forbidTerms, scanForbidden, unquotePath, withPaths } from "../../src/vocab/doors/forbid.ts";
+import { describeForbidden, diffSources, forbidTerms, scanForbidden, unquotePath, withPaths } from "../../src/vocab/actions/forbid.ts";
 
 const DIFF = `diff --git a/notes.txt b/notes.txt
 new file mode 100644

@@ -1,5 +1,5 @@
 /**
- * What an agent goal delivers, IO half (SPEC §5, §10.1): the named files read from `$FLAIWHEEL_OUT`
+ * What an AI goal delivers, IO half (SPEC §5, §10.1): the named files read from `$FLAIWHEEL_OUT`
  * (`<state>/runs/<run>/out/`), each file's sha256, and a goal's one text version over its files in order (one file:
  * its bytes' sha256; several: the sha256 of `<name>\n<length>\n<bytes>` for each).
  */

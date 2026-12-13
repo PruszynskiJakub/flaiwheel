@@ -6,7 +6,7 @@
     {"owner":["approve","issue-1","spec-approved"]},
     {"tick":1},
     {"tick":2},
-    {"edit":{"path":".flaiwheel/policies/story.yaml","content":"policy: story\nextends: story\ngoals:\n  second-review: { by: reviewer, findings: true, on: code, needs: [tests], rework: code }\n  pr: { door: open-pr, on: description, needs: [review, second-review], rework: code }\n"}},
+    {"edit": {"path": ".flaiwheel/policies/story.yaml", "content": {"copy": "story", "replace": {"  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }": "  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }\n  second-review:  { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }", "  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }": "  pr:             { act: open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }"}}}},
     {"tick":1},
     {"fact":"journal","count":29,"note":"the tick after the edit changed nothing (the pin held)"},
     {"owner":["status","issue-1"]},
@@ -16,7 +16,7 @@
     {"fact":"journal","kind":"evidence","count":6,"note":"spec, tests, code, review, description, second-review: no tests rerun, no PR body rewritten"},
     {"fact":"journal","kind":"policy.migrated","count":1},
     {"fact":"prs","count":1,"states":["open"],"note":"no new PR"},
-    {"fact":"journal","kind":"door.requested","count":2,"note":"open-pr and update-branch once each: pr's new needs only orders it"},
+    {"fact":"journal","kind":"action.requested","count":2,"note":"open-pr and update-branch once each: pr's new requires only orders it"},
     {"fact":"journal","kind":"waiting","count":2,"note":"ready-approved is still the one wait at D1: not asked again"},
     {"fact":"waiting-md","contains":["ready-approved"],"lacks":["second-review","spec-approved"],"note":"ready-approved is still the one wait"},
     {"fact":"path","path":"<state>/runs/issue-1-r5/brief.md","contains":["## Outputs","- findings.json: "],"lacks":["Use the ","SKILL.md"],"note":"the second review's brief has no skill hint and an Outputs line for findings.json"}

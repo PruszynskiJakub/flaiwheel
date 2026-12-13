@@ -15,6 +15,6 @@ const config = RepoFile.parse(Bun.YAML.parse(readFileSync(join(repo, ".flaiwheel
 const paths = statePaths(state);
 const journal = new IssueJournal(paths, "issue-1", fixedClock("2026-12-04T10:00:00.000Z"));
 const adapters = { tracker: new LocalTracker(join(repo, localTrackerDir(config.tracker))), forge: new LocalForge(state), remote: new LocalRemote(repo, config.remote) };
-const out = runCheck({ repo, paths, config, ...adapters, issue: "issue-1", journal }, { check, goal: check, on: ["code"], tree, logOwner: "issue-1" });
+const out = runCheck({ repo, paths, config, ...adapters, issue: "issue-1", journal }, { check, goal: check, tree, logOwner: "issue-1" });
 process.stdout.write(`${out.detail.summary}\n`);
 process.exit(out.ok ? 0 : 1);

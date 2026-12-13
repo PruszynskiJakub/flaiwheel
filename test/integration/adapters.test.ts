@@ -11,7 +11,7 @@ import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeTmp } from "../helpers/tmp.ts";
-import { makeDoorWorld as makeWorld, type DoorWorld as World } from "../helpers/git-repo.ts";
+import { makeActionWorld as makeWorld, type ActionWorld as World } from "../helpers/git-repo.ts";
 import { SPAWNING } from "../helpers/spawning.ts";
 
 setDefaultTimeout(SPAWNING);

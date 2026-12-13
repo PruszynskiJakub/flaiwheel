@@ -4,10 +4,20 @@
  */
 export * from "./types.ts";
 export { loadPolicies, getPolicy } from "./load.ts";
-export { parseIf, condText, evalCond, evalIf, isStatic, parsePinnedIf, type Cond } from "./expr.ts";
 export { graphOrder } from "./order.ts";
 export { peopleLastOf, toFlatGraph } from "./flat.ts";
-export { makesOf, recordedAt, impliedOf, rulesOf, type RecordedAt, type Implied } from "./keywords.ts";
+export {
+  ALL_SORTS,
+  effectiveRedoWhen,
+  isRedoToken,
+  redoRuleOf,
+  sortOf,
+  sortText,
+  verbText,
+  type GoalSort,
+  type RedoRule,
+} from "./redo-when.ts";
+export { requiresClosure } from "./work.ts";
 export { resolveExecutor, checkExecutors, type ResolvedExecutor, type ResolveResult, type ExecutorCode } from "./executors.ts";
 export { explainPolicy, type ExplainOptions, type ExplainResult } from "./explain.ts";
 export { matchPolicy, renderMatch, type MatchResult, type MatchLine } from "./match.ts";

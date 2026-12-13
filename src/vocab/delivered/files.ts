@@ -1,13 +1,13 @@
 /**
- * `files: [names]` (SPEC §5, §10.1): each named file in `$FLAIWHEEL_OUT`, any content (text, an image, a log).
+ * `make: <file names>` (SPEC §5, §10.1): each named file in `$FLAIWHEEL_OUT`, any content (text, an image, a log).
  * `end ok` checks that each exists and is not empty. The goal's text version is one sha256 over the files in order
  * (one file: its bytes; several: `<name>\n<length>\n<bytes>` each), computed in ./index.io.ts: this half is pure.
- * Beside `commits: true` or `findings: true` the files are delivered and checked, their hashes go in the evidence's
+ * Beside `$code` or `$findings` the files are delivered and checked, their hashes go in the evidence's
  * detail, and the goal's version is the other module's.
  */
 import type { FlatGoal } from "../../schema/index.ts";
 import type { DeliveredModule, DeliveredProblem, EvidenceRule } from "../types.ts";
-import { failedSummary } from "./commits.ts";
+import { failedSummary } from "./code.ts";
 
 /** The shape a refusal names for a delivered file, as SPEC §5's table writes it (§10.1). */
 export const FILE_SHAPE = "each named file, any content (text, an image, a log)";
@@ -32,9 +32,9 @@ export function andList(items: readonly string[]): string {
   return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
-/** The goal's `files:` as written; none for a goal without. */
-export function namedFiles(goal: FlatGoal): string[] {
-  return [...(goal.delivers?.files ?? [])];
+/** The file names in the goal's `make:`, in order; none for a goal without. */
+export function namedFiles(goal: Pick<FlatGoal, "make">): string[] {
+  return (goal.make ?? []).filter((m) => !m.startsWith("$"));
 }
 
 /** SPEC §7.4: a files-only goal's evidence, at the text hash of its files. `files`: each file's sha256, as `run.ended.files`. */
@@ -45,8 +45,12 @@ export function textEvidence(text: string, files?: Readonly<Record<string, strin
 export const files: DeliveredModule = {
   key: "files",
   makes: "text",
-  // SPEC §5: a files-only goal records its `on:` at the code's diff
-  reads: { code: "diff" },
+  // SPEC §5: a file goal is redone on the change and/or the goals it names; nothing: never stale
+  redoWhen: {
+    tokens: ["$change"],
+    goals: ["files", "approval"],
+    allowed: "$change and/or goal names (goals that make files, approvals), or nothing",
+  },
   files: namedFiles,
   outputLines: (goal) => namedFiles(goal).map(outputLine),
   howToEnd: (goal) => {

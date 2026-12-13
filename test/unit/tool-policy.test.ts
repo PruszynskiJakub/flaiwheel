@@ -1,25 +1,25 @@
 /**
  * The one tool policy (SPEC §10.3): the same for every run, set by the harness and the workspace, never by parsing
- * shell text. The doors list is denied to every run; the file tools are denied by path (`//<real path>/**`) on the
+ * shell text. The outward commands are denied to every run; the file tools are denied by path (`//<real path>/**`) on the
  * home's clone, the state's journals/, forge/ and (for a copy run) worktrees/, and the run folder's bin/ and pid.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { deniedFolders, DOOR_COMMANDS, DOORS_DENIED, realPath, toolArgs, WRITE_TOOLS } from "../../src/adapters/harness-claude.ts";
+import { deniedFolders, OUTWARD_COMMANDS, OUTWARD_DENIED, realPath, toolArgs, WRITE_TOOLS } from "../../src/adapters/harness-claude.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { makeTmp } from "../helpers/tmp.ts";
 
 describe("the tool policy's flags", () => {
-  test("skip-permissions, then the doors list and the path denies as one --disallowedTools list", () => {
+  test("skip-permissions, then the outward commands and the path denies as one --disallowedTools list", () => {
     const args = toolArgs(["/home", "/state/journals"]);
     expect(args.slice(0, 2)).toEqual(["--dangerously-skip-permissions", "--disallowedTools"]);
-    expect(args.slice(2, 2 + DOORS_DENIED.length)).toEqual([...DOORS_DENIED]);
-    expect(args.slice(2 + DOORS_DENIED.length)).toEqual(["/home", "/state/journals"].flatMap((d) => WRITE_TOOLS.map((t) => `${t}(/${d}/**)`)));
+    expect(args.slice(2, 2 + OUTWARD_DENIED.length)).toEqual([...OUTWARD_DENIED]);
+    expect(args.slice(2 + OUTWARD_DENIED.length)).toEqual(["/home", "/state/journals"].flatMap((d) => WRITE_TOOLS.map((t) => `${t}(/${d}/**)`)));
   });
 
-  test("every door command is denied as a Bash prefix rule", () => {
-    for (const c of DOOR_COMMANDS) expect(DOORS_DENIED).toContain(`Bash(${c}:*)`);
+  test("every outward command is denied as a Bash prefix rule", () => {
+    for (const c of OUTWARD_COMMANDS) expect(OUTWARD_DENIED).toContain(`Bash(${c}:*)`);
   });
 
   test("a path rule needs an absolute folder; a trailing slash is dropped", () => {

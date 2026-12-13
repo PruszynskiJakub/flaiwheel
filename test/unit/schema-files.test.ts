@@ -9,7 +9,9 @@ import {
   PolicyGoal,
   RepoFile,
 } from "../../src/schema/index.ts";
-import { GRAPH } from "../helpers/fixtures.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { BUILTIN_DIR } from "../../src/config/read.ts";
 
 const yaml = (text: string): unknown => Bun.YAML.parse(text);
 
@@ -115,177 +117,148 @@ forge: { kind: github, repo: octo-org/hello.world }
   });
 });
 
-const BUILT_INS = {
-  "pr-delivery": `policy: pr-delivery
-goals:
-  code:           { by: coder, commits: true, skills: [flaiwheel-build] }
-  tests:          { check: tests, on: code, rework: code }
-  review:         { by: reviewer, findings: true, on: code, needs: [tests], rework: code, skills: [flaiwheel-review] }
-  description:    { by: writer, files: [pr.md], on: code, needs: [review], skills: [flaiwheel-pr] }
-  pr:             { door: open-pr, on: description, needs: [review], rework: code }
-  up-to-date:     { door: update-branch, on: base, needs: [pr], rework: code }
-  comments:       { observe: pr-comments-resolved, needs: [pr], rework: code }
-  ready-approved: { approve: owner, on: code, needs: [pr] }
-  ready:          { door: mark-ready, needs: [ready-approved, up-to-date, comments] }
-  merged:         { observe: pr-merged, needs: [ready] }
-done: [merged]
-limits: { rework: 2, time: 60m, wait: 3d }
-`,
-  story: `policy: story
-extends: pr-delivery
-starts: { issue: { labels: [flaiwheel], assignee: owner } }
-goals:
-  spec:          { by: writer, files: [spec.md], skills: [flaiwheel-spec] }
-  spec-approved: { approve: owner, on: spec }
-  code:          { by: coder, commits: true, on: spec-approved, skills: [flaiwheel-build] }
-`,
-  hotfix: `policy: hotfix
-extends: pr-delivery
-starts: { issue: { labels: [flaiwheel, hotfix], assignee: owner } }
-limits: { rework: 1, time: 30m }
-`,
-  triage: `policy: triage
-starts: { issue: { unlabelled: true } }
-goals:
-  answer:  { by: writer, files: [comment.md] }
-  comment: { door: comment, on: answer }
-done: [comment]
-limits: { rework: 0, time: 30m }
-`,
-  "home story": `policy: story
-extends: story
-goals:
-  migration-approved: { approve: owner, on: code, if: paths(migrations/**) }
-  ready:              { door: mark-ready, needs: [ready-approved, up-to-date, comments, migration-approved] }
-limits: { rework: 1 }
-`,
+const BUILT_INS = ["story", "hotfix", "triage"];
+
+/** A small valid flat graph. */
+const GRAPH = {
+  policy: "triage",
+  starts: { issue: { unlabelled: true } },
+  source: "built-in triage",
+  goals: [
+    { name: "answer", kind: "ai", target: "writer", make: ["comment.md"], requires: [], redoWhen: [] },
+    { name: "comment", kind: "action", target: "comment", requires: ["answer"], redoWhen: ["answer"] },
+  ],
+  done: ["comment"],
+  limits: { rework: 0, time: 1_800_000 },
 };
 
 describe("policy files (§4.1)", () => {
-  for (const [name, text] of Object.entries(BUILT_INS)) {
-    test(`${name} parses`, () => {
-      const r = PolicyFile.safeParse(yaml(text));
+  for (const name of BUILT_INS) {
+    test(`built-in ${name} parses`, () => {
+      const r = PolicyFile.safeParse(yaml(readFileSync(join(BUILTIN_DIR, `${name}.yaml`), "utf8")));
       if (!r.success) throw new Error(r.error.message);
     });
   }
-  test("every policy-level word is accepted", () => {
-    const r = PolicyFile.safeParse({
-      policy: "p",
-      extends: "pr-delivery",
-      without: ["comments"],
-      starts: { issue: { labels: ["x"] } },
-      if: ["not labels(skip)", "size < 300"],
-      goals: { x: { check: "lint", if: "paths(src/**)" } },
-      done: ["merged"],
-      limits: { rework: 0, time: "10m", wait: "1d" },
-    });
+  test("every policy-level word is accepted; starts, goals and done are required", () => {
+    const base = { policy: "p", starts: { issue: { labels: ["x"] } }, goals: { x: { run: "lint" } }, done: ["x"] };
+    const r = PolicyFile.safeParse({ ...base, limits: { rework: 0, time: "10m", wait: "1d" } });
     if (!r.success) throw new Error(r.error.message);
+    for (const k of ["starts", "goals", "done"] as const) {
+      const { [k]: _gone, ...rest } = base;
+      expect(PolicyFile.safeParse(rest).success).toBe(false);
+    }
   });
   test("every goal-level word is accepted", () => {
     const r = PolicyGoal.safeParse({
+      make: ["$code", "notes.md"],
       by: "coder",
-      on: ["spec"],
-      needs: ["tests"],
-      rework: "code",
-      if: ["paths(src/**)"],
-      commits: true,
-      findings: false,
-      files: ["notes.md"],
+      requires: ["spec-approved"],
+      "redo-when": ["spec-approved"],
+      "if-fails": "code",
       skills: ["flaiwheel-build", "review-security"],
       do: "Keep the change small.",
+      description: "The change, committed",
     });
     if (!r.success) throw new Error(r.error.message);
-    expect(PolicyGoal.safeParse({ door: "open-pr", with: { forbid: ["X"] } }).success).toBe(true);
+    expect(PolicyGoal.safeParse({ act: "open-pr", with: { forbid: ["X"] }, "redo-when": "$branch" }).success).toBe(true);
+    expect(PolicyGoal.safeParse({ ask: "$owner", "redo-when": "$change" }).success).toBe(true);
+    expect(PolicyGoal.safeParse({ "wait-for": "pr-merged", requires: ["ready"] }).success).toBe(true);
   });
-  test("unknown words are invalid at both levels; old words are gone", () => {
-    for (const extra of ["inherit", "deliver", "always", "fanout", "role", "overlays"]) {
-      expect(PolicyFile.safeParse({ policy: "p", [extra]: 1 }).success).toBe(false);
+  test("unknown words are invalid at both levels", () => {
+    for (const extra of ["extends", "without", "if", "inherit", "overlays"]) {
+      expect(PolicyFile.safeParse({ policy: "p", starts: { issue: {} }, goals: {}, done: ["x"], [extra]: 1 }).success).toBe(false);
     }
-    for (const extra of ["gate", "seal", "after", "role", "waive", "run", "outcome", "handoff"]) {
-      expect(PolicyFile.safeParse({ policy: "p", goals: { x: { by: "coder", [extra]: 1 } } }).success).toBe(false);
+    for (const extra of ["on", "needs", "rework", "if", "commits", "findings", "files", "gate", "after"]) {
+      expect(PolicyGoal.safeParse({ make: "$code", by: "coder", [extra]: 1 }).success).toBe(false);
+    }
+    for (const old of [{ check: "tests" }, { door: "open-pr" }, { observe: "pr-merged" }, { approve: "owner" }, { by: "coder" }]) {
+      expect(PolicyGoal.safeParse(old).success).toBe(false);
     }
     expect(PolicyFile.safeParse({ policy: "p", limits: { tokens: 3 } }).success).toBe(false);
   });
-  test("a policy goal names exactly one keyword", () => {
+  test("a policy goal names exactly one verb", () => {
     const g = (goal: unknown) => PolicyGoal.safeParse(goal).success;
-    expect(g({ needs: ["y"] })).toBe(false);
-    expect(g({ by: "coder", check: "tests" })).toBe(false);
-    expect(g({ door: "comment", observe: "pr-merged" })).toBe(false);
-    for (const one of [{ by: "coder" }, { check: "tests" }, { door: "comment" }, { observe: "pr-merged" }, { approve: "owner" }]) {
+    expect(g({ requires: ["y"] })).toBe(false);
+    expect(g({ make: "$code", by: "coder", run: "tests" })).toBe(false);
+    expect(g({ act: "comment", "wait-for": "pr-merged" })).toBe(false);
+    for (const one of [{ make: "$code" }, { run: "tests" }, { act: "comment" }, { "wait-for": "pr-merged" }, { ask: "$owner" }]) {
       expect(g(one)).toBe(true);
     }
   });
-  test("keyword and key values", () => {
+  test("verb and key values", () => {
     const g = (goal: unknown) => PolicyGoal.safeParse(goal).success;
-    expect(g({ by: "reviewer" })).toBe(true);
-    expect(g({ by: "judge/security" })).toBe(false);
-    expect(g({ approve: "alice" })).toBe(false); // named approvers are not in v1
-    expect(g({ by: "coder", rework: "code" })).toBe(true);
-    expect(g({ by: "coder", rework: "Code" })).toBe(false);
-    expect(g({ door: "open-pr", on: ["code", "base"] })).toBe(true);
-    expect(g({ door: "open-pr", on: "description" })).toBe(true);
-    expect(g({ door: "open-pr", needs: "review" })).toBe(false);
-    expect(g({ observe: "pr-merged", if: [] })).toBe(false);
-    expect(g({ by: "coder", commits: "yes" })).toBe(false);
-    expect(g({ by: "coder", skills: "flaiwheel-build" })).toBe(false);
-    expect(g({ by: "coder", do: "" })).toBe(false);
+    expect(g({ make: "$code", by: "judge/security" })).toBe(false);
+    expect(g({ ask: "owner" })).toBe(false); // flaiwheel's word takes a $
+    expect(g({ ask: "alice" })).toBe(false); // named approvers are not in v1
+    expect(g({ run: "tests", "if-fails": "Code" })).toBe(false);
+    expect(g({ run: "tests", requires: "code" })).toBe(false);
+    expect(g({ act: "mark-ready", "redo-when": [] })).toBe(true);
+    expect(g({ make: "$code", skills: "flaiwheel-build" })).toBe(false);
+    expect(g({ make: "$code", do: "" })).toBe(false);
+    expect(g({ run: "tests", description: "" })).toBe(false);
   });
-  test("files is left to the loader: any value passes the schema", () => {
-    for (const files of [["pr.md"], "pr.md", 3, {}]) {
-      expect(PolicyGoal.safeParse({ by: "writer", files }).success).toBe(true);
-    }
+  test("make and redo-when are left loose for the loader: a string or a list of strings", () => {
+    for (const make of ["pr.md", ["$code", "x.md"], [], ["a/b"]]) expect(PolicyGoal.safeParse({ make }).success).toBe(true);
+    for (const make of [3, {}, [3]]) expect(PolicyGoal.safeParse({ make }).success).toBe(false);
   });
   test("starts names the issue entry only; names are kebab", () => {
-    expect(PolicyFile.safeParse({ policy: "p", starts: {} }).success).toBe(false);
-    expect(PolicyFile.safeParse({ policy: "p", starts: { issue: {}, pr: {} } }).success).toBe(false);
-    expect(PolicyFile.safeParse({ policy: "p", starts: { pr: {} } }).success).toBe(false);
-    expect(PolicyFile.safeParse({ policy: "p", starts: { issue: { anything: 1 } } }).success).toBe(true);
-    expect(PolicyFile.safeParse({ policy: "P_1" }).success).toBe(false);
-    expect(PolicyFile.safeParse({ policy: "p", goals: { Code: { by: "coder" } } }).success).toBe(false);
-    expect(PolicyFile.safeParse({ policy: "p", done: [] }).success).toBe(false);
+    const f = (over: Record<string, unknown>) => PolicyFile.safeParse({ policy: "p", starts: { issue: {} }, goals: { x: { run: "t" } }, done: ["x"], ...over }).success;
+    expect(f({})).toBe(true);
+    expect(f({ starts: {} })).toBe(false);
+    expect(f({ starts: { issue: {}, pr: {} } })).toBe(false);
+    expect(f({ starts: { pr: {} } })).toBe(false);
+    expect(f({ starts: { issue: { anything: 1 } } })).toBe(true);
+    expect(f({ policy: "P_1" })).toBe(false);
+    expect(f({ goals: { Code: { run: "t" } } })).toBe(false);
+    expect(f({ done: [] })).toBe(false);
   });
 });
 
 describe("the pinned flat graph (§4.2)", () => {
-  test("the fixture graph is valid", () => {
+  test("a small graph is valid", () => {
     const r = FlatGraph.safeParse(GRAPH);
     if (!r.success) throw new Error(r.error.message);
   });
   test("every goal field", () => {
-    const goal = {
+    const ai = {
       name: "review",
-      keyword: "by",
+      kind: "ai",
       target: "reviewer",
-      delivers: { findings: true, files: ["notes.md"] },
+      make: ["$findings", "notes.md"],
+      requires: ["tests"],
+      redoWhen: ["$change"],
+      ifFails: "code",
       skills: ["flaiwheel-review"],
       do: "Look at the tests first.",
-      on: ["code"],
-      needs: ["tests"],
-      rework: "code",
-      if: ["paths(src/**)"],
-      source: ".flaiwheel/policies/story.yaml",
+      description: "The change, reviewed",
     };
-    const approve = { name: "ready-approved", keyword: "approve", target: "owner", on: ["code"], needs: [], source: "built-in pr-delivery", peopleLast: ["tests", "review"] };
-    const door = { name: "pr", keyword: "door", target: "open-pr", on: ["description"], needs: [], with: { forbid: ["X"] }, source: "built-in pr-delivery" };
-    const r = FlatGraph.safeParse({ ...GRAPH, extends: ["pr-delivery"], goals: [goal, approve, door] });
+    const approval = { name: "ready-approved", kind: "approval", target: "$owner", requires: [], redoWhen: ["$change"], peopleLast: ["tests", "review"] };
+    const action = { name: "pr", kind: "action", target: "open-pr", requires: [], redoWhen: ["description", "$branch"], with: { forbid: ["X"] } };
+    const check = { name: "tests", kind: "check", target: "tests", requires: [], redoWhen: ["$files"] };
+    const wait = { name: "merged", kind: "wait", target: "pr-merged", requires: [], redoWhen: [] };
+    const r = FlatGraph.safeParse({ ...GRAPH, goals: [ai, approval, action, check, wait] });
     if (!r.success) throw new Error(r.error.message);
   });
   test("bad graphs", () => {
     const ok = (over: Record<string, unknown>) => FlatGraph.safeParse({ ...GRAPH, ...over }).success;
     const goal = GRAPH.goals[0]!;
-    expect(ok({ extends: undefined })).toBe(false);
-    expect(ok({ overlays: [] })).toBe(false);
+    expect(ok({ starts: undefined })).toBe(false);
+    expect(ok({ source: undefined })).toBe(false);
+    expect(ok({ extends: [] })).toBe(false);
     expect(ok({ goals: [] })).toBe(false);
     expect(ok({ done: [] })).toBe(false);
     expect(ok({ starts: { pr: {} } })).toBe(false);
     expect(ok({ limits: { time: "30m" } })).toBe(false);
-    expect(ok({ goals: [{ ...goal, keyword: "run" }] })).toBe(false);
-    expect(ok({ goals: [{ ...goal, producer: { kind: "by", name: "writer" } }] })).toBe(false);
-    expect(ok({ goals: [{ ...goal, source: ["built-in triage"] }] })).toBe(false);
-    expect(ok({ goals: [{ ...goal, delivers: { commits: false } }] })).toBe(false);
-    expect(ok({ goals: [{ ...goal, delivers: { files: [] } }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, kind: "door" }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, keyword: "by" }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, source: "built-in triage" }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, make: [] }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, make: ["$verdict"] }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, redoWhen: ["$diff"] }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, redoWhen: undefined }] })).toBe(false);
+    expect(ok({ goals: [{ ...goal, on: ["x"] }] })).toBe(false);
     for (const name of ["../x.md", "a/b.md", "..", ".", ""]) {
-      expect(ok({ goals: [{ ...goal, delivers: { files: [name] } }] })).toBe(false);
+      expect(ok({ goals: [{ ...goal, make: [name] }] })).toBe(false);
     }
   });
 });

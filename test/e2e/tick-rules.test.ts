@@ -13,6 +13,7 @@ import { statePaths } from "../../src/util/fs.ts";
 import { git } from "../../src/util/git.ts";
 import { CLI, CliWorld, CODE_RUN, entryLines, F1, HAPPY, reviewRun, SPEC_RUN } from "../helpers/cli-world.ts";
 import { makeTmp } from "../helpers/tmp.ts";
+import { editedCopy } from "../helpers/load.ts";
 
 let w: CliWorld | undefined;
 const cleanups: (() => void)[] = [];
@@ -178,7 +179,7 @@ describe("the issue lock (SPEC §12: one tick per issue)", () => {
 describe("status", () => {
   test("a failed goal names its executor, run, diff and open finding; the escalation waits (GOLDENS 4)", () => {
     w = new CliWorld({
-      policies: { "story.yaml": "policy: story\nextends: story\nlimits: { rework: 1 }\n" },
+      policies: { "story.yaml": editedCopy("story", { limits: "{ rework: 1, time: 60m, wait: 3d }" }) },
       agents: {
         ...HAPPY,
         code: [CODE_RUN, [{ write: { path: "ok.txt", content: "ok\n\n" } }, { commit: "fix F1" }, { cli: ["check", "tests"] }, { cli: ["end", "ok"] }]],
@@ -201,8 +202,8 @@ describe("status", () => {
     expect(cw.tick()).toEqual(["nothing to do"]);
     const status = cw.named(cw.ok(["status", "issue-1"]));
     expect(status).toContain("  review          ✗ reviewer issue-1-r5 · D2 · F1 open (blocking) · rework 1 of 1");
-    expect(status).toContain("  description     ○ needs review");
-    expect(status).toContain("  pr              ○ needs review");
+    expect(status).toContain("  description     ○ requires review");
+    expect(status).toContain("  pr              ○ requires description");
     expect(status.at(-1)).toBe("  escalation      ⏸ waiting for you: rework limit 1 reached -> flaiwheel approve|reject issue-1 escalation");
     expect(cw.waitingMd()).toContain("escalation");
     expect(cw.ok(["reject", "issue-1", "escalation", "--note", "not worth it"])).toEqual(["rejected escalation (issue-1:33)"]);
@@ -240,7 +241,7 @@ describe("status", () => {
 describe("questions (SPEC §11 ask, answer)", () => {
   test("a run asks and ends waiting; the owner answers through the CLI; the goal is planned again", () => {
     w = new CliWorld({
-      agents: { ...HAPPY, spec: [[{ cli: ["ask", "Should ok.txt end with a newline?"] }, { cli: ["end", "waiting"] }], SPEC_RUN] },
+      agents: { ...HAPPY, spec: [[{ cli: ["question", "Should ok.txt end with a newline?"] }, { cli: ["end", "waiting"] }], SPEC_RUN] },
     });
     const t = entryLines(w.tick());
     expect(t.slice(-2).map((l) => l.split(" ").slice(1, 3).join(" "))).toEqual(["agent:issue-1-r1 question.asked", "agent:issue-1-r1 run.ended"]);
@@ -328,7 +329,7 @@ describe("the tick (SPEC §12)", () => {
   }, 60_000);
 
   test("refused policies are said every tick, yet a tick with nothing new says nothing to do", () => {
-    w = new CliWorld({ policies: { "story.yaml": "policy: story\nextends: story\ngoals:\n  nope: { check: lint }\n" } });
+    w = new CliWorld({ policies: { "story.yaml": editedCopy("story", { goals: { nope: "{ run: lint }" } }) } });
     const t = w.tick();
     expect(t[0]).toMatch(/^policies refused, no issue started: /);
     expect(t.at(-1)).toBe("nothing to do");
@@ -350,7 +351,7 @@ describe("the tick (SPEC §12)", () => {
   test("past 8 KB nothing is cut: cannot launch, no run.started, nothing in the journal, the run stays planned", () => {
     // a do: past 600 bytes is cut to 300 and do.md; only many skill hints can grow a brief this far
     const skills = Array.from({ length: 200 }, (_, i) => `s${String(i).padStart(3, "0")}-checks-one-more-thing`);
-    const spec = `policy: story\nextends: story\ngoals:\n  spec: { by: writer, files: [spec.md], skills: [${skills.join(", ")}], do: "${"Mind the edge cases. ".repeat(500)}" }\n`;
+    const spec = editedCopy("story", { goals: { spec: `{ make: spec.md, by: writer, skills: [${skills.join(", ")}], do: "${"Mind the edge cases. ".repeat(500)}" }` } });
     w = new CliWorld({ agents: HAPPY, policies: { "story.yaml": spec } });
     const t = w.tick();
     const note = t.find((l) => l.startsWith("cannot launch issue-1-r1: "));

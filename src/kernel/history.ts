@@ -4,7 +4,7 @@
  */
 import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
 
-/** What the kernel reads of the world besides the observe goals' own values (SPEC §12: the tracker, the base, the branch). */
+/** What the kernel reads of the world besides the waits' own values (SPEC §12: the tracker, the base, the branch). */
 export const OBSERVED = { issue: "issue", base: "base", branch: "branch" } as const;
 
 export type RunEnd =
@@ -26,7 +26,6 @@ export interface RunInfo {
   reason: string;
   /** The goal's `by:` name as written, once started (SPEC §3). */
   executor?: string;
-  status: RunStatus;
   /** When it ended, crashed or was stopped. */
   endedAt?: string;
   /** Each delivered file's sha256, from `run.ended ok` (SPEC §6). */
@@ -49,8 +48,8 @@ export interface History {
   runs: RunInfo[];
   runById: Map<string, RunInfo>;
   evidence: Map<string, EntryOf<"evidence">[]>;
-  doorRequested: Map<string, EntryOf<"door.requested">[]>;
-  doorFinished: Map<string, EntryOf<"door.finished">[]>;
+  actionRequested: Map<string, EntryOf<"action.requested">[]>;
+  actionFinished: Map<string, EntryOf<"action.finished">[]>;
   /** By goal; `escalation` included. */
   decided: Map<string, EntryOf<"decided">[]>;
   /** By goal; `escalation` included. */
@@ -77,8 +76,8 @@ export function readHistory(entries: readonly Entry[]): History {
     runs: [],
     runById: new Map(),
     evidence: new Map(),
-    doorRequested: new Map(),
-    doorFinished: new Map(),
+    actionRequested: new Map(),
+    actionFinished: new Map(),
     decided: new Map(),
     waiting: new Map(),
     observed: new Map(),
@@ -91,10 +90,10 @@ export function readHistory(entries: readonly Entry[]): History {
     const id = e.run ?? (e.author.startsWith("agent:") ? e.author.slice(6) : undefined);
     return id === undefined ? undefined : h.runById.get(id);
   };
-  const end = (r: RunInfo | undefined, how: RunEnd, status: RunStatus): void => {
+  // the first end wins: a run ends once (a later end entry for it changes nothing)
+  const end = (r: RunInfo | undefined, how: RunEnd): void => {
     if (!r || r.end) return;
     r.end = how;
-    r.status = status;
     r.endedAt = how.at;
   };
   for (const e of entries) {
@@ -115,7 +114,6 @@ export function readHistory(entries: readonly Entry[]): History {
           goal: e.data.goal,
           rework: e.data.rework,
           reason: e.data.reason,
-          status: "planned",
           planned: e,
         };
         if (e.data.from !== undefined) r.from = e.data.from;
@@ -128,15 +126,14 @@ export function readHistory(entries: readonly Entry[]): History {
         if (r && !r.started) {
           r.started = e;
           r.executor = e.data.executor;
-          if (!r.end) r.status = "live";
         }
         break;
       }
       case "run.crashed":
-        end(h.runById.get(e.data.run), { kind: "crashed", seq: e.seq, at: e.at }, "crashed");
+        end(h.runById.get(e.data.run), { kind: "crashed", seq: e.seq, at: e.at });
         break;
       case "run.stopped":
-        end(h.runById.get(e.data.run), { kind: "stopped", seq: e.seq, at: e.at }, "stopped");
+        end(h.runById.get(e.data.run), { kind: "stopped", seq: e.seq, at: e.at });
         break;
       case "run.ended": {
         const how: RunEnd = { kind: "ended", seq: e.seq, at: e.at, status: e.data.status };
@@ -144,7 +141,7 @@ export function readHistory(entries: readonly Entry[]): History {
         if (e.data.files !== undefined) how.files = e.data.files;
         const r = runOf(e);
         const fresh = r !== undefined && !r.end;
-        end(r, how, e.data.status);
+        end(r, how);
         if (fresh && e.data.files !== undefined) r.files = e.data.files;
         break;
       }
@@ -156,11 +153,11 @@ export function readHistory(entries: readonly Entry[]): History {
       case "evidence":
         push(h.evidence, e.data.goal, e);
         break;
-      case "door.requested":
-        push(h.doorRequested, e.data.goal, e);
+      case "action.requested":
+        push(h.actionRequested, e.data.goal, e);
         break;
-      case "door.finished":
-        push(h.doorFinished, e.data.goal, e);
+      case "action.finished":
+        push(h.actionFinished, e.data.goal, e);
         break;
       case "decided":
         push(h.decided, e.data.goal, e);
@@ -223,6 +220,12 @@ export function runPhase(r: RunInfo): RunPhase {
   return r.end ? "ended" : r.started ? "live" : "planned";
 }
 
+/** A run's status: its phase, with an ended run named by how it ended. Derived from the same entries as its phase. */
+export function runStatus(r: RunInfo): RunStatus {
+  if (!r.end) return runPhase(r) as "planned" | "live";
+  return r.end.kind === "ended" ? r.end.status : r.end.kind;
+}
+
 /** An issue's phase: `new` (no issue.started yet), `open`, `closed`. An open escalation is `openEscalation`. */
 export type IssuePhase = "new" | "open" | "closed";
 
@@ -244,7 +247,14 @@ export interface Question {
   /** The seq of its `run.ended waiting`: from here on it waits for an answer. */
   endSeq: number;
   answer?: EntryOf<"answered">;
+  /**
+   * `open` (no answer yet) → `answered` (its goal is owed a retry) → `retried` (a run of its goal was planned after
+   * the question's run).
+   */
+  phase: QuestionPhase;
 }
+
+export type QuestionPhase = "open" | "answered" | "retried";
 
 /**
  * Every question, oldest first, each paired with its answer. `answered` names no question (SPEC §6), so each one
@@ -254,7 +264,7 @@ export interface Question {
 export function questions(h: History): Question[] {
   const qs: Question[] = [];
   for (const r of h.runs) {
-    if (r.end?.kind === "ended" && r.end.status === "waiting" && r.question) qs.push({ run: r, asked: r.question, endSeq: r.end.seq });
+    if (r.end?.kind === "ended" && r.end.status === "waiting" && r.question) qs.push({ run: r, asked: r.question, endSeq: r.end.seq, phase: "open" });
   }
   qs.sort((a, b) => a.endSeq - b.endSeq);
   for (const a of h.answered) {
@@ -262,29 +272,50 @@ export function questions(h: History): Question[] {
     for (const q of qs) if (q.endSeq < a.seq && !q.answer) open = q;
     if (open) open.answer = a;
   }
+  for (const q of qs) {
+    if (!q.answer) continue;
+    const at = h.runs.indexOf(q.run);
+    q.phase = h.runs.slice(at + 1).some((x) => x.goal === q.run.goal) ? "retried" : "answered";
+  }
   return qs;
 }
 
 /** Open questions (no answer yet), newest first. */
 export function openQuestions(h: History): Question[] {
   return questions(h)
-    .filter((q) => !q.answer)
+    .filter((q) => q.phase === "open")
     .reverse();
+}
+
+/**
+ * The latest escalation's state (SPEC §7.4): `none` (never escalated), `open` (no `decided escalation` after it;
+ * `asked` once its `waiting { goal: escalation }` was written), `approved` (it resets: rework count and wait clocks
+ * start again) or `rejected` (the issue closes `abandoned`).
+ */
+export type EscalationState =
+  | { kind: "none" }
+  | { kind: "open"; escalated: EntryOf<"escalated">; asked: boolean }
+  | { kind: "approved" | "rejected"; escalated: EntryOf<"escalated">; decided: EntryOf<"decided"> };
+
+export function escalationState(h: History): EscalationState {
+  const e = last(h.escalated);
+  if (!e) return { kind: "none" };
+  const d = last(h.decided.get("escalation"));
+  if (d && d.seq > e.seq) return { kind: d.data.verdict === "approve" ? "approved" : "rejected", escalated: e, decided: d };
+  const asked = (h.waiting.get("escalation") ?? []).some((w) => w.seq > e.seq);
+  return { kind: "open", escalated: e, asked };
 }
 
 /** The open escalation: the latest `escalated` with no `decided escalation` after it. */
 export function openEscalation(h: History): EntryOf<"escalated"> | undefined {
-  const e = last(h.escalated);
-  if (!e) return undefined;
-  const d = last(h.decided.get("escalation"));
-  return d && d.seq > e.seq ? undefined : e;
+  const s = escalationState(h);
+  return s.kind === "open" ? s.escalated : undefined;
 }
 
 /** The decision on the latest escalation, if any. */
 export function escalationDecision(h: History): EntryOf<"decided"> | undefined {
-  const e = last(h.escalated);
-  const d = last(h.decided.get("escalation"));
-  return e && d && d.seq > e.seq ? d : undefined;
+  const s = escalationState(h);
+  return s.kind === "approved" || s.kind === "rejected" ? s.decided : undefined;
 }
 
 /** The last approved escalation: rework count and wait clocks start after it (SPEC §7.2, §7.4). */

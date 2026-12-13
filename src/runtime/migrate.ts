@@ -1,8 +1,8 @@
 /**
  * `flaiwheel policy migrate <issue>` (SPEC §4.2, GOLDENS 16): pin the issue's policy as the current files
  * flatten it, as an owner `policy.migrated { graph }`. All evidence is kept; states are derived again from the
- * journal under the new graph, so a goal whose evidence is still at the current versions still holds and a door
- * that was crossed stays crossed.
+ * journal under the new graph, so a goal whose evidence is still at the current versions still holds and an action
+ * that was taken stays taken.
  */
 import { readHistory } from "../kernel/index.ts";
 import { isIssueId, type FlatGoal, type FlatGraph } from "../schema/index.ts";
@@ -11,20 +11,20 @@ import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
 import { issueContext, type Runtime } from "./repo.ts";
 
 /**
- * A goal without what an added or removed goal implies (references to it), for comparison. Its source stays: a goal
- * a home policy names is its own whole (SPEC §4.2), so a goal now from another file has changed (GOLDENS 16's
- * `pr changed`, whose only other change is a `needs:` on the added goal).
+ * A goal without what an added or removed goal implies, for comparison: its people-last entries, which the loader
+ * derives. What the file says of the goal is its own: a `requires:` on an added goal is a change (GOLDENS 16's
+ * `pr changed`).
  */
 function comparable(g: FlatGoal, added: Set<string>): string {
   const drop = (xs: readonly string[] | undefined) => xs?.filter((x) => !added.has(x));
-  return canonical({ ...g, on: drop(g.on), needs: drop(g.needs), peopleLast: drop(g.peopleLast) });
+  return canonical({ ...g, peopleLast: drop(g.peopleLast) });
 }
 
 /**
  * How `next` differs from `pinned`, in words: `+ goal` added, `- goal` removed, `goal changed` (beyond what an
- * added or removed goal implies: a `needs:` on it, a people-last entry), `done changed`, `limits changed`,
- * `starts changed`, `if changed` (the policy's), `order changed` (graph order of the goals both have). When none of
- * these names it but the flat graphs still differ (the sources or ancestors they came from):
+ * added or removed goal implies: a people-last entry), `done changed`, `limits changed`, `starts changed`,
+ * `order changed` (graph order of the goals both have). When none of these names it but the flat graphs still differ
+ * (the file they came from):
  * `sources changed`. GOLDENS 16: `+ second-review, pr changed`. Empty
  * exactly when the two graphs are the same, so `migrate` writes whenever the pin would change.
  */
@@ -43,7 +43,6 @@ export function graphDiff(pinned: FlatGraph, next: FlatGraph): string[] {
   if (differs(pinned.done, next.done)) out.push("done changed");
   if (differs(pinned.limits, next.limits)) out.push("limits changed");
   if (differs(pinned.starts, next.starts)) out.push("starts changed");
-  if (differs(pinned.if, next.if)) out.push("if changed");
   const both = (xs: string[]) => xs.filter((n) => before.has(n) && after.has(n));
   if (differs(both([...before.keys()]), both([...after.keys()]))) out.push("order changed");
   if (out.length === 0 && differs(pinned, next)) out.push("sources changed");

@@ -35,4 +35,4 @@ none
 triage issue-1  "Crash on start"
 
   answer          ▶ writer issue-1-r1 planned: due, never produced
-  comment         ○ on answer
+  comment         ○ requires answer

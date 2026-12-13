@@ -17,8 +17,8 @@ issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy 
   | …
 issue-1:22 agent:issue-1-r4 run.ended ok
 issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
-issue-1:24 runtime door.requested open-pr issue-1/pr/1
-issue-1:25 runtime door.finished open-pr issue-1/pr/1 failed · forbidden word "INTERNAL-ONLY" in notes.txt
+issue-1:24 runtime action.requested open-pr issue-1/pr/1
+issue-1:25 runtime action.finished open-pr issue-1/pr/1 failed · forbidden word "INTERNAL-ONLY" in notes.txt
 issue-1:26 runtime run.planned issue-1-r5 code from pr: failed (forbidden word "INTERNAL-ONLY" in notes.txt), rework 1 of 2
 
 $ flaiwheel tick
@@ -41,6 +41,6 @@ issue-1:37 runtime run.started issue-1-r7 description by writer (scripted, copy 
   | …
 issue-1:38 agent:issue-1-r7 run.ended ok
 issue-1:39 runtime evidence description ok · text H3 (issue-1-r7)
-issue-1:40 runtime door.requested open-pr issue-1/pr/2
-issue-1:41 runtime door.finished open-pr issue-1/pr/2 ok · PR #1 (draft) at T2
+issue-1:40 runtime action.requested open-pr issue-1/pr/2
+issue-1:41 runtime action.finished open-pr issue-1/pr/2 ok · PR #1 (draft) at T2
 …

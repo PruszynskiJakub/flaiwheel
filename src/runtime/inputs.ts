@@ -7,10 +7,10 @@
  * |---------------|--------------------------------------------------------------------------------------|
  * | `issue.md`    | every run                                                                            |
  * | `rework.md`   | a rework, retry or rejection; a run reviewing a diff a rework produced (its causes)  |
- * | `findings.md` | a goal with `findings: true`; any run with open findings (blocking or notes)         |
+ * | `findings.md` | a goal that makes `$findings`; any run with open findings (blocking or notes)        |
  * | `history.md`  | a run with earlier runs                                                              |
  * | `answers.md`  | an issue with questions                                                              |
- * | `diff.patch`  | a copy run `on:` code                                                                |
+ * | `diff.patch`  | a copy run whose `redo-when:` has `$change`                                          |
  * | `repo.md`     | every run                                                                            |
  * | `status.md`   | every run                                                                            |
  * | `do.md`       | a `do:` text over 600 bytes                                                          |
@@ -28,7 +28,7 @@ import {
   openFindings,
   questions,
   readHistory,
-  rulesOf,
+  codeGoalOf,
   type GoalState,
   type History,
   type RunInfo,
@@ -36,7 +36,7 @@ import {
 import type { Entry, FlatGoal, FlatGraph } from "../schema/index.ts";
 import { ensureDir } from "../util/fs.ts";
 import { gitRaw } from "../util/git.ts";
-import { checksOnCode, OBSERVATIONS, workspaceOf } from "../vocab/index.ts";
+import { checksOnCode, makesFindings, namedFiles, WAITS, workspaceOf } from "../vocab/index.ts";
 import { baseRef, issueNumberOf, storyBranch, type IssueContext } from "./context.ts";
 import type { Runtime } from "./repo.ts";
 import { renderStatus } from "./status.ts";
@@ -132,13 +132,13 @@ export interface RunState {
     /** Orientation docs present in the workspace, by name. */
     orientation: string[];
   };
-  /** The checks on the code, for a `commits: true` goal's How to end. */
+  /** The checks on the code, for a `make: $code` goal's How to end. */
   checksOnCode: string[];
-  /** Its goal is `on:` code: a copy run gets diff.patch. */
+  /** Its goal reads the code (`$change`): a copy run gets diff.patch. */
   readsCode: boolean;
-  /** The delivered files of the goals it is `on:`, where they are: `runs/<run>/out/<file>` of the vouching run. */
+  /** The delivered files of the goals it reads, where they are: `runs/<run>/out/<file>` of the vouching run. */
   delivered: { goal: string; path: string }[];
-  /** diff.patch's text, for a copy run `on:` code. */
+  /** diff.patch's text, for a copy run that reads the code. */
   diff?: string;
   /** The goal graph as `flaiwheel status` prints it to a run, full ids. */
   status: string;
@@ -275,24 +275,24 @@ function entryCauses(h: History, cause: Entry | undefined, io: CauseReader): Cau
       const d = cause.data.detail as Record<string, unknown>;
       const g = h.pinned?.goals.find((x) => x.name === cause.data.goal);
       const summary = typeof d.summary === "string" ? d.summary : "failed";
-      if (g?.keyword === "check") {
-        const tree = cause.data.versions.code ?? Object.values(cause.data.versions)[0] ?? "?";
+      if (g?.kind === "check") {
+        const tree = cause.data.versions.$files ?? Object.values(cause.data.versions)[0] ?? "?";
         const log = typeof d.log === "string" ? d.log : undefined;
         const text = io.logText(log, typeof d.tail === "string" ? d.tail : undefined);
         return [checkCause(g.target, tree, summary, log, text, d.setup === false ? { setupFailed: true } : {})];
       }
       // a findings goal's failure is its open findings, listed as findings
-      if (g?.keyword === "by" && g.delivers?.findings) return [];
+      if (g?.kind === "ai" && makesFindings(g)) return [];
       return [{ line: line(`- ${cause.data.goal} failed: ${summary}`), section: `## \`${cause.data.goal}\` failed\n\n${summary}`, label: cause.data.goal }];
     }
-    case "door.finished": {
+    case "action.finished": {
       const r = cause.data.result as Record<string, unknown>;
       const what = typeof r.error === "string" ? r.error : JSON.stringify(r);
       return [
         {
-          line: line(`- door ${cause.data.door} failed: ${what}`),
-          section: `## The door \`${cause.data.door}\` failed\n\nIts whole result:\n\n~~~json\n${JSON.stringify(cause.data.result, null, 2)}\n~~~`,
-          label: `door ${cause.data.door}`,
+          line: line(`- action ${cause.data.action} failed: ${what}`),
+          section: `## The action \`${cause.data.action}\` failed\n\nIts whole result:\n\n~~~json\n${JSON.stringify(cause.data.result, null, 2)}\n~~~`,
+          label: `action ${cause.data.action}`,
         },
       ];
     }
@@ -307,8 +307,8 @@ function entryCauses(h: History, cause: Entry | undefined, io: CauseReader): Cau
       ];
     }
     case "observed": {
-      const g = h.pinned?.goals.find((x) => x.keyword === "observe" && OBSERVATIONS[x.target]?.watch === cause.data.name);
-      const o = g ? OBSERVATIONS[g.target] : undefined;
+      const g = h.pinned?.goals.find((x) => x.kind === "wait" && WAITS[x.target]?.watch === cause.data.name);
+      const o = g ? WAITS[g.target] : undefined;
       if (g?.target === "pr-comments-resolved" && /^\d+$/.test(cause.data.key)) {
         const v = cause.data.value;
         const open = v !== null && typeof v === "object" && Array.isArray((v as { open?: unknown }).open) ? (v as { open: unknown[] }).open : [];
@@ -354,21 +354,20 @@ const asFinding = (f: ReturnType<typeof openFindings>[number]): InputFinding => 
 function causesOf(h: History, r: RunInfo, io: CauseReader): Cause[] {
   const out = entryCauses(h, r.planned.cause !== undefined ? h.entries[r.planned.cause - 1] : undefined, io);
   const goal = h.pinned?.goals.find((g) => g.name === r.goal);
-  if (!goal?.delivers?.findings) {
+  if (!goal || !makesFindings(goal)) {
     out.push(...openFindings(h, r.planned.seq).filter((f) => f.data.blocking).map((f) => findingCause(asFinding(f))));
   }
   return out;
 }
 
 /**
- * The rework that produced the diff a run reviews: the run named in the evidence of the `commits: true` goal it
- * reads, when that run was planned for a failure, a crash or a rejection, not when it was due.
+ * The rework that produced the diff a run reviews: the run named in the evidence of the `make: $code` goal it
+ * requires, when that run was planned for a failure, a crash or a rejection, not when it was due.
  */
 function reReviewOf(h: History, graph: FlatGraph, goal: FlatGoal, run: RunInfo, io: CauseReader): RunState["reReview"] {
-  const byName = new Map(graph.goals.map((g) => [g.name, g]));
-  const code = goal.on.map((n) => byName.get(n)).find((g) => g?.keyword === "by" && g.delivers?.commits === true);
+  const code = codeGoalOf(graph, goal);
   if (!code) return undefined;
-  const held = goalStates(h.entries, graph).get(code.name)?.held;
+  const held = goalStates(h.entries, graph).get(code)?.held;
   const e = held ? h.entries[held.seq - 1] : undefined;
   const maker = e?.kind === "evidence" && e.data.run ? h.runById.get(e.data.run) : undefined;
   if (!maker || maker.run === run.run || maker.reason.startsWith("due")) return undefined;
@@ -376,22 +375,30 @@ function reReviewOf(h: History, graph: FlatGraph, goal: FlatGoal, run: RunInfo, 
   return causes.length > 0 ? { run: maker.run, causes } : undefined;
 }
 
-/** Whether a goal is `on:` a goal that makes code. */
+/** Whether a goal reads the code: its `redo-when:` has `$change` or `$files`, and it requires a `make: $code` goal. */
 export function readsCode(graph: FlatGraph | undefined, goal: FlatGoal | undefined): boolean {
   if (!graph || !goal) return false;
-  return goal.on.some((t) => {
-    const target = graph.goals.find((g) => g.name === t);
-    return target !== undefined && rulesOf(target).makes === "code";
-  });
+  return (goal.redoWhen.includes("$change") || goal.redoWhen.includes("$files")) && codeGoalOf(graph, goal) !== undefined;
+}
+
+/**
+ * The goals a goal reads (SPEC §10.2): the goals its `redo-when:` names, and the `make: $code` goal it requires when
+ * its `redo-when:` has `$change` or `$files`.
+ */
+export function readsOf(graph: FlatGraph, goal: FlatGoal): string[] {
+  const out = goal.redoWhen.filter((t) => graph.goals.some((g) => g.name === t));
+  const code = readsCode(graph, goal) ? codeGoalOf(graph, goal) : undefined;
+  if (code !== undefined && !out.includes(code)) out.push(code);
+  return out;
 }
 
 export { checksOnCode };
 
 /**
  * The delivered files of the goals `goal` reads, of the run whose evidence is current (ok at the goal's current
- * versions, SPEC §10.2); a goal with no current evidence names none. It reads what
- * it is `on:`, and through those what they are `on:` (a review `on: code` reads the spec the code was `on:` through
- * `spec-approved`), in graph order.
+ * versions, SPEC §10.2); a goal with no current evidence names none. It reads the goals `readsOf` names, and
+ * through those what they read (a review on `$change` reads the code, and through it the spec the code is redone on
+ * through `spec-approved`), in graph order.
  */
 export function deliveredReads(
   h: History,
@@ -405,14 +412,15 @@ export function deliveredReads(
     for (const n of names) {
       if (reads.has(n) || n === goal.name) continue;
       reads.add(n);
-      walk(graph.goals.find((g) => g.name === n)?.on ?? []);
+      const g = graph.goals.find((x) => x.name === n);
+      if (g) walk(readsOf(graph, g));
     }
   };
-  walk(goal.on);
+  walk(readsOf(graph, goal));
   const out: { goal: string; path: string }[] = [];
   for (const t of graph.goals.map((g) => g.name).filter((n) => reads.has(n))) {
     const target = graph.goals.find((g) => g.name === t);
-    const files = target?.keyword === "by" ? (target.delivers?.files ?? []) : [];
+    const files = target?.kind === "ai" ? namedFiles(target) : [];
     if (files.length === 0) continue;
     const held = states.get(t)?.held;
     const e = held?.ok ? h.entries[held.seq - 1] : undefined;
@@ -493,7 +501,7 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
     return { run: r.run, goal: r.goal, executor: r.executor ?? graph?.goals.find((g) => g.name === r.goal)?.target ?? "?", ended: endedText(r), ...(note ? { note } : {}) };
   });
   const workspace = goal ? workspaceOf(goal) : "copy";
-  // no observed base (a policy without `on: base`): the base as the home's clone has it, as a commit (SPEC §10.2 repo.md)
+  // no observed base (a policy without `$main`): the base as the home's clone has it, as a commit (SPEC §10.2 repo.md)
   const baseSha = baseValue(h) ?? commitOf(ctx.repo, baseRef(ctx)) ?? baseRef(ctx);
   const start = commitAt(cwd);
   const code = readsCode(graph, goal);
@@ -505,7 +513,8 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
   } catch {
     status = "(no status yet)";
   }
-  const focus = graph && goal ? graph.goals.filter((g) => g.name === goal.name || goal.on.includes(g.name) || goal.needs.includes(g.name)).map((g) => g.name) : [];
+  const reads = graph && goal ? new Set([...goal.requires, ...readsOf(graph, goal)]) : new Set<string>();
+  const focus = graph && goal ? graph.goals.filter((g) => g.name === goal.name || reads.has(g.name)).map((g) => g.name) : [];
   const states = graph ? goalStates(h.entries, graph) : new Map();
   const rest = graph ? graph.goals.filter((g) => !focus.includes(g.name)).map((g) => g.name) : [];
 
@@ -555,7 +564,7 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
     stand: {
       rows: statusRows(status, focus).map((r) => (r.goal === run.goal ? { goal: r.goal, detail: "▶ this run" } : r)),
       done: rest.filter((g) => states.get(g)?.state === "holds"),
-      notYet: rest.filter((g) => !["holds", "off"].includes(states.get(g)?.state ?? "")),
+      notYet: rest.filter((g) => states.get(g)?.state !== "holds"),
     },
     inputsDir: ctx.paths.run(run.run).inputs,
     outDir: ctx.paths.run(run.run).out,
@@ -566,7 +575,7 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
 // The files (pure).
 
 /** Whether a run gets `findings.md`: a findings goal always; any other run when a finding, blocking or note, is open. */
-export const hasFindings = (s: RunState) => s.goal?.delivers?.findings === true || s.findings.length > 0;
+export const hasFindings = (s: RunState) => (s.goal !== undefined && makesFindings(s.goal)) || s.findings.length > 0;
 /** Whether a run gets `rework.md`. */
 export const hasRework = (s: RunState) => s.causes.length > 0 || s.reReview !== undefined;
 

@@ -1,17 +1,17 @@
 /**
  * Agent commands (SPEC §11), for a live run only: issue and run from the env. `brief`, `status`, `why`, `check`,
- * `ask`, `end`. `end ok` checks each delivered file of the run's goal first (SPEC §10.1): any problem refuses it
+ * `question`, `end`. `end ok` checks each delivered file of the run's goal first (SPEC §10.1): any problem refuses it
  * (exit 3, one line per problem, nothing written); else it writes the finding entries a `findings.json` makes, then
  * `run.ended` with each delivered file's sha256.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { openFindings, readHistory, rulesOf, runPhase, type RunInfo } from "../kernel/index.ts";
+import { openFindings, readHistory, runPhase, type RunInfo } from "../kernel/index.ts";
 import { runIssue, type FlatGoal } from "../schema/index.ts";
 import { revParse, treeOf } from "../util/git.ts";
 import { branchExists } from "../util/worktree.ts";
 import { checkEvidence, runCheck } from "../vocab/check.io.ts";
-import { checkDelivered, deliveredFiles, FINDINGS_FILE, findingsEntries, nextFid, parseFindings, refusalLine } from "../vocab/index.ts";
+import { checkDelivered, deliveredFiles, FINDINGS_FILE, findingsEntries, makesFindings, nextFid, parseFindings, refusalLine } from "../vocab/index.ts";
 import { readDelivered, sha256Hex } from "../vocab/delivered/index.io.ts";
 import { storyBranch, type IssueContext } from "./context.ts";
 import { failed, ok, refused, withRetry, type CommandResult } from "./owner.ts";
@@ -20,7 +20,7 @@ import { issueContext, type Runtime } from "./repo.ts";
 import { renderStatus, statusJson } from "./status.ts";
 import { explainWhy } from "./why.ts";
 
-export const AGENT_COMMANDS = ["brief", "status", "why", "check", "ask", "end"] as const;
+export const AGENT_COMMANDS = ["brief", "status", "why", "check", "question", "end"] as const;
 
 export interface AgentArgs {
   positional: string[];
@@ -87,13 +87,13 @@ function dispatch(rt: Runtime, ctx: IssueContext, info: RunInfo, command: string
       const status = first;
       if (status !== "ok" && status !== "waiting" && status !== "stuck") return failed("usage: flaiwheel end ok|waiting|stuck [--note <text>]", 2);
       if (status === "stuck" && a.note === undefined) return failed("end stuck needs --note", 2);
-      // `ask`, then `end waiting` (SPEC §11): a run that asked nothing has nothing to wait for
-      if (status === "waiting" && !info.question) return refused("refused: end waiting needs a question first: `flaiwheel ask <question>`");
+      // `question`, then `end waiting` (SPEC §11): a run that asked nothing has nothing to wait for
+      if (status === "waiting" && !info.question) return refused("refused: end waiting needs a question first: `flaiwheel question <question>`");
       return status === "ok" ? endOk(ctx, info, a.note) : endOther(ctx, info, status, a.note);
     }
-    case "ask": {
+    case "question": {
       const question = a.positional.join(" ");
-      if (!question) return failed("usage: flaiwheel ask <question>", 2);
+      if (!question) return failed("usage: flaiwheel question <question>", 2);
       const e = ctx.journal.append(author, { kind: "question.asked", data: { question }, run });
       return ok(`asked (${e.id}); now end with \`flaiwheel end waiting\``);
     }
@@ -112,14 +112,9 @@ function endOther(ctx: IssueContext, info: RunInfo, status: "waiting" | "stuck",
   return ok(`ended ${status} (${e.id})`);
 }
 
-/** The code's diff the run started at: its `run.started` version of the `on:` goal that makes code (SPEC §6). */
-function startDiff(ctx: IssueContext, info: RunInfo, goal: FlatGoal): string {
-  const graph = readHistory(ctx.journal.entries).pinned;
-  for (const t of goal.on) {
-    const target = graph?.goals.find((g) => g.name === t);
-    if (target && rulesOf(target).makes === "code") return info.started?.data.versions[t] ?? "";
-  }
-  return "";
+/** The code's diff the run started at: its `run.started` version of `$change` (SPEC §6). */
+function startDiff(info: RunInfo): string {
+  return info.started?.data.versions.$change ?? "";
 }
 
 /** `end ok` (SPEC §10.1, §11): check the delivered files, write the finding entries, then `run.ended`. */
@@ -140,11 +135,11 @@ function endOk(ctx: IssueContext, info: RunInfo, note: string | undefined): Comm
   if (problems.length > 0) return { code: 3, out: [], err: problems.map((p) => refusalLine(join(outDir, p.file), p)) };
 
   const lines: string[] = [];
-  if (goal?.delivers?.findings) {
+  if (goal && makesFindings(goal)) {
     const parsed = parseFindings(bytes[FINDINGS_FILE], open);
     if (parsed.ok) {
       const fids = h.raised.filter((f) => f.seq <= before).map((f) => f.data.fid);
-      const entries = findingsEntries(parsed.value, { nextFid: nextFid(fids), diff: startDiff(ctx, info, goal), open });
+      const entries = findingsEntries(parsed.value, { nextFid: nextFid(fids), diff: startDiff(info), open });
       for (const [i, e] of entries.entries()) {
         if (i >= own.length) ctx.journal.append(author, { ...e, run } as Parameters<typeof ctx.journal.append>[1]);
         lines.push(e.kind === "finding.raised" ? `raised ${e.data.fid} (${e.data.blocking ? "blocking" : "note"}) at ${e.data.diff}` : `resolved ${e.data.fid} at ${e.data.diff}`);
@@ -176,13 +171,12 @@ function check(rt: Runtime, ctx: IssueContext, info: RunInfo, name: string | und
   const commit = revParse(ctx.repo, ref);
   const tree = treeOf(ctx.repo, ref);
   const graph = readHistory(ctx.journal.entries).pinned;
-  const goal = graph?.goals.find((g) => g.keyword === "check" && g.target === name);
+  const goal = graph?.goals.find((g) => g.kind === "check" && g.target === name);
   const worktree = info.started?.data.workspace === "worktree" ? info.started.data.cwd : undefined;
   const startedAt = ctx.journal.entries.length;
   const out = runCheck(ctx, {
     check: name,
     goal: goal?.name ?? name,
-    on: goal ? goal.on.filter((t) => t !== "base") : [],
     tree,
     commit,
     logOwner: info.run,

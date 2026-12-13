@@ -55,7 +55,7 @@ describe("a home on GitHub", () => {
     tick(); // code
     tick(); // review
     const opened = tick(); // description, open-pr, update-branch
-    expect(opened).toContain("issue-1:25 runtime door.finished open-pr issue-1/pr/1 ok · PR #3 (draft) at T1");
+    expect(opened).toContain("issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #3 (draft) at T1");
     expect(opened).toContain("issue-1:26 world observed pr-comments #3 · 0 open");
 
     const pr = fake.state().prs[0]!;
@@ -84,7 +84,7 @@ describe("a home on GitHub", () => {
     // ready on GitHub; flaiwheel never merges, the world refuses on a github home
     ok(["approve", "issue-1", "ready-approved"]);
     const ready = tick();
-    expect(ready.some((l) => / door.finished mark-ready issue-1\/ready\/1 ok · PR #3 ready$/.test(l))).toBe(true);
+    expect(ready.some((l) => / action.finished mark-ready issue-1\/ready\/1 ok · PR #3 ready$/.test(l))).toBe(true);
     expect(fake.state().prs[0]!.isDraft).toBe(false);
     expect(fake.state().prs[0]!.body).toContain("keys=issue-1/pr/1,issue-1/ready/1 -->");
     const refused = cw.run(["world", "merge", "3"], fake.env);

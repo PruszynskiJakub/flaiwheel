@@ -76,7 +76,7 @@ describe("an agent's check runs once per command (SPEC §9)", () => {
   }, 30_000);
 
   test("newer evidence for the goal at the same tree when the check ends: nothing recorded, said in the reply", () => {
-    const data = '{"goal":"tests","ok":true,"versions":{"code":"TREE"},"version":{},"detail":{}}';
+    const data = '{"goal":"tests","ok":true,"versions":{"$files":"TREE"},"version":{},"detail":{}}';
     const { rt, count } = setup((j) => appendLine(j, "runtime", "evidence", data));
     const r = check(rt);
     expect(r.code).toBe(0);

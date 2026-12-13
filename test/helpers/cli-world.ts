@@ -154,7 +154,7 @@ export function entryLines(out: string[]): string[] {
 }
 
 /**
- * pr-delivery's `description`: every world gets a `description` queue unless its test scripts one, so a test about
+ * story's and hotfix's `description`: every world gets a `description` queue unless its test scripts one, so a test about
  * something else needn't. Several, since a rework rewrites the body.
  */
 const PR_BODY: ScriptStep[][] = Array.from({ length: 8 }, () => [

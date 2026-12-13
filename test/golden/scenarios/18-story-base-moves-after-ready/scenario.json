@@ -14,7 +14,7 @@
     {"owner":["status","issue-1"]},
     {"fact":"runs","goals":["spec","code","review","description"],"note":"no agent ran after the base moved"},
     {"fact":"journal","kind":"waiting","goal":"ready-approved","count":1,"note":"ready-approved was not asked again: a clean catch-up keeps the diff"},
-    {"fact":"journal","kind":"door.finished","goal":"ready","count":3,"note":"the PR went ready, back to draft (undo-1), then ready again"},
+    {"fact":"journal","kind":"action.finished","goal":"ready","count":3,"note":"the PR went ready, back to draft (undo-1), then ready again"},
     {"fact":"journal","kind":"evidence","goal":"tests","count":2,"note":"tests ran at T1 and at T2"},
     {"fact":"prs","count":1,"states":["open"],"note":"one PR"}
   ]

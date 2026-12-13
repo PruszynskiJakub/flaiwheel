@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join, resolve } from "node:path";
 import { checkEnv, checkEvidence, LOG_CAP, runCheck } from "../../src/vocab/check.io.ts";
 import { git } from "../../src/util/git.ts";
-import { makeDoorWorld as makeWorld, type DoorWorld as World } from "../helpers/git-repo.ts";
+import { makeActionWorld as makeWorld, type ActionWorld as World } from "../helpers/git-repo.ts";
 import { SPAWNING } from "../helpers/spawning.ts";
 
 setDefaultTimeout(SPAWNING);
@@ -14,7 +14,6 @@ afterEach(() => w.cleanup());
 const req = (tree: string, over: Partial<Parameters<typeof runCheck>[1]> = {}) => ({
   check: "tests",
   goal: "tests",
-  on: ["code"],
   tree,
   logOwner: "issue-1",
   ...over,
@@ -38,12 +37,12 @@ function withRunEnv<T>(body: () => T): T {
 }
 
 describe("checks (SPEC §9)", () => {
-  test("passes in a fresh checkout of the tree; versions keyed by the on: target; the checkout is removed", () => {
+  test("passes in a fresh checkout of the tree; versions keyed $files; the checkout is removed", () => {
     w = makeWorld();
     const tree = w.build({ "ok.txt": "ok\n" });
     const out = runCheck(w.ctx, req(tree));
     expect(out.ok).toBe(true);
-    expect(out.versions).toEqual({ code: tree });
+    expect(out.versions).toEqual({ $files: tree });
     expect(out.detail).toMatchObject({ summary: `tests passed at ${tree}`, exit: 0 });
     expect(out.detail.log).toBe(join(w.state, "logs", "issue-1-tests-1.log"));
     expect(existsSync(w.ctx.paths.checkout("issue-1", tree))).toBe(false);
@@ -52,7 +51,7 @@ describe("checks (SPEC §9)", () => {
     // the next log gets the next number
     expect(runCheck(w.ctx, req(tree)).detail.log).toBe(join(w.state, "logs", "issue-1-tests-2.log"));
     const ev = checkEvidence("tests", out);
-    expect(ev).toEqual({ kind: "evidence", data: { goal: "tests", ok: true, versions: { code: tree }, version: {}, detail: out.detail } });
+    expect(ev).toEqual({ kind: "evidence", data: { goal: "tests", ok: true, versions: { $files: tree }, version: {}, detail: out.detail } });
     // asked for by a run: the run goes on the envelope, never in the data (a check's evidence names no run)
     expect(checkEvidence("tests", out, "issue-1-r2")).toEqual({ ...ev, run: "issue-1-r2" });
     w.ctx.journal.append("runtime", ev);
@@ -84,7 +83,7 @@ describe("checks (SPEC §9)", () => {
     const t0 = git(["rev-parse", "main^{tree}"], { cwd: w.repo });
     const old = runCheck(w.ctx, req(t0));
     expect(old.ok).toBe(false);
-    expect(old.versions).toEqual({ code: t0 });
+    expect(old.versions).toEqual({ $files: t0 });
   });
 
   test("checks out the commit at the branch head; an older tree, the newest commit with it", () => {

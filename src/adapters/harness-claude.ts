@@ -8,7 +8,7 @@
  * records `run.cost` from its transcript (and Claude Code's session file, `tokensOf`) once the process tree is gone.
  *
  * One tool policy for every run (SPEC §10.3): any shell inside its checkout (`--dangerously-skip-permissions`), the
- * doors list denied (`--disallowedTools`, one argument each), and the file tools denied by path (`//<real path>/**`)
+ * outward commands denied (`--disallowedTools`, one argument each), and the file tools denied by path (`//<real path>/**`)
  * on the home's clone, the state's `journals/`, `forge/` and (for a copy run) `worktrees/`, and the run folder's
  * `bin/` and `pid`. Deny rules are a best-effort guard; what holds is the workspace.
  *
@@ -30,13 +30,13 @@ export const PARENT_SESSION_ENV = /^(CLAUDECODE|CLAUDE_CODE_.*)$/;
 const NAMES_HOME = "FLAIWHEEL_REPO";
 
 /** The commands that would make an outward effect; the brief's Rules name them (SPEC §10.2, §10.3). */
-export const DOOR_COMMANDS = ["git push", "git remote", "gh", "curl", "wget", "ssh", "scp", "rsync", "nc"] as const;
+export const OUTWARD_COMMANDS = ["git push", "git remote", "gh", "curl", "wget", "ssh", "scp", "rsync", "nc"] as const;
 
 /** Built-in tools that reach the network. */
 export const WEB_TOOLS = ["WebFetch", "WebSearch"] as const;
 
-/** The doors list as permission rules, denied to every run (SPEC §10.3). */
-export const DOORS_DENIED: readonly string[] = [...DOOR_COMMANDS.map((c) => `Bash(${c}:*)`), ...WEB_TOOLS];
+/** The outward commands as permission rules, denied to every run (SPEC §10.3). */
+export const OUTWARD_DENIED: readonly string[] = [...OUTWARD_COMMANDS.map((c) => `Bash(${c}:*)`), ...WEB_TOOLS];
 
 /** The file tools, denied by path (SPEC §10.3). */
 export const WRITE_TOOLS = ["Edit", "Write", "NotebookEdit"] as const;
@@ -93,7 +93,7 @@ function pathRule(tool: string, dir: string): string {
 /** The flags of the one tool policy (SPEC §10.3), `--plugin-dir` and `--settings` aside. Pure. */
 export function toolArgs(denied: readonly string[]): string[] {
   const byPath = denied.flatMap((d) => WRITE_TOOLS.map((t) => pathRule(t, d)));
-  return ["--dangerously-skip-permissions", "--disallowedTools", ...DOORS_DENIED, ...byPath];
+  return ["--dangerously-skip-permissions", "--disallowedTools", ...OUTWARD_DENIED, ...byPath];
 }
 
 export interface ClaudeCommandInput {

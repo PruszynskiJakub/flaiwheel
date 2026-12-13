@@ -1,6 +1,6 @@
 /**
  * What the IO halves of vocabulary modules see, and the contracts they implement: the home, the state, the home's
- * config and its tracker, forge and remote adapters (src/adapters/), one issue and its journal; door effects and the
+ * config and its tracker, forge and remote adapters (src/adapters/), one issue and its journal; action effects and the
  * reads of the world (`WorldReader`). Built by the runtime (src/runtime/repo.ts); the pure kernel never sees it. No vocab
  * file imports src/runtime: what both need lives here.
  */
@@ -11,8 +11,9 @@ import { appendEntry, readJournal, type AppendInput } from "../journal/index.ts"
 import { issueNumber, type Author, type Entry, type FlatGraph, type Json, type RepoFile, type Versions } from "../schema/index.ts";
 import type { Clock } from "../util/clock.ts";
 import type { StatePaths } from "../util/fs.ts";
-import { changedLines, changedPaths, diffId, gitRaw, revParse, treeOf } from "../util/git.ts";
+import { diffId, gitRaw, revParse, treeOf } from "../util/git.ts";
 import { branchExists, storyBranch } from "../util/worktree.ts";
+import { namedFiles, primaryOf } from "./delivered/index.ts";
 
 /** One issue's journal as the runtime writes it: entries read once, then kept in step with each append. */
 export class IssueJournal {
@@ -54,9 +55,9 @@ export interface IssueContext extends RepoContext {
   journal: IssueJournal;
 }
 
-/** A door crossing as the kernel asked for it (`cross_door`), or as a `door.requested` replays it. */
-export interface DoorRequest {
-  door: string;
+/** An action taken as the kernel asked for it (`take_action`), or as an `action.requested` replays it. */
+export interface ActionRequest {
+  action: string;
   goal: string;
   key: string;
   params: Record<string, Json>;
@@ -64,23 +65,23 @@ export interface DoorRequest {
   versions: Versions;
 }
 
-/** What `door.finished` records. `result.summary` is the one-line receipt; a failure has `result.error`. */
-export interface DoorResult {
+/** What `action.finished` records. `result.summary` is the one-line receipt; a failure has `result.error`. */
+export interface ActionResult {
   ok: boolean;
   result: { summary?: string; error?: string; [k: string]: Json | undefined };
   versions: Versions;
 }
 
-export interface DoorEffect {
+export interface ActionEffect {
   /** Whether the effect already happened (SPEC §8 replay): what is there, as a result; undefined if not. */
-  lookup(ctx: IssueContext, req: DoorRequest): Promise<DoorResult | undefined>;
-  /** Do it. Throwing fails the door with the message. */
-  effect(ctx: IssueContext, req: DoorRequest): Promise<DoorResult>;
+  lookup(ctx: IssueContext, req: ActionRequest): Promise<ActionResult | undefined>;
+  /** Do it. Throwing fails the action with the message. */
+  effect(ctx: IssueContext, req: ActionRequest): Promise<ActionResult>;
   /**
-   * What takes the effect back, for a door whose pure half declares `undo` (SPEC §5, §7.4): its own lookup (the
+   * What takes the effect back, for an action whose pure half declares `undo` (SPEC §5, §7.4): its own lookup (the
    * effect is already taken back) and effect, run for a request whose key is an undo's (`<issue>/<goal>/undo-<n>`).
    */
-  undo?: { lookup(ctx: IssueContext, req: DoorRequest): Promise<DoorResult | undefined>; effect(ctx: IssueContext, req: DoorRequest): Promise<DoorResult> };
+  undo?: { lookup(ctx: IssueContext, req: ActionRequest): Promise<ActionResult | undefined>; effect(ctx: IssueContext, req: ActionRequest): Promise<ActionResult> };
 }
 
 /** The value read from the world, written as an `observed` entry (`{ name, key, value }`) when it changed. */
@@ -115,7 +116,7 @@ export function pinnedGraph(entries: readonly Entry[]): FlatGraph | undefined {
   return pin?.kind === "policy.migrated" || pin?.kind === "issue.started" ? pin.data.graph : undefined;
 }
 
-/** A delivered file a door reads: the run that wrote it, its path and its text. */
+/** A delivered file an action reads: the run that wrote it, its path and its text. */
 export interface DeliveredText {
   run: string;
   file: string;
@@ -123,17 +124,17 @@ export interface DeliveredText {
 }
 
 /**
- * The text of the goal a door goal is `on:` (SPEC §8: `open-pr`'s `pr.md`, `comment`'s `comment.md`): the last file
- * the first `on:` goal with `files:` delivers, at `<state>/runs/<run>/out/<file>`, of the run that vouched for that
- * goal's ok evidence. `versions` (the door's request): the evidence whose text hash is the one the door is keyed
- * on; without a match, the latest ok evidence. Undefined when the door is on no such goal, or the file is gone.
+ * The text an action posts (SPEC §8: `open-pr`'s `pr.md`, `comment`'s `comment.md`): the first file of the file goal
+ * its `redo-when:` names, at `<state>/runs/<run>/out/<file>`, of the run that vouched for that goal's ok evidence.
+ * `versions` (the action's request): the evidence whose text hash is the one the action is keyed on; without a
+ * match, the latest ok evidence. Undefined when the action names no such goal, or the file is gone.
  */
-export function deliveredTextOn(ctx: IssueContext, doorGoal: string, versions: Versions = {}): DeliveredText | undefined {
+export function deliveredTextOn(ctx: IssueContext, actionGoal: string, versions: Versions = {}): DeliveredText | undefined {
   const graph = pinnedGraph(ctx.journal.entries);
-  const goal = graph?.goals.find((g) => g.name === doorGoal);
-  for (const t of goal?.on ?? []) {
+  const goal = graph?.goals.find((g) => g.name === actionGoal);
+  for (const t of goal?.redoWhen ?? []) {
     const target = graph!.goals.find((g) => g.name === t);
-    const file = target?.keyword === "by" ? target.delivers?.files?.at(-1) : undefined;
+    const file = target?.kind === "ai" && primaryOf(target).key === "files" ? namedFiles(target)[0] : undefined;
     if (!target || file === undefined) continue;
     const oks = ctx.journal.entries.filter((e) => e.kind === "evidence" && e.data.goal === t && e.data.ok && e.data.run !== undefined);
     const keyed = versions[t];
@@ -152,7 +153,7 @@ export const BRANCH_OBSERVED = "branch";
 
 /**
  * The branch as of `commit` (default the story branch's head): diff id against the base (null when empty), tree,
- * head commit, changed paths, changed lines. A `commits: true` run's evidence is for its head at its end.
+ * head commit. A `make: $code` run's evidence is for its head at its end.
  */
 export function readBranchAt(ctx: IssueContext, commit?: string): Observation | undefined {
   const branch = storyBranch(ctx.issue);
@@ -166,8 +167,6 @@ export function readBranchAt(ctx: IssueContext, commit?: string): Observation | 
       diff: diffId(ctx.repo, base, head),
       tree: treeOf(ctx.repo, head),
       head: revParse(ctx.repo, head),
-      paths: changedPaths(ctx.repo, base, head),
-      size: changedLines(ctx.repo, base, head),
     },
   };
 }

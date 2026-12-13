@@ -2,7 +2,7 @@
  * A check, IO half (SPEC §9): `sh -c <checks[name]>` in a fresh detached checkout of the commit at the branch head (with
  * the tree asked for; if the branch moved on, the newest commit with it), no hook of the home running, never in
  * a run's worktree or copy, with a time limit (10 minutes). The log goes to `logs/<run or issue>-<check>-<n>.log`,
- * capped at 64 KB (the tail is kept). Versions are keyed by the goal's `on:` targets, at the tree (`{ code: <tree> }`).
+ * capped at 64 KB (the tail is kept). Versions are its `redo-when:`, `$files`: the tree (`{ $files: <tree> }`).
  */
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -31,8 +31,6 @@ export const CHECK_DROPPED_ENV = [
 export interface CheckRequest {
   check: string;
   goal: string;
-  /** The goal's `on:` targets; each is versioned at the tree. */
-  on: readonly string[];
   tree: string;
   /** The commit to check out; default: the story branch head when its tree is `tree`, else the newest commit with it. */
   commit?: string;
@@ -127,8 +125,7 @@ function killGroup(pid: number | undefined): void {
 export function runCheck(ctx: IssueContext, req: CheckRequest): CheckResult {
   const cmd = ctx.config.checks[req.check];
   if (cmd === undefined) throw new Error(`no check named ${req.check} in repo.yaml`);
-  const versions: Versions = {};
-  for (const t of req.on) versions[t] = req.tree;
+  const versions: Versions = { $files: req.tree };
   const uncommitted = req.uncommittedIn ? uncommittedFiles(req.uncommittedIn) : [];
   const { log, fd } = claimLog(ctx, req.logOwner, req.check);
 

@@ -1,5 +1,5 @@
 /**
- * Where a run works (SPEC §10.1): the issue's worktree for a `commits: true` goal, else a copy.
+ * Where a run works (SPEC §10.1): the issue's worktree for a `make: $code` goal, else a copy.
  *
  * - The worktree is `<state>/worktrees/<issue>` on branch `story/<issue>`, created at the base when the branch
  *   doesn't exist yet.

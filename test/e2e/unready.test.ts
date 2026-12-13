@@ -27,8 +27,8 @@ test("ready, a conflicting base move: the PR goes back to draft, is reworked, ap
   w.tick();
   w.ok(["approve", "issue-1", "ready-approved"]);
   expect(entryLines(w.tick())).toEqual([
-    "issue-1:31 runtime door.requested mark-ready issue-1/ready/1",
-    "issue-1:32 runtime door.finished mark-ready issue-1/ready/1 ok · PR #1 ready",
+    "issue-1:31 runtime action.requested mark-ready issue-1/ready/1",
+    "issue-1:32 runtime action.finished mark-ready issue-1/ready/1 ok · PR #1 ready",
     "issue-1:33 world observed pr-merged #1 · open",
     "issue-1:34 runtime waiting merged for world · PR #1",
   ]);
@@ -39,16 +39,16 @@ test("ready, a conflicting base move: the PR goes back to draft, is reworked, ap
   // R20: the stale up-to-date calls for the undo, alone, before update-branch; its failure takes no second one
   expect(moved.slice(0, 6).map((l) => l.replace(/ [0-9a-f]{40}$/, " <base>"))).toEqual([
     "issue-1:35 world observed base main <base>",
-    "issue-1:36 runtime door.requested mark-ready issue-1/ready/undo-1",
-    "issue-1:37 runtime door.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft",
-    "issue-1:38 runtime door.requested update-branch issue-1/up-to-date/2",
-    "issue-1:39 runtime door.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt",
+    "issue-1:36 runtime action.requested mark-ready issue-1/ready/undo-1",
+    "issue-1:37 runtime action.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft",
+    "issue-1:38 runtime action.requested update-branch issue-1/up-to-date/2",
+    "issue-1:39 runtime action.finished update-branch issue-1/up-to-date/2 failed · merge conflict: ok.txt",
     "issue-1:40 runtime run.planned issue-1-r5 code from up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
   ]);
   expect(w.forge().get(1)).toMatchObject({ state: "open", draft: true });
   // while the PR is a draft, merged is not waiting: its wait closed with the undo
   expect(w.waitingMd()).not.toContain("merged");
-  expect(w.ok(["status", "issue-1"]).find((l) => l.trimStart().startsWith("merged"))).toMatch(/○ needs ready$/);
+  expect(w.ok(["status", "issue-1"]).find((l) => l.trimStart().startsWith("merged"))).toMatch(/○ requires ready$/);
 
   w.tick(); // review
   w.tick(); // the PR body, pr pushed, up-to-date ok, ready-approved asked again
@@ -57,16 +57,16 @@ test("ready, a conflicting base move: the PR goes back to draft, is reworked, ap
   w.ok(["approve", "issue-1", "ready-approved"]);
   const again = entryLines(w.tick());
   expect(again.map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual([
-    "runtime door.requested mark-ready issue-1/ready/2",
-    "runtime door.finished mark-ready issue-1/ready/2 ok · PR #1 ready",
+    "runtime action.requested mark-ready issue-1/ready/2",
+    "runtime action.finished mark-ready issue-1/ready/2 ok · PR #1 ready",
     "runtime waiting merged for world · PR #1",
   ]);
   expect(w.forge().get(1)).toMatchObject({ draft: false, keys: ["issue-1/pr/1", "issue-1/ready/1", "issue-1/ready/undo-1", "issue-1/pr/2", "issue-1/ready/2"] });
 
   w.ok(["world", "merge", "1"]);
   expect(entryLines(w.tick()).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed pr-merged #1 · merged", "runtime issue.closed merged"]);
-  const fins = w.entries().filter((e) => e.kind === "door.finished" && e.data.goal === "ready");
-  expect(fins.map((e) => (e.kind === "door.finished" ? [e.data.key, e.data.ok] : []))).toEqual([
+  const fins = w.entries().filter((e) => e.kind === "action.finished" && e.data.goal === "ready");
+  expect(fins.map((e) => (e.kind === "action.finished" ? [e.data.key, e.data.ok] : []))).toEqual([
     ["issue-1/ready/1", true],
     ["issue-1/ready/undo-1", true],
     ["issue-1/ready/2", true],
@@ -87,12 +87,12 @@ test("ready, a clean base move: back to draft, merged, pushed, retested, marked 
 
   w.ok(["world", "push-base", "other.txt", "x"]);
   const moved = entryLines(w.tick()).map((l) => l.replace(/^issue-1:\d+ /, "").replace(/ [0-9a-f]{40}$/, " <base>"));
-  expect(moved.filter((l) => l.startsWith("runtime door.finished") || l.startsWith("runtime evidence") || l.startsWith("runtime waiting"))).toEqual([
-    "runtime door.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft",
-    expect.stringMatching(/^runtime door\.finished update-branch issue-1\/up-to-date\/2 ok · merged /),
+  expect(moved.filter((l) => l.startsWith("runtime action.finished") || l.startsWith("runtime evidence") || l.startsWith("runtime waiting"))).toEqual([
+    "runtime action.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft",
+    expect.stringMatching(/^runtime action\.finished update-branch issue-1\/up-to-date\/2 ok · merged /),
     expect.stringMatching(/^runtime evidence tests ok · tree /),
-    expect.stringMatching(/^runtime door\.finished open-pr issue-1\/pr\/2 ok · PR #1 already at /),
-    "runtime door.finished mark-ready issue-1/ready/2 ok · PR #1 ready", // ready-approved holds: the diff did not change
+    expect.stringMatching(/^runtime action\.finished open-pr issue-1\/pr\/2 ok · PR #1 already at /),
+    "runtime action.finished mark-ready issue-1/ready/2 ok · PR #1 ready", // ready-approved holds: the diff did not change
     "runtime waiting merged for world · PR #1", // asked anew: the undo closed the wait before it
   ]);
   expect(moved.some((l) => l.includes("waiting ready-approved") || l.includes("run.planned"))).toBe(false);

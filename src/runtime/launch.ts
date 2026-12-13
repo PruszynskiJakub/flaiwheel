@@ -1,7 +1,7 @@
 /**
  * Launch (SPEC §12 step 4) for one issue: the planned run, if none is live: pick the executor (the first definition
  * its `by:` name resolves to whose harness is built and available, SPEC §10.3), prepare its workspace (the issue's
- * worktree for a `commits: true` goal, else a copy at the code's head or the base, §10.1), run repo.yaml's `setup:`
+ * worktree for a `make: $code` goal, else a copy at the code's head or the base, §10.1), run repo.yaml's `setup:`
  * in it (ruling R19: before the run's time starts; a failure is recorded on `run.started`), empty its `out/`, write
  * its input files and the brief (§10.2; a brief over 8 KB is refused: `cannot launch`, nothing in the journal, the
  * run stays planned) and the harness's own files (claude: the hook settings), `run.started` with the versions it
@@ -128,8 +128,8 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
   const r = last(h.runs);
   if (!r || runPhase(r) !== "planned") return "none";
   const goal = graph.goals.find((g) => g.name === r.goal);
-  if (!goal || goal.keyword !== "by") {
-    io.note(`cannot launch ${r.run}: ${r.goal} is not an agent goal of the pinned graph`);
+  if (!goal || goal.kind !== "ai") {
+    io.note(`cannot launch ${r.run}: ${r.goal} is not an AI goal of the pinned graph`);
     return "none";
   }
 

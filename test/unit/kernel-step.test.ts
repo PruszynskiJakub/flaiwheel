@@ -3,7 +3,7 @@
  * Journals are built with the simulator's `add` (validated entries) or played up to a point and then edited.
  */
 import { describe, expect, test } from "bun:test";
-import { formatDuration, openBlocking, questions, readHistory, rejectionRework, step, type Action } from "../../src/kernel/index.ts";
+import { dueText, formatDuration, openBlocking, questions, readHistory, rejectionRework, step, targetVersion, type Move } from "../../src/kernel/index.ts";
 import type { FlatGraph } from "../../src/schema/index.ts";
 import { bare, DAY, hotfixGraph, kinds, MIN, policyGraph, Sim, storyGraph, triageGraph, withGoals } from "../helpers/kernel-sim.ts";
 
@@ -12,31 +12,31 @@ const story = () => storyGraph();
 /** The SPEC §4.3 example home policy: an approval for migrations, before `ready`. */
 const migrations = () =>
   withGoals(story(), [
-    { name: "migration-approved", keyword: "approve", target: "owner", on: ["code"], if: ["paths(migrations/**)"], peopleLast: ["tests", "review", "description"] },
-    { name: "ready", keyword: "door", target: "mark-ready", needs: ["ready-approved", "up-to-date", "comments", "migration-approved"] },
+    { name: "migration-approved", kind: "approval", target: "$owner", requires: ["code"], redoWhen: ["$change"], peopleLast: ["tests", "review", "description"] },
+    { name: "ready", kind: "action", target: "mark-ready", requires: ["ready-approved", "up-to-date", "comments", "migration-approved"] },
   ]);
 
-/** A conditional review behind `ready-approved` (people last), off unless auth/** changed. */
+/** A second review behind `ready-approved` (people last). */
 function secReview(): FlatGraph {
   const g = withGoals(story(), [
-    { name: "ready", keyword: "door", target: "mark-ready", needs: ["ready-approved", "up-to-date", "comments", "sec-review"] },
+    { name: "ready", kind: "action", target: "mark-ready", requires: ["ready-approved", "up-to-date", "comments", "sec-review"] },
     {
       name: "ready-approved",
-      keyword: "approve",
-      target: "owner",
-      on: ["code"],
-      needs: ["pr"],
+      kind: "approval",
+      target: "$owner",
+      requires: ["pr"],
+      redoWhen: ["$change"],
       peopleLast: ["tests", "review", "description", "sec-review"],
     },
   ]);
   const sec = withGoals(story(), [
-    { name: "sec-review", keyword: "by", target: "reviewer", delivers: { findings: true }, on: ["code"], needs: ["tests"], rework: "code", if: ["paths(auth/**)"] },
+    { name: "sec-review", kind: "ai", target: "reviewer", make: ["$findings"], requires: ["tests"], redoWhen: ["$change"], ifFails: "code" },
   ]).goals.at(-1)!;
   const at = g.goals.findIndex((x) => x.name === "ready-approved") + 1;
   return { ...g, goals: [...g.goals.slice(0, at), sec, ...g.goals.slice(at)] };
 }
 
-function names(actions: Action[]): string[] {
+function names(actions: Move[]): string[] {
   return actions.map((a) => `${a.kind}${"goal" in a ? ` ${a.goal}` : a.kind === "close" ? ` ${a.reason}` : ""}`);
 }
 
@@ -63,7 +63,7 @@ function atCode(graph = story()): Sim {
   return s;
 }
 
-/** Played up to `ready` crossed ok and `merged` waiting for the world. */
+/** Played up to `ready` taken ok and `merged` waiting for the world. */
 function atReadyCrossed(): Sim {
   const s = atReadyApproved();
   s.approve("ready-approved");
@@ -79,7 +79,7 @@ function started(s: Sim, run: string, goal: string, versions: Record<string, str
     executor: g.target,
     harness: "scripted",
     model: null,
-    workspace: g.delivers?.commits ? "worktree" : "copy",
+    workspace: g.make?.includes("$code") ? "worktree" : "copy",
     cwd: "/x",
     versions,
   });
@@ -94,19 +94,19 @@ describe("§7.1 goal states", () => {
     s.observe();
     const st = s.states();
     expect(st.get("spec")!.state).toBe("due");
-    expect(st.get("spec")!.dueReason).toBe("due, never produced");
+    expect(st.get("spec")!.due).toEqual({ why: "never-produced" });
     expect(st.get("spec-approved")!).toMatchObject({ state: "blocked", blockedBy: ["spec"] });
     expect(st.get("up-to-date")!.blockedBy).toEqual(["pr"]);
   });
 
-  test("on: base is blocked until the base is observed", () => {
+  test("$main is blocked until the base is observed", () => {
     const s = atReadyApproved();
     const at = s.entries.findIndex((e) => e.kind === "observed" && e.data.name === "base");
     s.entries.splice(at, 1);
-    expect(s.states().get("up-to-date")!).toMatchObject({ state: "blocked", blockedBy: ["base"] });
+    expect(s.states().get("up-to-date")!).toMatchObject({ state: "blocked", blockedBy: ["$main"] });
   });
 
-  test("producing: a planned run, an open wait, a door requested and not finished", () => {
+  test("producing: a planned run, an open wait, an action requested and not finished", () => {
     const s = new Sim(story());
     s.start();
     s.settle();
@@ -115,21 +115,21 @@ describe("§7.1 goal states", () => {
     expect(a.states().get("ready-approved")!.producing).toMatchObject({ kind: "wait", who: "owner" });
     const d = atCode();
     d.tick(); // review
-    d.tick(); // the PR body's writer, then pr crossed
-    d.entries.splice(d.entries.findIndex((e) => e.kind === "door.finished"));
-    expect(d.states().get("pr")!.producing).toMatchObject({ kind: "door", key: "issue-1/pr/1" });
+    d.tick(); // the PR body's writer, then pr taken
+    d.entries.splice(d.entries.findIndex((e) => e.kind === "action.finished"));
+    expect(d.states().get("pr")!.producing).toMatchObject({ kind: "action", key: "issue-1/pr/1" });
     expect(names(d.step())).toEqual([]);
   });
 
   test("failed: the latest evidence at the current versions is a failure", () => {
     const s = atCode(); // review issue-1-r3 is planned
-    started(s, "issue-1-r3", "review", { code: "D1" });
+    started(s, "issue-1-r3", "review", { $change: "D1" });
     s.agentFinding("issue-1-r3", "F1");
     s.agentEnd("issue-1-r3");
     expect(s.state("review")).toBe("due"); // the run ended: no evidence until it is recorded
     s.exec(s.step()[0]!);
     expect(s.state("review")).toBe("failed");
-    expect(s.states().get("review")!.failure).toMatchObject({ rework: "code", counted: true, handled: false, held: { text: "F1 open" } });
+    expect(s.states().get("review")!.failure).toMatchObject({ rework: "code", counted: true, phase: "rework-owed", held: { text: "F1 open" } });
   });
 
   test("holds is transitive: evidence at the current versions, but a needed goal is stale, is blocked", () => {
@@ -142,43 +142,11 @@ describe("§7.1 goal states", () => {
     expect(st.get("ready")!.state).toBe("blocked");
   });
 
-  test("off: a false goal if; off counts as holding for needs", () => {
+  test("people last: an approval is due only once the checks and AI goals sharing its redo-when hold", () => {
     const s = new Sim(migrations());
     s.agents.code = [
       ({ sim, run }) => {
-        sim.agentCommit(["ok.txt"]);
-        sim.agentCheck(run);
-        sim.agentEnd(run);
-      },
-    ];
-    s.start();
-    s.tick();
-    s.approve("spec-approved");
-    s.ticks(3);
-    s.approve("ready-approved");
-    s.tick();
-    expect(s.state("migration-approved")).toBe("off");
-    expect(s.log.some((l) => l.includes("door.finished issue-1/ready/1 ok"))).toBe(true);
-  });
-
-  test("off never satisfies done", () => {
-    const s = new Sim(policyGraph("odd", [{ name: "a", keyword: "by", target: "writer", delivers: { files: ["a.md"] }, if: ["labels(never)"] }], ["a"]));
-    s.start();
-    expect(s.state("a")).toBe("off");
-    expect(s.step()).toEqual([]);
-  });
-
-  test("an unknown if (no paths yet) is not off", () => {
-    const s = new Sim(migrations());
-    s.start();
-    expect(s.state("migration-approved")).toBe("blocked");
-  });
-
-  test("people last: an approval is due only once the check and agent goals on its target hold", () => {
-    const s = new Sim(migrations());
-    s.agents.code = [
-      ({ sim, run }) => {
-        sim.agentCommit(["migrations/001.sql"]);
+        sim.agentCommit();
         sim.agentEnd(run);
       },
     ];
@@ -198,33 +166,11 @@ describe("§7.1 goal states", () => {
     expect(w).toBeGreaterThan(r);
   });
 
-  test("people last: an off agent goal behind an approval counts as holding, so the approval is still asked", () => {
+  test("people last: an AI goal behind an approval keeps it blocked until it holds", () => {
     const s = new Sim(secReview());
     s.agents.code = [
       ({ sim, run }) => {
-        sim.agentCommit(["ok.txt"]);
-        sim.agentCheck(run);
-        sim.agentEnd(run);
-      },
-    ];
-    s.start();
-    s.tick();
-    s.approve("spec-approved");
-    s.ticks(4);
-    expect(s.states().get("sec-review")!.state).toBe("off");
-    expect(s.states().get("ready-approved")!.state).toBe("producing");
-    s.approve("ready-approved");
-    s.ticks(2);
-    s.merge();
-    s.ticks(2);
-    expect(s.log.at(-1)).toBe(`${s.entries.length} issue.closed merged`);
-  });
-
-  test("people last: the same conditional agent goal, on, keeps the approval blocked until it holds", () => {
-    const s = new Sim(secReview());
-    s.agents.code = [
-      ({ sim, run }) => {
-        sim.agentCommit(["auth/login.ts"]);
+        sim.agentCommit();
         sim.agentCheck(run);
         sim.agentEnd(run);
       },
@@ -248,8 +194,9 @@ describe("§5 versions and staleness", () => {
     s.branch = { diff: "D1", tree: "T5" };
     s.observe();
     const st = s.states();
-    expect(st.get("tests")!.versions).toEqual({ code: "T5" });
-    expect(st.get("tests")!.dueReason).toBe("due, stale (code changed: T1 → T5)");
+    expect(st.get("tests")!.versions).toEqual({ $files: "T5" });
+    expect(st.get("tests")!.due).toMatchObject({ why: "stale", from: "T1", to: "T5" });
+    expect(dueText(st.get("tests")!.due!)).toBe("due, stale (code changed: T1 → T5)");
     expect(st.get("review")!.state).toBe("blocked"); // needs tests
     s.settle(); // the check runs at T5: review holds again at D1, without a run
     expect(s.state("review")).toBe("holds");
@@ -272,19 +219,19 @@ describe("§5 versions and staleness", () => {
     expect(s.states().get("code")!.versions).toEqual({ "spec-approved": "issue-1:9" });
   });
 
-  test("receipts: open-pr is stale when the branch head changes (implied), up-to-date when the base or tree does", () => {
+  test("receipts: open-pr is stale when the branch head changes ($branch), up-to-date when the base or tree does", () => {
     const s = atReadyApproved();
     const ev = s.entries.find((e) => e.kind === "evidence" && e.data.goal === "description")!;
     const text = ev.kind === "evidence" ? ev.data.version.text : undefined;
-    expect(s.states().get("pr")!.versions).toEqual({ description: text!, head: s.branch!.head! });
-    expect(s.states().get("up-to-date")!.versions).toEqual({ base: "C0", tree: "T1" });
+    expect(s.states().get("pr")!.versions).toEqual({ description: text!, $branch: s.branch!.head! });
+    expect(s.states().get("up-to-date")!.versions).toEqual({ $main: "C0", $files: "T1" });
     s.base = "C7";
     s.observe();
     expect(s.state("up-to-date")).toBe("due");
     expect(s.state("pr")).toBe("holds");
   });
 
-  test("open-pr's implied version is the head commit, so a new commit at an earlier tree is pushed again (GOLDENS 12)", () => {
+  test("open-pr's $branch is the head commit, so a new commit at an earlier tree is pushed again (GOLDENS 12)", () => {
     const s = atReadyApproved();
     // a new commit with the same diff and tree (a resolution that brings the tree back): checks and review hold
     s.branch = { diff: s.branch!.diff, tree: s.branch!.tree };
@@ -293,8 +240,8 @@ describe("§5 versions and staleness", () => {
     expect(s.state("review")).toBe("holds");
     expect(s.state("pr")).toBe("due");
     s.settle();
-    const fin = s.entries.findLast((e) => e.kind === "door.finished" && e.data.goal === "pr")!;
-    expect(fin.data).toMatchObject({ key: "issue-1/pr/2", ok: true, versions: { head: s.branch!.head } });
+    const fin = s.entries.findLast((e) => e.kind === "action.finished" && e.data.goal === "pr")!;
+    expect(fin.data).toMatchObject({ key: "issue-1/pr/2", ok: true, versions: { $branch: s.branch!.head } });
     expect(s.state("pr")).toBe("holds");
   });
 
@@ -303,7 +250,7 @@ describe("§5 versions and staleness", () => {
     const head = s.branch!.head;
     s.branch = { diff: "D4", tree: "T4" };
     s.observe();
-    s.add("evidence", "runtime", { goal: "tests", ok: true, versions: { code: "T4" }, version: {}, detail: {} });
+    s.add("evidence", "runtime", { goal: "tests", ok: true, versions: { $files: "T4" }, version: {}, detail: {} });
     expect(s.state("review")).toBe("due");
     s.branch = { diff: "D1", tree: "T1", head }; // the branch reset to the earlier commit
     s.observe();
@@ -331,13 +278,13 @@ describe("§7.2 failure and rework", () => {
     s.tick();
     const planned = s.entries.findLast((e) => e.kind === "run.planned")!;
     expect(planned.data).toEqual({ run: "issue-1-r4", goal: "code", from: "review", reason: "failed (F1 open), rework 1 of 2", rework: true });
-    expect(s.states().get("review")!).toMatchObject({ state: "blocked", blockedBy: ["tests", "code"] }); // code is producing
+    expect(s.states().get("review")!).toMatchObject({ state: "blocked", blockedBy: ["tests"] }); // tests requires code, which is producing
     expect(s.states().get("code")!.producing).toMatchObject({ kind: "run", run: { run: "issue-1-r4" } });
   });
 
-  test("each failure evidence plans at most one rework run; after it ends a door is due again", () => {
+  test("each failure evidence plans at most one rework run; after it ends an action is due again", () => {
     const s = atCode();
-    s.failDoor.pr = 'forbidden word "INTERNAL-ONLY" in notes.txt';
+    s.failAction.pr = 'forbidden word "INTERNAL-ONLY" in notes.txt';
     s.agents.code = [
       () => undefined, // played already
       ({ sim, run }) => sim.agentEnd(run), // commits nothing: code evidence again at D1 T1
@@ -347,8 +294,8 @@ describe("§7.2 failure and rework", () => {
     expect(s.log.at(-1)).toMatch(/run.planned issue-1-r5 code from pr: failed \(forbidden word "INTERNAL-ONLY" in notes.txt\), rework 1 of 2$/);
     expect(s.entries.at(-1)).toMatchObject({ cause: s.entries.length - 1 });
     expect(names(s.step())).toEqual([]);
-    s.tick(); // the rework ends without a commit: the door is due again, crossed under key /2
-    expect(s.entries.filter((e) => e.kind === "door.requested" && e.data.goal === "pr").map((e) => (e.data as { key: string }).key)).toEqual([
+    s.tick(); // the rework ends without a commit: the action is due again, taken under key /2
+    expect(s.entries.filter((e) => e.kind === "action.requested" && e.data.goal === "pr").map((e) => (e.data as { key: string }).key)).toEqual([
       "issue-1/pr/1",
       "issue-1/pr/2",
     ]);
@@ -357,18 +304,18 @@ describe("§7.2 failure and rework", () => {
 
   test("a failed goal whose rework ended and moved nothing is due again after rework", () => {
     const s = atCode();
-    s.failDoor.pr = "boom";
+    s.failAction.pr = "boom";
     s.agents.code = [() => undefined, ({ sim, run }) => sim.agentEnd(run)];
     s.tick();
     s.tick();
     s.settle();
-    // execute the rework by hand so the door's due state can be read before it is crossed
+    // execute the rework by hand so the action's due state can be read before it is taken
     started(s, "issue-1-r5", "code", { "spec-approved": "issue-1:9" });
     s.agentEnd("issue-1-r5");
     s.exec(s.step()[0]!); // record_evidence code
-    s.failDoor.pr = "again";
+    s.failAction.pr = "again";
     const st = s.states().get("pr")!;
-    expect(st).toMatchObject({ state: "due", dueReason: "due again after rework issue-1-r5" });
+    expect(st).toMatchObject({ state: "due", due: { why: "after-rework", run: "issue-1-r5" } });
   });
 
   test("a failed check reworks code once; when the rework ends the check runs again", () => {
@@ -387,7 +334,7 @@ describe("§7.2 failure and rework", () => {
 
   test("a crashed rework run is retried, and the failure is handled once the retry ends", () => {
     const s = atCode();
-    s.failDoor.pr = "boom";
+    s.failAction.pr = "boom";
     s.agents.code = [() => undefined, () => "crash", ({ sim, run }) => sim.agentEnd(run)];
     s.tick();
     s.tick(); // pr fails; code planned from pr
@@ -397,33 +344,33 @@ describe("§7.2 failure and rework", () => {
       "run.planned issue-1-r6 code: retry after crash of issue-1-r5",
     ]);
     expect(s.state("pr")).toBe("blocked"); // review is on code, which is producing again
-    s.tick(); // the retry ends: pr is due again and crossed under /2
-    expect(s.entries.filter((e) => e.kind === "door.requested" && e.data.goal === "pr").length).toBe(2);
+    s.tick(); // the retry ends: pr is due again and taken under /2
+    expect(s.entries.filter((e) => e.kind === "action.requested" && e.data.goal === "pr").length).toBe(2);
     expect(s.entries.filter((e) => e.kind === "run.planned" && e.data.rework).length).toBe(1);
   });
 
   test("a failed goal without rework escalates; after approval it is due again", () => {
     const s = atReadyApproved();
-    s.failDoor.ready = "the forge said no";
+    s.failAction.ready = "the forge said no";
     s.approve("ready-approved");
     s.settle();
     expect(s.log.slice(-4)).toEqual([
-      "31 door.requested issue-1/ready/1",
-      "32 door.finished issue-1/ready/1 failed",
+      "31 action.requested issue-1/ready/1",
+      "32 action.finished issue-1/ready/1 failed",
       "33 escalated ready failed (the forge said no), no rework",
       "34 waiting escalation for owner",
     ]);
-    expect(s.states().get("ready")!).toMatchObject({ state: "failed", failure: { handled: false } });
+    expect(s.states().get("ready")!).toMatchObject({ state: "failed", failure: { phase: "escalation-owed" } });
     expect(s.step()).toEqual([]);
     s.approve("escalation");
-    expect(s.states().get("ready")!).toMatchObject({ state: "due", dueReason: "due again after escalation" });
+    expect(s.states().get("ready")!).toMatchObject({ state: "due", due: { why: "after-escalation" } });
     const actions = s.step();
-    expect(actions).toMatchObject([{ kind: "cross_door", goal: "ready", key: "issue-1/ready/2" }]);
+    expect(actions).toMatchObject([{ kind: "take_action", goal: "ready", key: "issue-1/ready/2" }]);
   });
 
   test("a failure without rework is handled only by an escalation about it (cause), not by any later escalation", () => {
     const s = atReadyApproved();
-    s.failDoor.ready = "the forge said no";
+    s.failAction.ready = "the forge said no";
     s.approve("ready-approved");
     for (let i = 0; i < 10; i++) {
       s.observe();
@@ -432,7 +379,7 @@ describe("§7.2 failure and rework", () => {
       for (const a of acts) s.exec(a);
     }
     const failed = s.entries.at(-1)!;
-    expect(failed).toMatchObject({ kind: "door.finished", data: { ok: false } });
+    expect(failed).toMatchObject({ kind: "action.finished", data: { ok: false } });
     s.add("escalated", "runtime", { reason: "run issue-1-r4 stuck: unrelated" }, { cause: failed.seq - 1 });
     s.add("waiting", "runtime", { goal: "escalation", who: "owner", versions: {} });
     s.approve("escalation");
@@ -442,7 +389,7 @@ describe("§7.2 failure and rework", () => {
 
   test("a failure without rework whose escalation is rejected closes abandoned", () => {
     const s = atReadyApproved();
-    s.failDoor.ready = "the forge said no";
+    s.failAction.ready = "the forge said no";
     s.approve("ready-approved");
     s.settle();
     s.reject("escalation", "not worth it");
@@ -450,7 +397,7 @@ describe("§7.2 failure and rework", () => {
     expect(s.step()).toEqual([{ kind: "close", reason: "abandoned" }]);
   });
 
-  test("an observe goal with its rework done stays producing until its value changes", () => {
+  test("a wait with its rework done stays producing until its value changes", () => {
     const s = atReadyApproved();
     s.comment("c1");
     s.ticks(3);
@@ -494,8 +441,8 @@ describe("§7.2 failure and rework", () => {
       policyGraph(
         "signoff",
         [
-          { name: "t", keyword: "by", target: "writer", delivers: { files: ["t.md"] } },
-          { name: "ok", keyword: "approve", target: "owner", needs: ["t"] },
+          { name: "t", kind: "ai", target: "writer", make: ["t.md"] },
+          { name: "ok", kind: "approval", target: "$owner", requires: ["t"] },
         ],
         ["ok"],
       ),
@@ -504,6 +451,23 @@ describe("§7.2 failure and rework", () => {
     s.tick();
     s.reject("ok", "no");
     expect(s.step()).toEqual([{ kind: "escalate", reason: "ok failed (no), no rework", goal: "ok", cause: s.entries.length }]);
+  });
+
+  test("a rejected approval with several redo-when targets reworks the goal behind the first as written", () => {
+    const graph = (redoWhen: string[]) =>
+      policyGraph(
+        "mixed",
+        [
+          { name: "code", kind: "ai", target: "coder", make: ["$code"] },
+          { name: "w", kind: "ai", target: "writer", make: ["w.md"], requires: ["code"] },
+          { name: "ok", kind: "approval", target: "$owner", requires: ["code", "w"], redoWhen },
+        ],
+        ["ok"],
+      );
+    const first = graph(["w", "$change"]);
+    expect(rejectionRework(first, first.goals.find((g) => g.name === "ok")!)).toBe("w");
+    const second = graph(["$change", "w"]);
+    expect(rejectionRework(second, second.goals.find((g) => g.name === "ok")!)).toBe("code");
   });
 
   test("a policy without a rework limit never escalates for it", () => {
@@ -543,11 +507,11 @@ describe("§7.3 one step", () => {
     expect(s.step()).toEqual([]);
   });
 
-  test("doors, approvals and world waits are returned together, in graph order", () => {
+  test("actions, approvals and world waits are returned together, in graph order", () => {
     const s = new Sim(migrations());
     s.agents.code = [
       ({ sim, run }) => {
-        sim.agentCommit(["migrations/001.sql"]);
+        sim.agentCommit();
         sim.agentCheck(run);
         sim.agentEnd(run);
       },
@@ -556,14 +520,14 @@ describe("§7.3 one step", () => {
     s.tick();
     s.approve("spec-approved");
     s.tick();
-    started(s, "issue-1-r3", "review", { code: "D1" });
+    started(s, "issue-1-r3", "review", { $change: "D1" });
     s.agentEnd("issue-1-r3");
     s.exec(s.step()[0]!);
     s.exec(s.step()[0]!); // plan the PR body's writer
-    started(s, "issue-1-r4", "description", { code: "D1" });
+    started(s, "issue-1-r4", "description", { $change: "D1" });
     s.agentEnd("issue-1-r4");
     s.exec(s.step()[0]!);
-    expect(names(s.step())).toEqual(["cross_door pr", "ask migration-approved"]);
+    expect(names(s.step())).toEqual(["take_action pr", "ask migration-approved"]);
     const w = atReadyApproved();
     w.approve("ready-approved");
     w.settle();
@@ -571,14 +535,14 @@ describe("§7.3 one step", () => {
     expect(w.log.slice(-2)).toEqual(["33 observed pr-merged open", "34 waiting merged for world"]);
   });
 
-  test("one door per step", () => {
+  test("one action per step", () => {
     const g = policyGraph(
       "two",
       [
-        { name: "answer", keyword: "by", target: "writer", delivers: { files: ["comment.md"] } },
-        { name: "a", keyword: "door", target: "comment", on: ["answer"] },
-        { name: "b", keyword: "door", target: "comment", on: ["answer"] },
-        { name: "end", keyword: "door", target: "mark-ready", needs: ["a", "b"] },
+        { name: "answer", kind: "ai", target: "writer", make: ["comment.md"] },
+        { name: "a", kind: "action", target: "comment", requires: ["answer"], redoWhen: ["answer"] },
+        { name: "b", kind: "action", target: "comment", requires: ["answer"], redoWhen: ["answer"] },
+        { name: "end", kind: "action", target: "mark-ready", requires: ["a", "b"] },
       ],
       ["end"],
     );
@@ -589,16 +553,16 @@ describe("§7.3 one step", () => {
     started(s, "issue-1-r1", "answer");
     s.agentEnd("issue-1-r1");
     s.exec(s.step()[0]!);
-    expect(names(s.step())).toEqual(["cross_door a"]);
+    expect(names(s.step())).toEqual(["take_action a"]);
     s.settle();
-    expect(s.entries.filter((e) => e.kind === "door.requested").map((e) => (e.data as { goal: string }).goal)).toEqual(["a", "b", "end"]);
+    expect(s.entries.filter((e) => e.kind === "action.requested").map((e) => (e.data as { goal: string }).goal)).toEqual(["a", "b", "end"]);
   });
 
-  test("a door that touches the worktree waits while a run is live", () => {
+  test("an action that touches the worktree waits while a run is live", () => {
     const s = atReadyApproved();
     s.base = "C2";
     s.observe();
-    expect(names(s.step())).toEqual(["cross_door up-to-date"]);
+    expect(names(s.step())).toEqual(["take_action up-to-date"]);
     s.add("run.planned", "runtime", { run: "issue-1-r5", goal: "review", reason: "x", rework: false });
     started(s, "issue-1-r5", "review");
     expect(names(s.step())).toEqual([]);
@@ -606,20 +570,20 @@ describe("§7.3 one step", () => {
     expect(names(s.step())).toEqual(["escalate review"]);
   });
 
-  test("a worktree door waits only while a run is live: planned crosses, started waits, ended crosses (SPEC §7.3 step 3)", () => {
-    // `side` is independent of `up`, so its run never blocks the door through the graph: only the run's phase can
+  test("a worktree action waits only while a run is live: planned takes it, started waits, ended takes it (SPEC §7.3 step 3)", () => {
+    // `side` is independent of `up`, so its run never blocks the action through the graph: only the run's phase can
     const g = policyGraph(
       "w",
       [
-        { name: "code", keyword: "by", target: "coder", delivers: { commits: true } },
-        { name: "up", keyword: "door", target: "update-branch", on: ["base", "code"] },
-        { name: "side", keyword: "by", target: "writer", delivers: { files: ["x.md"] } },
-        { name: "end", keyword: "door", target: "mark-ready", needs: ["up", "side"] },
+        { name: "code", kind: "ai", target: "coder", make: ["$code"] },
+        { name: "up", kind: "action", target: "update-branch", requires: ["code"], redoWhen: ["$main", "$files"] },
+        { name: "side", kind: "ai", target: "writer", make: ["x.md"] },
+        { name: "end", kind: "action", target: "mark-ready", requires: ["up", "side"] },
       ],
       ["end"],
     );
     const table: [string, (s: Sim) => void, string[]][] = [
-      ["planned", () => {}, ["cross_door up"]],
+      ["planned", () => {}, ["take_action up"]],
       ["live", (s) => started(s, "issue-1-r2", "side"), []],
       [
         "ended",
@@ -628,7 +592,7 @@ describe("§7.3 one step", () => {
           s.agentEnd("issue-1-r2");
           s.exec(s.step()[0]!); // record_evidence side
         },
-        ["cross_door up"],
+        ["take_action up"],
       ],
     ];
     for (const [phase, then, want] of table) {
@@ -643,8 +607,8 @@ describe("§7.3 one step", () => {
       s.exec(s.step()[0]!); // record_evidence code
       s.add("run.planned", "runtime", { run: "issue-1-r2", goal: "side", reason: "due", rework: false });
       then(s);
-      const doors = names(s.step()).filter((n) => n.startsWith("cross_door"));
-      expect([phase, doors]).toEqual([phase, want]);
+      const actions = names(s.step()).filter((n) => n.startsWith("take_action"));
+      expect([phase, actions]).toEqual([phase, want]);
     }
   });
 
@@ -655,18 +619,6 @@ describe("§7.3 one step", () => {
     expect(s.step()).toEqual([]);
     started(s, "issue-1-r1", "spec");
     expect(s.step()).toEqual([]);
-  });
-
-  test("a policy if false at start closes skipped", () => {
-    const guarded = { ...hotfixGraph(), policy: "guarded", if: ["not labels(skip)"] };
-    const s = new Sim(guarded);
-    s.labels = ["flaiwheel", "hotfix", "skip"];
-    s.start();
-    expect(s.step()).toEqual([{ kind: "close", reason: "skipped" }]);
-    const ok = new Sim(guarded);
-    ok.labels = ["flaiwheel", "hotfix"];
-    ok.start();
-    expect(names(ok.step())).toEqual(["plan_run code"]);
   });
 });
 
@@ -694,7 +646,7 @@ describe("§7.3 withdrawn: the issue left the tracker's list (rebuild-rulings R1
 
   test("withdrawn closes while an escalation is open, before a rejected one closes abandoned", () => {
     const s = atReadyApproved();
-    s.failDoor.ready = "the forge said no";
+    s.failAction.ready = "the forge said no";
     s.approve("ready-approved");
     s.settle();
     expect(names(s.step())).toEqual([]); // escalation open
@@ -720,9 +672,8 @@ describe("§7.3 withdrawn: the issue left the tracker's list (rebuild-rulings R1
     expect(s.step().some((a) => a.kind === "close")).toBe(false);
   });
 
-  test("listed again before the close: the latest value counts, nothing closes; if: reads the labels past { listed: false }", () => {
-    const guarded = { ...hotfixGraph(), policy: "guarded", if: ["not labels(skip)"] };
-    const s = new Sim(guarded);
+  test("listed again before the close: the latest value counts, nothing closes", () => {
+    const s = new Sim(hotfixGraph());
     s.labels = ["flaiwheel", "hotfix"];
     s.start();
     unlisted(s);
@@ -746,7 +697,7 @@ describe("§7.4 record_evidence: what each delivered key makes", () => {
   });
 
   test("several files: the runtime fills the combined hash (needsTextHash), each file's hash in detail", () => {
-    const g = policyGraph("notes", [{ name: "notes", keyword: "by", target: "writer", delivers: { files: ["a.md", "b.png"] } }], ["notes"]);
+    const g = policyGraph("notes", [{ name: "notes", kind: "ai", target: "writer", make: ["a.md", "b.png"] }], ["notes"]);
     const s = new Sim(g);
     s.start();
     s.observe();
@@ -788,7 +739,7 @@ describe("§7.4 record_evidence: what each delivered key makes", () => {
 
   test("commits beside files: the version is the code's; the files' hashes go in detail", () => {
     const g = withGoals(story(), [
-      { name: "code", keyword: "by", target: "coder", delivers: { commits: true, files: ["notes.md"] }, on: ["spec-approved"] },
+      { name: "code", kind: "ai", target: "coder", make: ["$code", "notes.md"], requires: ["spec-approved"], redoWhen: ["spec-approved"] },
     ]);
     const s = new Sim(g);
     s.start();
@@ -816,7 +767,7 @@ describe("§7.4 record_evidence: what each delivered key makes", () => {
     s.tick();
     expect(s.entries.find((e) => e.kind === "evidence" && e.data.goal === "review")!.data).toMatchObject({
       ok: true,
-      versions: { code: "D1" },
+      versions: { $change: "D1" },
       version: {},
       detail: { open: [], diff: "D1" },
       run: "issue-1-r3",
@@ -838,7 +789,7 @@ describe("§7.4 record_evidence: what each delivered key makes", () => {
 
   test("findings beside files: the version is the decision's; the files' hashes go in detail", () => {
     const g = withGoals(story(), [
-      { name: "review", keyword: "by", target: "reviewer", delivers: { findings: true, files: ["log.txt"] }, on: ["code"], needs: ["tests"], rework: "code" },
+      { name: "review", kind: "ai", target: "reviewer", make: ["$findings", "log.txt"], requires: ["tests", "code"], redoWhen: ["$change"], ifFails: "code" },
     ]);
     const s = atCode(g);
     s.agents.review = [({ sim, run }) => sim.agentEnd(run, "ok", undefined, { "log.txt": HEX("d") })];
@@ -858,7 +809,7 @@ describe("§7.4 record_evidence: what each delivered key makes", () => {
     t.add("run.planned", "runtime", { run: "issue-1-r1", goal: "spec", reason: "x", rework: false });
     t.add("run.ended", "agent:issue-1-r1", { status: "ok" });
     const g = { ...story(), goals: story().goals.filter((x) => x.name !== "spec" && x.name !== "spec-approved") };
-    g.goals = g.goals.map((x) => (x.name === "code" ? { ...x, on: [] } : x));
+    g.goals = g.goals.map((x) => (x.name === "code" ? { ...x, redoWhen: [], requires: [] } : x));
     expect(names(step(t.entries, g, t.now)).filter((n) => n.startsWith("record_evidence"))).toEqual([]);
   });
 });
@@ -907,7 +858,7 @@ describe("§7.4 fixed behaviour", () => {
     const s = new Sim(story());
     s.agents.spec = [
       ({ sim, run }) => {
-        sim.agentAsk(run, "which file?");
+        sim.agentQuestion(run, "which file?");
         sim.agentEnd(run, "waiting");
       },
     ];
@@ -925,14 +876,14 @@ describe("§7.4 fixed behaviour", () => {
     policyGraph(
       "odd",
       [
-        { name: "a", keyword: "by", target: "writer", delivers: { files: ["a.md"] } },
-        { name: "b", keyword: "by", target: "writer", delivers: { files: ["b.md"] } },
-        { name: "x", keyword: "approve", target: "owner", on: ["a"], needs: ["b"] },
+        { name: "a", kind: "ai", target: "writer", make: ["a.md"] },
+        { name: "b", kind: "ai", target: "writer", make: ["b.md"] },
+        { name: "x", kind: "approval", target: "$owner", requires: ["b", "a"], redoWhen: ["a"] },
       ],
       ["x"],
     );
   const asks = (q: string) => ({ sim, run }: { sim: Sim; run: string }) => {
-    sim.agentAsk(run, q);
+    sim.agentQuestion(run, q);
     sim.agentEnd(run, "waiting");
   };
 
@@ -1048,7 +999,7 @@ describe("§7.4 fixed behaviour", () => {
     expect(s.step()).toEqual([]);
   });
 
-  test("while an escalation is open nothing else is planned or crossed", () => {
+  test("while an escalation is open nothing else is planned or taken", () => {
     const s = atReadyApproved();
     s.add("escalated", "runtime", { reason: "something" });
     s.base = "C2";
@@ -1057,7 +1008,7 @@ describe("§7.4 fixed behaviour", () => {
     s.exec(s.step()[0]!);
     expect(s.step()).toEqual([]);
     s.approve("escalation");
-    expect(names(s.step())).toEqual(["cross_door up-to-date"]);
+    expect(names(s.step())).toEqual(["take_action up-to-date"]);
   });
 
   test("a run that ends during an open escalation still gets its evidence", () => {
@@ -1079,15 +1030,15 @@ describe("§7.4 fixed behaviour", () => {
     expect(s.step()).toEqual([{ kind: "close", reason: "abandoned" }]);
   });
 
-  test("approving an escalation raised by a failed door with no rework retries the door once", () => {
+  test("approving an escalation raised by a failed action with no rework retries it once", () => {
     const s = atReadyApproved();
-    s.failDoor.ready = "the forge said no";
+    s.failAction.ready = "the forge said no";
     s.approve("ready-approved");
     s.settle();
     s.approve("escalation");
     s.settle();
     expect(kinds(s.log, "escalated")).toEqual(["escalated ready failed (the forge said no), no rework"]);
-    expect(s.entries.findLast((e) => e.kind === "door.finished")!.data).toMatchObject({ key: "issue-1/ready/2", ok: true });
+    expect(s.entries.findLast((e) => e.kind === "action.finished")!.data).toMatchObject({ key: "issue-1/ready/2", ok: true });
   });
 });
 
@@ -1120,7 +1071,7 @@ describe("done on own evidence (NOTES, kernel readings)", () => {
     expect(s.step()).toEqual([{ kind: "close", reason: "merged" }]);
   });
 
-  test("a done door goal with ok current evidence closes even when an upstream goal went stale", () => {
+  test("a done action with ok current evidence closes even when an upstream goal went stale", () => {
     const s = atReadyCrossed();
     s.pushBase();
     s.observe();
@@ -1128,17 +1079,10 @@ describe("done on own evidence (NOTES, kernel readings)", () => {
     expect(s.states().get("ready")!.state).toBe("blocked"); // holding stays transitive for states
     expect(step(s.entries, g, s.now)).toEqual([{ kind: "close", reason: "ready" }]);
   });
-
-  test("a done goal that is off never closes", () => {
-    const s = atReadyCrossed();
-    const base = story();
-    const g = { ...base, goals: base.goals.map((x) => (x.name === "ready" ? { ...x, if: ["labels(never)"] } : x)), done: ["ready"] };
-    expect(step(s.entries, g, s.now).some((a) => a.kind === "close")).toBe(false);
-  });
 });
 
 describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
-  /** A conflicting base move after ready crossed; the coder's rework merges the base. */
+  /** A conflicting base move after ready was taken; the coder's rework merges the base. */
   function conflictAfterReady(): { s: Sim; from: number } {
     const s = atReadyCrossed();
     const from = s.log.length;
@@ -1153,7 +1097,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     s.observe();
     expect(s.state("up-to-date")).toBe("due");
     expect(s.step()).toEqual([
-      { kind: "cross_door", goal: "ready", door: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
+      { kind: "take_action", goal: "ready", action: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
     ]);
   });
 
@@ -1163,7 +1107,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     started(s, "issue-1-r5", "description");
     expect(s.state("description")).toBe("producing");
     expect(s.step()).toEqual([
-      { kind: "cross_door", goal: "ready", door: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
+      { kind: "take_action", goal: "ready", action: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
     ]);
   });
 
@@ -1177,12 +1121,12 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     expect(s.pr!.ready).toBe(true);
   });
 
-  test("no undo before ready's first crossing: a base move under the draft PR", () => {
+  test("no undo before ready is first taken: a base move under the draft PR", () => {
     const s = atReadyApproved();
     s.pushBase();
     s.observe();
     expect(s.state("up-to-date")).toBe("due");
-    expect(s.step().some((a) => a.kind === "cross_door" && a.undo)).toBe(false);
+    expect(s.step().some((a) => a.kind === "take_action" && a.undo)).toBe(false);
   });
 
   test("one undo only: once undone, no second undo while the goals still don't hold", () => {
@@ -1192,25 +1136,25 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     s.exec(s.step()[0]!); // the undo
     expect(s.pr!.ready).toBe(false);
     s.observe();
-    expect(s.step()).toMatchObject([{ kind: "cross_door", goal: "up-to-date", key: "issue-1/up-to-date/2" }]);
+    expect(s.step()).toMatchObject([{ kind: "take_action", goal: "up-to-date", key: "issue-1/up-to-date/2" }]);
   });
 
-  test("a clean base move under a ready PR: draft first, merge, retest, ready crossed again with no question (R20)", () => {
+  test("a clean base move under a ready PR: draft first, merge, retest, ready taken again with no question (R20)", () => {
     const s = atReadyCrossed();
     const from = s.log.length;
     const firstWait = s.entries.findLast((e) => e.kind === "waiting" && e.data.goal === "merged")!;
     s.pushBase();
     s.tick();
-    expect(kinds(s.log.slice(from), "door.requested", "door.finished", "evidence", "waiting")).toEqual([
-      "door.requested issue-1/ready/undo-1",
-      "door.finished issue-1/ready/undo-1 ok",
-      "door.requested issue-1/up-to-date/2",
-      "door.finished issue-1/up-to-date/2 ok",
-      'evidence tests ok {"code":"T2"}',
-      "door.requested issue-1/pr/2", // the head moved to the merge commit
-      "door.finished issue-1/pr/2 ok",
-      "door.requested issue-1/ready/2", // ready-approved still holds: the diff did not change
-      "door.finished issue-1/ready/2 ok",
+    expect(kinds(s.log.slice(from), "action.requested", "action.finished", "evidence", "waiting")).toEqual([
+      "action.requested issue-1/ready/undo-1",
+      "action.finished issue-1/ready/undo-1 ok",
+      "action.requested issue-1/up-to-date/2",
+      "action.finished issue-1/up-to-date/2 ok",
+      'evidence tests ok {"$files":"T2"}',
+      "action.requested issue-1/pr/2", // the head moved to the merge commit
+      "action.finished issue-1/pr/2 ok",
+      "action.requested issue-1/ready/2", // ready-approved still holds: the diff did not change
+      "action.finished issue-1/ready/2 ok",
       "waiting merged for world", // asked anew: the undo closed the wait before it
     ]);
     expect(s.log.slice(from).some((l) => l.includes("waiting ready-approved"))).toBe(false);
@@ -1241,18 +1185,18 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     expect(s.step()[0]).toMatchObject({ kind: "escalate", goal: "merged" });
   });
 
-  test("a policy whose ready is on: code: after a clean base move, the undo, then ready crossed again", () => {
-    const g = withGoals(story(), [{ name: "ready", keyword: "door", target: "mark-ready", on: ["code"], needs: ["ready-approved", "up-to-date", "comments"] }]);
+  test("a policy whose ready has redo-when: code: after a clean base move, the undo, then ready taken again", () => {
+    const g = withGoals(story(), [{ name: "ready", kind: "action", target: "mark-ready", requires: ["ready-approved", "up-to-date", "comments", "code"], redoWhen: ["code"] }]);
     const s = atReadyApproved(g);
     s.approve("ready-approved");
     s.tick();
     const from = s.log.length;
     s.pushBase();
     s.tick();
-    const doors = kinds(s.log.slice(from), "door.finished");
-    expect(doors[0]).toBe("door.finished issue-1/ready/undo-1 ok");
-    expect(doors).toContain("door.finished issue-1/ready/2 ok");
-    expect(doors.filter((l) => l.includes("/undo-"))).toHaveLength(1);
+    const actions = kinds(s.log.slice(from), "action.finished");
+    expect(actions[0]).toBe("action.finished issue-1/ready/undo-1 ok");
+    expect(actions).toContain("action.finished issue-1/ready/2 ok");
+    expect(actions.filter((l) => l.includes("/undo-"))).toHaveLength(1);
     expect(s.state("ready")).toBe("holds");
   });
 
@@ -1260,7 +1204,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     const { s } = conflictAfterReady();
     s.observe();
     expect(s.step()).toEqual([
-      { kind: "cross_door", goal: "ready", door: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
+      { kind: "take_action", goal: "ready", action: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
     ]);
     s.exec(s.step()[0]!); // the undo
     s.exec(s.step()[0]!); // update-branch, failed
@@ -1268,7 +1212,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     expect(s.step()).toMatchObject([{ kind: "plan_run", goal: "code", from: "up-to-date" }]);
   });
 
-  test("undo, the conflict's rework, approval again, ready crossed again, merged closes (the live case)", () => {
+  test("undo, the conflict's rework, approval again, ready taken again, merged closes (the live case)", () => {
     const { s, from } = conflictAfterReady();
     s.tick(); // update-branch fails, undo, the coder merges the base
     s.tick(); // review
@@ -1278,21 +1222,21 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     s.tick();
     s.merge();
     s.tick();
-    expect(kinds(s.log.slice(from), "door.requested", "door.finished", "waiting", "issue.closed", "run.planned")).toEqual([
-      "door.requested issue-1/ready/undo-1",
-      "door.finished issue-1/ready/undo-1 ok",
-      "door.requested issue-1/up-to-date/2",
-      "door.finished issue-1/up-to-date/2 failed",
+    expect(kinds(s.log.slice(from), "action.requested", "action.finished", "waiting", "issue.closed", "run.planned")).toEqual([
+      "action.requested issue-1/ready/undo-1",
+      "action.finished issue-1/ready/undo-1 ok",
+      "action.requested issue-1/up-to-date/2",
+      "action.finished issue-1/up-to-date/2 failed",
       "run.planned issue-1-r5 code from up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
       "run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)",
       "run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)",
-      "door.requested issue-1/pr/2",
-      "door.finished issue-1/pr/2 ok",
-      "door.requested issue-1/up-to-date/3",
-      "door.finished issue-1/up-to-date/3 ok",
+      "action.requested issue-1/pr/2",
+      "action.finished issue-1/pr/2 ok",
+      "action.requested issue-1/up-to-date/3",
+      "action.finished issue-1/up-to-date/3 ok",
       "waiting ready-approved for owner",
-      "door.requested issue-1/ready/2", // crossings count without undos
-      "door.finished issue-1/ready/2 ok",
+      "action.requested issue-1/ready/2", // takings count without undos
+      "action.finished issue-1/ready/2 ok",
       "waiting merged for world", // asked again: the wait before the undo is closed
       "issue.closed merged",
     ]);
@@ -1304,10 +1248,10 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     s.checkOk = (tree) => tree !== "T2"; // the merge's tree fails the tests
     s.pushBase();
     s.tick();
-    expect(kinds(s.log.slice(from), "door.finished", "evidence", "run.planned").slice(0, 4)).toEqual([
-      "door.finished issue-1/ready/undo-1 ok",
-      "door.finished issue-1/up-to-date/2 ok",
-      'evidence tests failed {"code":"T2"}',
+    expect(kinds(s.log.slice(from), "action.finished", "evidence", "run.planned").slice(0, 4)).toEqual([
+      "action.finished issue-1/ready/undo-1 ok",
+      "action.finished issue-1/up-to-date/2 ok",
+      'evidence tests failed {"$files":"T2"}',
       "run.planned issue-1-r5 code from tests: failed (tests failed), rework 1 of 2",
     ]);
     expect(s.pr!.ready).toBe(false);
@@ -1318,29 +1262,29 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     s.comment("c1");
     s.observe();
     expect(s.state("comments")).toBe("failed");
-    expect(s.step()).toMatchObject([{ kind: "cross_door", goal: "ready", key: "issue-1/ready/undo-1", undo: true }]);
+    expect(s.step()).toMatchObject([{ kind: "take_action", goal: "ready", key: "issue-1/ready/undo-1", undo: true }]);
   });
 
-  test("a rework run planned for a goal in the needs closure calls for the undo, even with no failure held", () => {
+  test("a rework run planned for a goal in the requires closure calls for the undo, even with no failure held", () => {
     const s = atReadyCrossed();
     s.add("run.planned", "runtime", { run: "issue-1-r5", goal: "code", reason: "by hand", rework: true });
     expect(s.state("comments")).not.toBe("failed");
-    expect(s.step()[0]).toMatchObject({ kind: "cross_door", goal: "ready", undo: true });
+    expect(s.step()[0]).toMatchObject({ kind: "take_action", goal: "ready", undo: true });
   });
 
-  test("after an undo the goal has no evidence: its needs holding again at the same versions make it due, crossed anew", () => {
+  test("after an undo the goal has no evidence: what it requires holding again at the same versions makes it due, taken anew", () => {
     const s = atReadyCrossed();
     s.comment("c1");
     s.observe(); // comments failed: ready no longer holds
-    expect(names(s.step())).toEqual(["cross_door ready"]);
+    expect(names(s.step())).toEqual(["take_action ready"]);
     s.exec(s.step()[0]!);
     s.resolveComment("c1"); // the world resolves it before any rework ran
     s.observe();
     const st = s.states().get("ready")!;
-    expect(st).toMatchObject({ state: "due", dueReason: "due again after undo", versions: {} });
+    expect(st).toMatchObject({ state: "due", due: { why: "again-after-undo" }, versions: {} });
     expect(st.held).toBeUndefined();
-    expect(s.step().find((a) => a.kind === "cross_door")).toMatchObject({ key: "issue-1/ready/2", door: "mark-ready" });
-    expect(s.step().find((a) => a.kind === "cross_door")).not.toHaveProperty("undo");
+    expect(s.step().find((a) => a.kind === "take_action")).toMatchObject({ key: "issue-1/ready/2", action: "mark-ready" });
+    expect(s.step().find((a) => a.kind === "take_action")).not.toHaveProperty("undo");
   });
 
   test("the merged wait is closed by the undo; once ready holds again it is asked anew, its clock from then", () => {
@@ -1366,36 +1310,36 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     const { s } = conflictAfterReady();
     s.observe();
     s.exec(s.step()[0]!); // the undo
-    s.entries.pop(); // the crash: door.requested undo-1 without door.finished
+    s.entries.pop(); // the crash: action.requested undo-1 without action.finished
     s.log.pop();
     const again = s.step();
-    expect(again.some((a) => a.kind === "cross_door" && a.goal === "ready")).toBe(false);
-    s.add("door.finished", "runtime", { door: "mark-ready", goal: "ready", key: "issue-1/ready/undo-1", ok: true, result: { summary: "PR #1 back to draft" }, replayed: true, versions: {} });
-    expect(s.step().some((a) => a.kind === "cross_door" && a.goal === "ready")).toBe(false);
-    expect(s.step()).toMatchObject([{ kind: "cross_door", goal: "up-to-date", key: "issue-1/up-to-date/2" }]);
+    expect(again.some((a) => a.kind === "take_action" && a.goal === "ready")).toBe(false);
+    s.add("action.finished", "runtime", { action: "mark-ready", goal: "ready", key: "issue-1/ready/undo-1", ok: true, result: { summary: "PR #1 back to draft" }, replayed: true, versions: {} });
+    expect(s.step().some((a) => a.kind === "take_action" && a.goal === "ready")).toBe(false);
+    expect(s.step()).toMatchObject([{ kind: "take_action", goal: "up-to-date", key: "issue-1/up-to-date/2" }]);
   });
 
-  test("an undo is crossed even while an escalation is open", () => {
+  test("an undo is taken even while an escalation is open", () => {
     const s = atReadyCrossed();
     s.add("escalated", "runtime", { reason: "something" });
     s.add("waiting", "runtime", { goal: "escalation", who: "owner", versions: {} });
     expect(s.step()).toEqual([]);
     s.pushBase();
     s.observe();
-    expect(names(s.step())).toEqual(["cross_door ready"]); // up-to-date stale calls for it (R20); update-branch waits for the escalation
+    expect(names(s.step())).toEqual(["take_action ready"]); // up-to-date stale calls for it (R20); update-branch waits for the escalation
   });
 
   test("a failed undo escalates once; approved, the undo is tried again", () => {
     const { s } = conflictAfterReady();
-    s.failDoor.ready = "PR #1 is closed";
+    s.failAction.ready = "PR #1 is closed";
     s.settle();
-    expect(kinds(s.log, "door.finished", "escalated")).toContain("escalated ready: return the PR to draft failed (PR #1 is closed)");
+    expect(kinds(s.log, "action.finished", "escalated")).toContain("escalated ready: return the PR to draft failed (PR #1 is closed)");
     expect(s.step()).toEqual([]);
     s.approve("escalation");
-    expect(s.step()[0]).toMatchObject({ kind: "cross_door", key: "issue-1/ready/undo-2", undo: true });
+    expect(s.step()[0]).toMatchObject({ kind: "take_action", key: "issue-1/ready/undo-2", undo: true });
   });
 
-  test("a door that declares no undo leaves its effect standing (pr, up-to-date)", () => {
+  test("an action that declares no undo leaves its effect standing (pr, up-to-date)", () => {
     const { s, from } = conflictAfterReady();
     s.tick();
     const undos = s.log.slice(from).filter((l) => l.includes("/undo-"));
@@ -1403,13 +1347,9 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
     expect(undos.every((l) => l.includes("issue-1/ready/undo-"))).toBe(true);
   });
 
-  test("off or holding: no undo", () => {
+  test("holding: no undo", () => {
     const s = atReadyCrossed();
     expect(s.step()).toEqual([]);
-    const g = { ...story(), goals: story().goals.map((x) => (x.name === "ready" ? { ...x, if: ["labels(never)"] } : x)) };
-    s.comment("c1");
-    s.observe();
-    expect(step(s.entries, g, s.now).some((a) => a.kind === "cross_door" && a.goal === "ready")).toBe(false);
   });
 });
 
@@ -1420,6 +1360,16 @@ describe("helpers", () => {
     expect(formatDuration(30 * MIN, true)).toBe("30 m");
     expect(formatDuration(3_600_000)).toBe("1h");
     expect(formatDuration(1500)).toBe("1500ms");
+  });
+
+  test("$files is the branch's tree even at an empty diff (update-branch after a base merge left nothing to deliver)", () => {
+    const s = new Sim(story());
+    s.start();
+    s.branch = { diff: null, tree: "T1" };
+    s.observe();
+    const h = readHistory(s.entries);
+    expect(targetVersion("$files", h, () => undefined)).toBe("T1");
+    expect(targetVersion("$change", h, () => undefined)).toBeUndefined();
   });
 
   test("bare drops the seq", () => {

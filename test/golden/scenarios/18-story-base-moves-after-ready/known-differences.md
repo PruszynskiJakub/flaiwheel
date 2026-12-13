@@ -11,5 +11,5 @@ numbered by first appearance in the printed output (SPEC §15): the pushed base 
 ## facts
 
 Asserted: runs spec, code, review, description only (no agent after the base moved); one `waiting` for
-ready-approved (not asked again); three `door.finished` for ready (ready/1, undo-1, ready/2: ready, draft, ready);
+ready-approved (not asked again); three `action.finished` for ready (ready/1, undo-1, ready/2: ready, draft, ready);
 two `evidence tests` (T1, T2); one PR, open.

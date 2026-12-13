@@ -68,7 +68,7 @@ export function issueContext(rt: RepoContext & { clock: Clock }, issue: string):
 }
 
 /**
- * The issue's base commit: the base sha last observed for it (an issue with an `on: base` goal), else the base as
+ * The issue's base commit: the base sha last observed for it (an issue with a goal whose `redo-when:` has `$main`), else the base as
  * the home's clone has it (the remote-tracking ref when fetched, else the local branch).
  */
 export function issueBase(ctx: IssueContext): string {

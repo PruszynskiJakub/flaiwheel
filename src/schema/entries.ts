@@ -28,12 +28,12 @@ export function authorRun(author: Author): string | null {
 /** A goal name, or `escalation` (also a kebab name) where the owner is asked whether to go on. */
 const GoalOrEscalation = Name;
 const FindingId = z.string().regex(/^F[1-9][0-9]*$/, "must be F<n>");
-/** The code's diff a finding was raised or resolved at; empty when the findings goal is not `on:` code. */
+/** The code's diff a finding was raised or resolved at (`$change`); empty when there is none. */
 const FindingDiff = z.string();
 const OneLine = z.string().min(1).regex(/^[^\r\n]*$/, "must be one line");
 const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "must be a sha256 in lower-case hex");
-/** `<issue>/<goal>/<n>` for a crossing, `<issue>/<goal>/undo-<n>` for an undo (SPEC §6, §8). */
-const DoorKey = z.string().regex(new RegExp(`^${ISSUE_SRC}/[a-z][a-z0-9-]*/(undo-)?[1-9][0-9]*$`), "must be <issue>/<goal>/<n> or <issue>/<goal>/undo-<n>");
+/** `<issue>/<goal>/<n>` each time an action is taken, `<issue>/<goal>/undo-<n>` for an undo (SPEC §6, §8). */
+const ActionKey = z.string().regex(new RegExp(`^${ISSUE_SRC}/[a-z][a-z0-9-]*/(undo-)?[1-9][0-9]*$`), "must be <issue>/<goal>/<n> or <issue>/<goal>/undo-<n>");
 
 export const ENTRY_DATA = {
   observed: z.strictObject({ name: Name, key: z.string().min(1), value: Json }),
@@ -72,16 +72,16 @@ export const ENTRY_DATA = {
   /** `time`: past `limits.time`; `closed`: the issue closed while the run was live (rebuild-rulings R18). */
   "run.stopped": z.strictObject({ run: RunId, reason: z.enum(["time", "closed"]) }),
   "run.cost": z.strictObject({ run: RunId, tokens: z.number().int().min(0) }),
-  "door.requested": z.strictObject({
-    door: Name,
+  "action.requested": z.strictObject({
+    action: Name,
     goal: Name,
-    key: DoorKey,
+    key: ActionKey,
     params: z.record(z.string().min(1), Json),
   }),
-  "door.finished": z.strictObject({
-    door: Name,
+  "action.finished": z.strictObject({
+    action: Name,
     goal: Name,
-    key: DoorKey,
+    key: ActionKey,
     ok: z.boolean(),
     result: Json,
     replayed: z.boolean(),
@@ -126,8 +126,8 @@ export const ENTRY_AUTHOR: Record<EntryKind, AuthorKind> = {
   "run.crashed": "runtime",
   "run.stopped": "runtime",
   "run.cost": "runtime",
-  "door.requested": "runtime",
-  "door.finished": "runtime",
+  "action.requested": "runtime",
+  "action.finished": "runtime",
   evidence: "runtime",
   waiting: "runtime",
   escalated: "runtime",
@@ -205,8 +205,8 @@ function crossFieldError(e: Entry): string | null {
     case "decided":
       if (e.data.verdict === "reject" && e.note === undefined) return "a rejection needs a note";
       break;
-    case "door.requested":
-    case "door.finished":
+    case "action.requested":
+    case "action.finished":
       if (!e.data.key.startsWith(`${e.issue}/${e.data.goal}/`)) {
         return `key must be ${e.issue}/${e.data.goal}/<n> or ${e.issue}/${e.data.goal}/undo-<n>`;
       }
