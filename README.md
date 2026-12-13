@@ -69,7 +69,7 @@ flaiwheel watch
 flaiwheel releases itself through the home's `release` policy: open an issue assigned to the owner with the labels
 `flaiwheel`, `release` and `version`, approve the release notes and version it drafts, and merge its PR. The merge
 changes `package.json`'s version on `main`; the `release` workflow (`.github/workflows/release.yml`) then runs
-`test:local` and `test:e2e`, publishes to GitHub Packages and pushes the tag `vX.Y.Z`. Each release is in
+`test:local` and `test:e2e`, publishes to GitHub Packages, pushes the tag `vX.Y.Z` and creates its GitHub Release. Each release is in
 [CHANGELOG.md](CHANGELOG.md). Details, and releasing by hand: [docs/wiki/release.md](docs/wiki/release.md).
 
 ## Development

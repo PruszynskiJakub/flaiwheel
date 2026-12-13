@@ -84,5 +84,8 @@ describe("release workflow", () => {
     expect(e2e).toBeGreaterThan(tagged);
     expect(publish).toBeGreaterThan(e2e);
     expect(push).toBeGreaterThan(publish);
+    const release = wf.indexOf('gh release create "v${VERSION}" --verify-tag');
+    expect(release).toBeGreaterThan(push);
+    expect(wf).toContain("CHANGELOG.md > notes.md");
   });
 });

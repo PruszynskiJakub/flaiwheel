@@ -30,7 +30,9 @@ the `release` workflow publishes and tags once that PR is on `main`.
 5. `tests` (`bun run test:local`), then `pr`: a draft PR with the notes as its body; CI runs `test:local` and
    `test:e2e` on it. `up-to-date` keeps it merged with `main`; `ready` marks it ready.
 6. You merge the PR on GitHub. The `release` workflow sees `package.json` change on `main` with `vX.Y.Z` not yet
-   tagged: it runs `test:local` and `test:e2e`, `npm publish`es, then pushes the annotated tag `vX.Y.Z`. The issue
+   tagged: it runs `test:local` and `test:e2e`, `npm publish`es, pushes the annotated tag `vX.Y.Z`, and creates the
+  GitHub Release `vX.Y.Z` with the version's `CHANGELOG.md` section as its text (GitHub's generated notes when
+  there is none). The issue
    closes when the PR is merged; check the package page (the repo's Packages section) shows the new version.
 
 Versions are semver, `0.x` while v1 settles: a change that breaks a policy, the CLI or the journal bumps the minor
@@ -40,7 +42,7 @@ Versions are semver, `0.x` while v1 settles: a change that breaks a policy, the 
 ## By hand
 
 The workflow also publishes on a pushed `v*` tag that equals `v<package.json version>` (it fails otherwise), and
-pushes no tag then. From a clean, green `main`:
+pushes no tag then; it still creates the GitHub Release. From a clean, green `main`:
 
 ```sh
 # bump "version" in package.json, add the CHANGELOG.md entry

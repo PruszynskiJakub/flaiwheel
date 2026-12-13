@@ -72,3 +72,15 @@ jobs:
         run: |
           git tag -a "v${{ steps.v.outputs.version }}" -m "flaiwheel ${{ steps.v.outputs.version }}"
           git push origin "v${{ steps.v.outputs.version }}"
+      - name: GitHub Release with the CHANGELOG.md entry
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          awk -v v="${VERSION}" 'index($0, "## " v " ") == 1 || $0 == "## " v { f = 1; next } /^## / && f { exit } f' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then
+            gh release create "v${VERSION}" --verify-tag --title "flaiwheel ${VERSION}" --notes-file notes.md
+          else
+            gh release create "v${VERSION}" --verify-tag --title "flaiwheel ${VERSION}" --generate-notes
+          fi
