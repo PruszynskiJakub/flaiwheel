@@ -351,20 +351,23 @@ function nonAgentActions(a: Analysis): Move[] {
 }
 
 /**
- * What calls for an undo (SPEC §7.4, ruling R14): a goal the action requires (or names in `redo-when:`), directly or
- * through others, failed, or a rework run is planned or live for one of them. A goal that is only stale,
- * due or producing does not: a clean base move merges, pushes and retests under a ready PR without a flip.
+ * What calls for an undo (SPEC §7.4, ruling R20): a goal the action requires (or names in `redo-when:`), directly or
+ * through others, stopped holding (due, stale included; producing; blocked; or failed), or a rework run is planned or
+ * live for one of them. A base move under a ready PR is one: the PR goes to draft before the catch-up and the tests.
  */
 function undoCalledFor(a: Analysis, goal: string): boolean {
   const up = a.upstream(goal);
-  for (const n of up) if (a.states.get(n)?.state === "failed") return true;
+  for (const n of up) {
+    const st = a.states.get(n)?.state;
+    if (st !== undefined && st !== "holds") return true;
+  }
   const r = activeRun(a.history);
   return r !== undefined && up.has(r.goal) && (r.rework || r.from !== undefined);
 }
 
 /**
  * Fixed behaviour (SPEC §7.4): an action whose last taking went through and was not undone, and which no longer
- * holds because a goal it requires failed or is being reworked (`undoCalledFor`), has its effect taken back
+ * holds because a goal it requires stopped holding or is being reworked (`undoCalledFor`), has its effect taken back
  * by its module's undo. One per step, in graph order. It goes before an open escalation: it takes an effect back, it
  * doesn't go on.
  */

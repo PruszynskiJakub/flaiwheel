@@ -1,0 +1,21 @@
+{
+  "description": "GOLDENS.md scenario 18, story-base-moves-after-ready: base moves after the PR is marked ready; the PR goes back to draft, catches up, retests and is marked ready again.",
+  "steps": [
+    {"tick":1},
+    {"tick":1},
+    {"owner":["approve","issue-1","spec-approved"]},
+    {"tick":1},
+    {"tick":2},
+    {"owner":["approve","issue-1","ready-approved"]},
+    {"tick":1},
+    {"fact":"waiting-md","contains":["# Waiting on the world","PR #1"],"note":"as story-happy up to waiting merged for world: the PR is ready"},
+    {"world":["push-base","other.txt","x"],"label":"push-base other.txt"},
+    {"tick":1},
+    {"owner":["status","issue-1"]},
+    {"fact":"runs","goals":["spec","code","review","description"],"note":"no agent ran after the base moved"},
+    {"fact":"journal","kind":"waiting","goal":"ready-approved","count":1,"note":"ready-approved was not asked again: a clean catch-up keeps the diff"},
+    {"fact":"journal","kind":"action.finished","goal":"ready","count":3,"note":"the PR went ready, back to draft (undo-1), then ready again"},
+    {"fact":"journal","kind":"evidence","goal":"tests","count":2,"note":"tests ran at T1 and at T2"},
+    {"fact":"prs","count":1,"states":["open"],"note":"one PR"}
+  ]
+}

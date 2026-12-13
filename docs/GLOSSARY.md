@@ -42,7 +42,7 @@ A goal also says what it **requires** (the goals that must hold first: `requires
 | **stale** | Evidence made at versions that are no longer current ("the tree is `t2` now"): the goal must be done again. Which versions count is the goal's `redo-when:`. |
 | **check** | A command from the home's `repo.yaml` `checks:`, and the goal that runs it (`run: tests`). |
 | **setup** | The one command from the home's `repo.yaml` `setup:` (installing dependencies, say) that flaiwheel runs in a tree before anything else runs there: before every check and every run. |
-| **action** | Something flaiwheel does outside, by an `act:` goal; written to the journal before and after, under a key. An action may also have an undo: `mark-ready` puts the PR back to draft when something `ready` requires fails (say the base no longer merges cleanly, or the tests go red). A base that merges cleanly leaves the PR ready. |
+| **action** | Something flaiwheel does outside, by an `act:` goal; written to the journal before and after, under a key. An action may also have an undo: `mark-ready` puts the PR back to draft when something `ready` requires stops holding: it went stale (say the base moved), is being made again (the tests running), or failed (the base no longer merges cleanly, the tests go red). Once all of it holds again, the PR is marked ready again. |
 | **receipt** | What an action leaves to show it happened: the pushed commit, the PR, the comment. |
 | **wait** | A goal the world makes true (`wait-for:`): flaiwheel watches for it, a PR merged or its comments resolved. |
 | **approval** | A goal you make true (`ask: $owner`), with `flaiwheel approve` (or `reject`, with a note). |
