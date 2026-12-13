@@ -23,6 +23,7 @@ export type RefusalCode =
   | "starts"
   | "done"
   | "unknown-goal"
+  | "missing-dollar"
   | "unknown-action"
   | "unknown-wait"
   | "unknown-check"

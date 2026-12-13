@@ -2,7 +2,7 @@
 
 Everything known about flaiwheel lives in this repo. Read in this order.
 
-New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the five kinds of goal (AI goal, check, action, wait, approval), and every other word SPEC uses, in plain language.
+New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the five kinds of goal (AI goal, check, action, wait, approval), and every other word SPEC uses, in plain language. To write a policy, read [../POLICIES.md](../POLICIES.md): the grammar, each `$` word, the `redo-when` rules and recipes.
 
 ## The contract
 

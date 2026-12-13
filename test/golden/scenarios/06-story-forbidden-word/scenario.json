@@ -1,6 +1,6 @@
 {
   "description": "GOLDENS.md scenario 6, story-forbidden-word: a forbidden word fails pr, rework of code, clean PR.",
-  "policies": {"story.yaml": {"copy": "story", "replace": {"  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }": "  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [INTERNAL-ONLY] } }"}}},
+  "policies": {"story.yaml": {"copy": "story", "replace": {"  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }": "  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [INTERNAL-ONLY] } }"}}},
   "steps": [
     {"tick": 1},
     {"owner": ["approve", "issue-1", "spec-approved"]},

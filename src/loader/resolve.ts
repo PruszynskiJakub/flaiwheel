@@ -38,7 +38,13 @@ export function goalFromFile(name: string, g: PolicyGoal, label: string, policy:
   const verb = VERBS.find((k) => g[k] !== undefined)!;
   const kind = KIND_OF_VERB[verb];
   const refuse = (code: Refusal["code"], what: string) => refusals.push({ code, policy, goal: name, file: label, message: `${policy}: goal ${name} (${label}): ${what}` });
-  const out: WorkGoal = { name, kind, target: kind === "ai" ? (g.by ?? "") : String(g[verb]), requires: [...(g.requires ?? [])] };
+  let target = kind === "ai" ? (g.by ?? "") : String(g[verb]);
+  if (kind === "action" || kind === "wait") {
+    // flaiwheel's actions and waits are its words: written with a $ (`act: $open-pr`), held without it
+    if (target.startsWith("$")) target = target.slice(1);
+    else refuse("missing-dollar", `${verb}: ${target} is flaiwheel's word and takes a $: write ${verb}: $${target}`);
+  }
+  const out: WorkGoal = { name, kind, target, requires: [...(g.requires ?? [])] };
   if (kind === "ai") {
     out.make = makeOf(g.make!, refuse);
     if (g.by === undefined) refuse("by", "make: needs by: <executor> (who makes it)");

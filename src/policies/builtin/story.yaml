@@ -7,11 +7,11 @@ goals:
   tests:          { run: tests, requires: [code], if-fails: code }
   review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
   description:    { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
-  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
-  up-to-date:     { act: update-branch, requires: [pr], if-fails: code }
-  comments:       { wait-for: pr-comments-resolved, requires: [pr], if-fails: code }
+  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+  up-to-date:     { act: $update-branch, requires: [pr], if-fails: code }
+  comments:       { wait-for: $pr-comments-resolved, requires: [pr], if-fails: code }
   ready-approved: { ask: $owner, requires: [pr], redo-when: $change }
-  ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }
-  merged:         { wait-for: pr-merged, requires: [ready] }
+  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments] }
+  merged:         { wait-for: $pr-merged, requires: [ready] }
 done: [merged]
 limits: { rework: 2, time: 60m, wait: 3d }

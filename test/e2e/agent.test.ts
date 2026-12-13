@@ -29,7 +29,7 @@ const SECOND_REVIEW = copyText("story", readBuiltin("story"), flaiwheelVersion()
     "skills: [flaiwheel-review] }\n",
     "skills: [flaiwheel-review] }\n  second-review:  { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }\n",
   )
-  .replace("{ act: open-pr, requires: [description], redo-when", "{ act: open-pr, requires: [description, second-review], redo-when");
+  .replace("{ act: $open-pr, requires: [description], redo-when", "{ act: $open-pr, requires: [description, second-review], redo-when");
 const FINDINGS_SHAPE = '{ "raised": [{ "title", "blocking" }], "resolved": ["<fid>"] }';
 
 /** Ticks and approvals of GOLDENS 1 up to `waiting ready-approved` (issue-1:29). */

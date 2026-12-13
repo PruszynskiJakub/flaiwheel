@@ -80,7 +80,7 @@ describe("policy check: a copy whose built-in changed", () => {
       "+++ .flaiwheel/policies/triage.yaml",
       "@@ -4,4 +4,4 @@",
       "   answer:  { make: comment.md, by: writer }",
-      "   comment: { act: comment, requires: [answer], redo-when: answer }",
+      "   comment: { act: $comment, requires: [answer], redo-when: answer }",
       " done: [comment]",
       "-limits: { rework: 0, time: 30m }",
       "+limits: { rework: 0, time: 20m }",

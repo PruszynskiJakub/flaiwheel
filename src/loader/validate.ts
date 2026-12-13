@@ -49,10 +49,10 @@ export function validateWork(work: Work, ctx: ValidateContext): { refusals: Refu
   for (const g of work.goals.values()) {
     // the thing the verb names
     if (g.kind === "action" && !ACTIONS[g.target]) {
-      refuse("unknown-action", g, `unknown action ${g.target} (actions: ${Object.keys(ACTIONS).join(", ")})`);
+      refuse("unknown-action", g, `unknown action $${g.target} (actions: ${Object.keys(ACTIONS).map((k) => `$${k}`).join(", ")})`);
     }
     if (g.kind === "wait" && !WAITS[g.target]) {
-      refuse("unknown-wait", g, `unknown wait ${g.target} (waits: ${Object.keys(WAITS).join(", ")})`);
+      refuse("unknown-wait", g, `unknown wait $${g.target} (waits: ${Object.keys(WAITS).map((k) => `$${k}`).join(", ")})`);
     }
     if (g.kind === "check" && !ctx.checks.includes(g.target)) {
       refuse("unknown-check", g, `unknown check ${g.target} (repo.yaml checks: ${ctx.checks.join(", ") || "none"})`);

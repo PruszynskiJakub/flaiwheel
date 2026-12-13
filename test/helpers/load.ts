@@ -60,8 +60,8 @@ export const HOME_STORY_MIGRATIONS = copyText("story", readBuiltin("story"), fla
   migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: "the owner reads the story's database migrations, if any, before the PR is marked ready" }\n`,
   )
   .replace(
-    "  ready:          { act: mark-ready, requires: [ready-approved, up-to-date, comments] }",
-    "  ready:              { act: mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }",
+    "  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments] }",
+    "  ready:              { act: $mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }",
   );
 
 export interface LoadOpts {
