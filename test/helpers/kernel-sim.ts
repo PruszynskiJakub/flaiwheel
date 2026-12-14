@@ -111,6 +111,8 @@ export interface Pr {
   ready: boolean;
   comments: string[];
   tree: string;
+  /** CI runs at the branch's current head (`pr-ci-passed`); none until set. */
+  ci?: { name: string; state: "pending" | "passed" | "failed"; url?: string; log?: string }[];
 }
 
 export class Sim {
@@ -236,7 +238,12 @@ export class Sim {
       const st = states.get(g.name)?.state;
       if (st === "blocked") continue;
       const o = WAITS[g.target]!;
-      const value: Json = o.watch === "pr-comments" ? { open: [...this.pr.comments] } : this.pr.state;
+      const value: Json =
+        o.watch === "pr-comments"
+          ? { open: [...this.pr.comments] }
+          : o.watch === "pr-ci"
+            ? { head: this.branch?.head ?? "", runs: (this.pr.ci ?? []).map((r) => ({ ...r })) }
+            : this.pr.state;
       this.observeIfChanged(o.watch, String(this.pr.number), value);
     }
   }

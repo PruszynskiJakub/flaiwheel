@@ -7,7 +7,7 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 ## The contract
 
 - [../SPEC.md](../SPEC.md): the v1 specification. It wins over code.
-- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 17 scenarios on paper, played by `test/golden/` ([README](../../test/golden/README.md)).
+- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 19 scenarios on paper, played by `test/golden/` ([README](../../test/golden/README.md)).
 - [../../NOTES.md](../../NOTES.md): what the code still lacks against the SPEC, readings taken while building, live-run lessons, open spec questions.
 
 ## Decisions
@@ -18,6 +18,7 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 - [decisions/runs-skills-briefs.md](decisions/runs-skills-briefs.md): briefs by reference, skills as hints, hooks, one tool policy at the harness (never a shell parse), runs as the user.
 - [decisions/pr-body.md](decisions/pr-body.md): the `description` goal (in `story` and `hotfix`) writes `pr.md`, the PR body.
 - [decisions/limits-rework-and-time-only.md](decisions/limits-rework-and-time-only.md): limits are rework, time and wait; no token or cost limit.
+- [decisions/ci-wait.md](decisions/ci-wait.md): C1–C8 (2026-12-14), CI as a wait: `wait-for: $pr-ci-passed` on the PR's head commit, polled; no runs is pending; a failed run reworks with its log tail; a home adds it by `policy copy`.
 - [decisions/setup.md](decisions/setup.md): R19, a home's `setup:` command runs in every tree flaiwheel prepares (each check's checkout, each run's copy or worktree) before anything runs in it; a failure before a run is said in the brief, before a check fails it.
 - [decisions/rebuild-rulings.md](decisions/rebuild-rulings.md): the rulings the SPEC v1 rebuild and its first live run raised (a done goal closes on its own evidence, `init`'s output, the scripted harness's count, GOLDENS 7's script, which question an answer answers, several files' hash, back to draft when a goal `ready` stands on fails (not on a clean base move), `update-branch` over unpushed commits; GitHub tracker and forge through `gh`, issues assigned to the owner, review threads as PR comments and their position, the release on GitHub Packages; triage leaves the issue alone, cleanup of worktrees and branches after a merge; an issue that leaves the tracker's list closes withdrawn).
 

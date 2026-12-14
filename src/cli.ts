@@ -33,8 +33,8 @@ owner:  init [--github <owner/name>] | tick | watch [--interval <ms>] [--max-tic
         policy explain <policy> | policy match <issue> | policy check | policy copy <name> [--as <new>]
         policy migrate <issue>
 agent:  brief | status | why <goal> | check <name> | question <question> | end ok|waiting|stuck [--note <text>]
-world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>
-        (local forge only)
+world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | ci <pr> <name> pending|passed|failed
+        push-base <file> <content> (local forge only)
 `;
 
 function emit(fd: 1 | 2, lines: string[]): void {

@@ -22,7 +22,7 @@ describe("registries", () => {
   test("hold exactly the v1 entries (SPEC §5)", () => {
     expect(Object.keys(STARTS)).toEqual(["issue"]);
     expect(Object.keys(ACTIONS)).toEqual(["open-pr", "update-branch", "mark-ready", "comment"]);
-    expect(Object.keys(WAITS)).toEqual(["pr-merged", "pr-comments-resolved"]);
+    expect(Object.keys(WAITS)).toEqual(["pr-merged", "pr-comments-resolved", "pr-ci-passed"]);
     expect(Object.keys(DELIVERED)).toEqual(["$code", "$findings", "files"]);
   });
 
@@ -131,6 +131,23 @@ describe("wait entries (SPEC §5)", () => {
     expect(o.state({ open: [] })).toBe("holds");
     expect(o.watch).toBe("pr-comments");
     expect(o.describe("1", { open: ["c1"] })).toBe("1 open: c1");
+  });
+
+  test("pr-ci-passed: failed once any run failed, else pending while none or any pending, else holds (C2, C4)", () => {
+    const o = WAITS["pr-ci-passed"]!;
+    const head = "0123456789abcdef0123456789abcdef01234567";
+    const v = (...runs: [string, string][]) => ({ head, runs: runs.map(([name, state]) => ({ name, state })) });
+    expect(o.watch).toBe("pr-ci");
+    expect(o.state(v())).toBe("pending");
+    expect(o.state(v(["e2e", "pending"], ["lint", "passed"]))).toBe("pending");
+    expect(o.state(v(["e2e", "failed"], ["lint", "pending"]))).toBe("failed");
+    expect(o.state(v(["e2e", "passed"], ["lint", "passed"]))).toBe("holds");
+    expect(o.describe("1", v())).toBe("PR #1 at 0123456789ab: no CI yet");
+    expect(o.describe("1", v(["e2e", "failed"], ["lint", "pending"]))).toBe("PR #1 at 0123456789ab: e2e failed");
+    expect(o.describe("1", v(["e2e", "pending"], ["lint", "passed"]))).toBe("PR #1 at 0123456789ab: e2e pending");
+    expect(o.describe("1", v(["e2e", "passed"], ["lint", "passed"]))).toBe("PR #1 at 0123456789ab: 2 passed");
+    expect(o.state({ head, runs: [{ name: "e2e", state: "failed", url: "https://ci/1", log: "/state/ci/issue-1/x.log" }] })).toBe("failed");
+    expect(() => o.state({ head, runs: [{ name: "e2e", state: "green" }] })).toThrow();
   });
 });
 

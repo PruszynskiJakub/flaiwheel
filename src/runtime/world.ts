@@ -3,12 +3,13 @@
  * journal. The runtime's world reads see the change on the next tick and write it as `world`. On a home whose forge
  * is github they are refused (exit 3, nothing done): there the world is GitHub (ruling R12).
  */
+import { LocalForge } from "../adapters/forge-local.ts";
 import type { RepoContext } from "./context.ts";
 import { failed, ok, refused, type CommandResult } from "./owner.ts";
 
 export const WORLD_ON_GITHUB = "refused: world commands are for the local forge; on GitHub the world is GitHub";
 
-export const WORLD_USAGE = "usage: flaiwheel world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | push-base <file> <content>";
+export const WORLD_USAGE = "usage: flaiwheel world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | ci <pr> <name> pending|passed|failed | push-base <file> <content>";
 
 function prNumber(arg: string | undefined): number | undefined {
   return arg && /^[1-9][0-9]*$/.test(arg) ? Number(arg) : undefined;
@@ -37,6 +38,18 @@ export function worldCommand(ctx: RepoContext, args: string[]): CommandResult {
         if (n === undefined || rest.length !== 1) break;
         ctx.forge.resolve(n, rest[0]!);
         return ok(`resolved ${rest[0]} on PR #${n}`);
+      }
+      case "ci": {
+        // a CI result at the PR branch's current head on the remote (ruling C8); a push leaves the new head with none
+        const n = prNumber(a);
+        const [name, state] = rest;
+        if (n === undefined || rest.length !== 2 || !name || (state !== "pending" && state !== "passed" && state !== "failed")) break;
+        if (!(ctx.forge instanceof LocalForge)) return refused(WORLD_ON_GITHUB);
+        const pr = ctx.forge.get(n);
+        const head = ctx.remote.head(pr.branch);
+        if (!head) return failed(`PR #${n}'s branch ${pr.branch} is not on the remote`);
+        ctx.forge.recordCi(n, { head, name, state });
+        return ok(`ci ${name} ${state} on PR #${n} at ${head.slice(0, 12)}`);
       }
       case "push-base": {
         if (!a || rest.length !== 1) break;

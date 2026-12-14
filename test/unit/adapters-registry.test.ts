@@ -7,7 +7,7 @@ import { FORGES, forgeOf, repoAdapters, trackerOf, TRACKERS } from "../../src/ad
 import { FORGE_KINDS, RepoFile, TRACKER_KINDS } from "../../src/schema/index.ts";
 
 const TRACKER_METHODS = ["list", "read", "get", "comment"];
-const FORGE_METHODS = ["read", "forIssue", "open", "addKey", "markReady", "merge", "comment", "resolve"];
+const FORGE_METHODS = ["read", "forIssue", "open", "addKey", "markReady", "merge", "comment", "resolve", "ci", "ciHead", "ciLog"];
 const REMOTE_METHODS = ["trackingRef", "fetch", "fetchBase", "head", "pushCommit", "contains", "commitOnBase"];
 
 const site = { repo: "/nowhere/repo", state: "/nowhere/state" };

@@ -24,6 +24,7 @@ A word with a `$` is **flaiwheel's**; a bare word is **yours** (a file, a goal, 
 | `$comment` | `act:` | post one comment on the issue |
 | `$pr-merged` | `wait-for:` | the PR is merged |
 | `$pr-comments-resolved` | `wait-for:` | every review comment on the PR is resolved |
+| `$pr-ci-passed` | `wait-for:` | every CI run on the PR's head commit passed (none yet: still waiting) |
 | `$change` | `redo-when:` | the code's change (its diff) changed; a clean merge of main doesn't count |
 | `$files` | `redo-when:` | the code's files changed, a merge of main included |
 | `$main` | `redo-when:` | main moved |
@@ -132,6 +133,15 @@ You are asked after the tests, review and PR body hold (people last), and again 
   lint:   { run: lint, requires: [code], if-fails: code }
   review: { make: $findings, by: reviewer, requires: [tests, lint], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
 ```
+
+**Wait for CI before the PR goes ready**: add the wait and make `ready` require it.
+
+```yaml
+  ci:    { wait-for: $pr-ci-passed, requires: [pr], if-fails: code }
+  ready: { act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }
+```
+
+A failed run sends the code back with its log tail. A ready PR whose CI goes red returns to draft. Your CI must run on draft PRs: until a run reports on the PR's head, flaiwheel keeps waiting.
 
 **Use another AI for the code**: add an executor under `repo.yaml`'s `executors:` (`opus-coder: { harness: claude, model: opus }`) and change `by:`:
 

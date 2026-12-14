@@ -34,6 +34,21 @@ export const ForgeComment = z.strictObject({
 });
 export type ForgeComment = z.infer<typeof ForgeComment>;
 
+/**
+ * A CI result the forge knows for a PR (`pr-ci-passed`, ruling C1–C8), tagged with the commit it ran on. On GitHub: a
+ * check run or a commit status of the PR head's `statusCheckRollup`; on the local forge: one `world ci` recorded.
+ */
+export const ForgeCiRun = z.strictObject({
+  /** The commit sha it ran on. */
+  head: z.string().min(1),
+  name: z.string().min(1),
+  state: z.enum(["pending", "passed", "failed"]),
+  url: z.string().min(1).optional(),
+  /** A GitHub Actions job id, for its failed log (`ciLog`). */
+  job: z.string().min(1).optional(),
+});
+export type ForgeCiRun = z.infer<typeof ForgeCiRun>;
+
 export const ForgePr = z.strictObject({
   number: z.number().int().positive(),
   issue: z.string().min(1),
@@ -46,6 +61,8 @@ export const ForgePr = z.strictObject({
   labels: z.array(z.string().min(1)),
   comments: z.array(ForgeComment),
   keys: z.array(z.string().min(1)),
+  /** The local forge's CI results by head commit (`world ci`); absent on a PR that has none, and on GitHub. */
+  ci: z.array(ForgeCiRun).optional(),
 });
 export type ForgePr = z.infer<typeof ForgePr>;
 
@@ -77,4 +94,13 @@ export interface Forge {
   /** Add a comment (the world's side); returns it with its id. */
   comment(n: number, text: string, author?: string): ForgeComment;
   resolve(n: number, id: string): ForgePr;
+  /** The CI results the forge knows for PR n, each tagged with the commit it ran on (`pr-ci-passed`); none for no PR. */
+  ci(n: number): ForgeCiRun[];
+  /**
+   * PR n's head commit when the forge reads it with the PR's CI (GitHub); undefined when it keeps none (the local
+   * forge, whose PR head is its branch on the remote) or for no PR.
+   */
+  ciHead(n: number): string | undefined;
+  /** The failed log text of a run (a GitHub Actions job's `--log-failed`); undefined when there is none. */
+  ciLog(n: number, run: ForgeCiRun): string | undefined;
 }

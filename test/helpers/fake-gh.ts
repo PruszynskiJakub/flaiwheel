@@ -46,6 +46,25 @@ export interface FakeThread {
   isOutdated?: boolean;
 }
 
+/**
+ * A CI result on a PR's head commit, as GitHub's `statusCheckRollup` gives it (CI_NODE in src/adapters/forge-github.ts):
+ * a check run (`workflowRun`: the GitHub Actions run it belongs to, its `databaseId` then the job id) or a commit status.
+ */
+export type FakeCiContext =
+  | {
+      __typename: "CheckRun";
+      name: string;
+      status: string;
+      conclusion?: string | null;
+      detailsUrl?: string | null;
+      databaseId?: number;
+      workflowRun?: number | null;
+      /** The workflow's name and the run's event (a re-run keeps both). */
+      workflow?: string;
+      event?: string;
+    }
+  | { __typename: "StatusContext"; context: string; state: string; targetUrl?: string | null };
+
 export interface FakePr {
   number: number;
   title: string;
@@ -59,6 +78,10 @@ export interface FakePr {
   threads: FakeThread[];
   /** Conversation comments (ignored by flaiwheel). */
   comments: FakeComment[];
+  /** The head commit's sha (none: the PR shows no commit). */
+  headOid?: string;
+  /** The head commit's CI results (none or empty: its `statusCheckRollup` is null). */
+  ci?: FakeCiContext[];
 }
 
 export interface FakeFailure {
@@ -80,6 +103,15 @@ export interface FakeGhState {
   failures: FakeFailure[];
   /** Review threads per page in the GraphQL answers that page them (GitHub's `first: 100`; set lower to test paging). */
   threadsPerPage?: number;
+  /** CI results per page in the GraphQL answers that page them (GitHub's `first: 100`; set lower to test paging). */
+  ciPerPage?: number;
+  /**
+   * A job's log by job id: `gh run view --job <id> --log-failed` and `gh api repos/<repo>/actions/jobs/<id>/logs` give
+   * it; a job not here fails like gh does for a missing job.
+   */
+  jobLogs?: Record<string, string>;
+  /** Job ids whose workflow run is still in progress: `gh run view --log-failed` refuses them, as gh does. */
+  runsInProgress?: string[];
 }
 
 export interface FakeGhCall {
@@ -193,8 +225,8 @@ export interface FakeResult {
 export type FakeHandler = (args: FakeArgs, state: FakeGhState) => FakeResult;
 
 /** Flags that take no value. */
-const BOOL_FLAGS = new Set(["--draft", "--undo", "--web", "--paginate", "--include", "--silent"]);
-const ALIASES: Record<string, string> = { "-R": "--repo", "-b": "--body", "-t": "--title", "-B": "--base", "-H": "--head", "-q": "--jq", "-L": "--limit", "-s": "--state", "-a": "--assignee", "-F": "-F", "-f": "-f" };
+const BOOL_FLAGS = new Set(["--draft", "--undo", "--web", "--paginate", "--include", "--silent", "--log", "--log-failed", "--exit-status", "--verbose"]);
+const ALIASES: Record<string, string> = { "-j": "--job", "-v": "--verbose", "-R": "--repo", "-b": "--body", "-t": "--title", "-B": "--base", "-H": "--head", "-q": "--jq", "-L": "--limit", "-s": "--state", "-a": "--assignee", "-F": "-F", "-f": "-f" };
 
 export function parseFakeArgs(argv: string[], input: string): FakeArgs {
   const positional: string[] = [];
@@ -347,6 +379,33 @@ function threadPage(s: FakeGhState, p: FakePr, after: unknown) {
   return { pageInfo: { hasNextPage: next, endCursor: next ? String(from + per) : null }, nodes };
 }
 
+/** A CI result as the rollup's `contexts` nodes give it. */
+function ciNode(c: FakeCiContext): Record<string, unknown> {
+  if (c.__typename === "StatusContext") return { __typename: c.__typename, context: c.context, state: c.state, targetUrl: c.targetUrl ?? null };
+  return {
+    __typename: c.__typename,
+    name: c.name,
+    status: c.status,
+    conclusion: c.conclusion ?? null,
+    detailsUrl: c.detailsUrl ?? null,
+    databaseId: c.databaseId ?? null,
+    checkSuite: {
+      workflowRun: c.workflowRun != null ? { databaseId: c.workflowRun, event: c.event ?? "pull_request", workflow: { name: c.workflow ?? "ci" } } : null,
+    },
+  };
+}
+
+/** A PR's last commit with its CI (CI_NODE in src/adapters/forge-github.ts): `commits(last: 1)`, a page of results from `after`. */
+const commitsNode = (s: FakeGhState, p: FakePr, after?: unknown) => {
+  if (!p.headOid) return { nodes: [] };
+  if (!p.ci?.length) return { nodes: [{ commit: { oid: p.headOid, statusCheckRollup: null } }] };
+  const per = s.ciPerPage ?? 100;
+  const from = after === undefined || after === null ? 0 : Number(after);
+  const next = from + per < p.ci.length;
+  const contexts = { pageInfo: { hasNextPage: next, endCursor: next ? String(from + per) : null }, nodes: p.ci.slice(from, from + per).map(ciNode) };
+  return { nodes: [{ commit: { oid: p.headOid, statusCheckRollup: { contexts } } }] };
+};
+
 /** A PR as the GraphQL queries ask for it (PR_NODE in src/adapters/forge-github.ts). */
 const prNode = (s: FakeGhState, p: FakePr) => ({
   number: p.number,
@@ -358,6 +417,7 @@ const prNode = (s: FakeGhState, p: FakePr) => ({
   baseRefName: p.baseRefName,
   labels: { nodes: p.labels.map((name) => ({ name })) },
   reviewThreads: threadPage(s, p, undefined),
+  commits: commitsNode(s, p),
 });
 
 const isResult = (v: unknown): v is FakeResult => typeof v === "object" && v !== null && ("code" in v || "stderr" in v) && !("number" in v);
@@ -422,6 +482,33 @@ export const GRAPHQL_HANDLERS: { match: RegExp; handle: (vars: Map<string, unkno
       if (!p) return gqlError(`Could not resolve to a PullRequest with the number of ${String(vars.get("number"))}.`);
       const nodes = p.threads.map((t) => ({ id: t.id, isResolved: t.isResolved, comments: { nodes: t.comments.map(comment) } }));
       return ok({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } } });
+    },
+  },
+  {
+    // a PR's head CI alone: repository(owner, name) { pullRequest(number) { commits(last: 1) { … statusCheckRollup … } } }
+    match: /statusCheckRollup/,
+    handle(vars, s) {
+      const repo = `${String(vars.get("owner"))}/${String(vars.get("name"))}`;
+      if (repo !== s.repo) return gqlError(`Could not resolve to a Repository with the name '${repo}'.`);
+      const p = s.prs.find((x) => x.number === vars.get("number"));
+      if (!p) return gqlError(`Could not resolve to a PullRequest with the number of ${String(vars.get("number"))}.`);
+      return ok({ data: { repository: { pullRequest: { commits: commitsNode(s, p, vars.get("after")) } } } });
+    },
+  },
+];
+
+/** `gh api <path>` calls other than `api user` and `api graphql`, by their path. */
+export const API_PATHS: { match: RegExp; handle: FakeHandler }[] = [
+  {
+    // a job's whole log: repos/<repo>/actions/jobs/<id>/logs
+    match: /^repos\/[^/]+\/[^/]+\/actions\/jobs\/[0-9]+\/logs$/,
+    handle(a, s) {
+      const path = a.positional[1]!;
+      const repo = path.split("/").slice(1, 3).join("/");
+      const job = path.split("/")[5]!;
+      const log = repo === s.repo ? s.jobLogs?.[job] : undefined;
+      if (log === undefined) return fail(`HTTP 404: Not Found (https://api.github.com/${path})`);
+      return { stdout: log };
     },
   },
 ];
@@ -514,6 +601,15 @@ export const HANDLERS: Record<string, FakeHandler> = {
     return text(`https://github.com/${s.repo}/pull/${p.number}`);
   },
 
+  "run view": (a, s) => {
+    const job = flag(a, "--job");
+    if (job === undefined || !a.flags.has("--log-failed")) return fail("fake gh: run view needs --job and --log-failed");
+    const log = s.jobLogs?.[job];
+    if (log === undefined) return fail(`HTTP 404: Not Found (https://api.github.com/repos/${s.repo}/actions/jobs/${job})`);
+    if (s.runsInProgress?.includes(job)) return fail(`run ${job} is still in progress; logs will be available when it is complete`);
+    return { stdout: log };
+  },
+
   "pr ready": (a, s) => {
     const p = prOf(s, a, 2);
     if (isResult(p)) return p;
@@ -538,7 +634,7 @@ export async function runFakeGh(argv: string[], dir: string): Promise<number> {
     try {
       const a = parseFakeArgs(argv, input);
       const name = a.positional.slice(0, 2).join(" ");
-      const h = HANDLERS[name];
+      const h = HANDLERS[name] ?? API_PATHS.find((x) => a.positional[0] === "api" && x.match.test(a.positional[1] ?? ""))?.handle;
       r = h ? (checkRepo(a, s) ?? h(a, s)) : fail(`fake gh: no handler for "${name}" (${joined})`);
       if (!r.code) writeFileSync(stateFile, JSON.stringify(s, null, 2));
     } catch (err) {

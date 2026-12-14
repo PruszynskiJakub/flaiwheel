@@ -9,6 +9,11 @@
  * conversation comments are not read. Merging, commenting and resolving are the world's side,
  * which on GitHub is a person on GitHub: those methods throw (and `flaiwheel world` refuses before reaching them).
  *
+ * CI (SPEC §8.2 "CI.", rulings C1–C8) is the head commit's `statusCheckRollup`, read in the same query: each check
+ * run and each commit status, tagged with the commit it ran on, paged past 100, a re-run counted once. A GitHub Actions
+ * job's failed log is `gh run view --job <id> --log-failed`, or its whole log while its workflow run is still in
+ * progress, asked only for a failed run (the reader keeps it in the state).
+ *
  * Reads are cached per instance (the runtime builds the adapters afresh each tick, src/runtime/repo.ts), and the
  * forge's own writes update or drop what they change, so a tick never reads its own writes stale. Reads are batched:
  * the first `forIssue` of an instance reads the PRs of every issue open in the state (a journal without
@@ -17,7 +22,7 @@
  */
 import { readFileSync } from "node:fs";
 import { statePaths } from "../util/fs.ts";
-import { ForgeComment, ForgePr, type Forge, type NewPr } from "./forge.ts";
+import { ForgeCiRun, ForgeComment, ForgePr, type Forge, type NewPr } from "./forge.ts";
 import { GhError, type Gh } from "./gh.ts";
 import { knownIssuesIn } from "./journals.ts";
 
@@ -30,12 +35,23 @@ const LIST_LIMIT = 100;
 /** A review thread as read (ruling R15): its position, whether outdated, and its comments, the first and the replies. */
 const THREAD_NODE = "id isResolved isOutdated path line originalLine comments(first: 30) { nodes { author { login } body } }";
 
-/** A PR as read, with its first 100 review threads; more are paged with `THREADS_QUERY`. */
-const PR_NODE = `number title body state isDraft headRefName baseRefName labels(first: 100) { nodes { name } } reviewThreads(first: 100) { pageInfo { hasNextPage endCursor } nodes { ${THREAD_NODE} } }`;
+/**
+ * The head commit's CI (SPEC §8.2 "CI."): its sha and 100 results of its `statusCheckRollup` (null when the commit has
+ * none), each a check run or a commit status, from `after` on (more are paged with `CI_PAGE_QUERY`). A check run's
+ * `databaseId` is its GitHub Actions job id when its check suite belongs to a workflow run; a re-run gets a larger one.
+ */
+const ciNode = (after: string) =>
+  `commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100${after}) { pageInfo { hasNextPage endCursor } nodes { __typename ` +
+  "... on CheckRun { name status conclusion detailsUrl databaseId checkSuite { workflowRun { databaseId event workflow { name } } } } " +
+  "... on StatusContext { context state targetUrl } } } } } } }";
+const CI_NODE = ciNode("");
+
+/** A PR as read, with its first 100 review threads (more are paged with `THREADS_QUERY`) and its head's CI. */
+const PR_NODE = `number title body state isDraft headRefName baseRefName labels(first: 100) { nodes { name } } reviewThreads(first: 100) { pageInfo { hasNextPage endCursor } nodes { ${THREAD_NODE} } } ${CI_NODE}`;
 
 /**
  * How many head branches one query asks about: one alias each. 25 aliases x 3 PRs x (100 labels + 100 threads x 30
- * comments) stays under GitHub's 500,000-node limit per query.
+ * comments + 1 head commit x 100 CI results) stays under GitHub's 500,000-node limit per query (about 240,000).
  */
 export const BRANCHES_PER_QUERY = 25;
 /** The newest PRs of a head branch the batched query reads; when all are closed and there are more, the fallback lists them all. */
@@ -56,6 +72,12 @@ export function branchesQuery(branches: readonly string[]): string {
 
 /** One PR by number, with its review threads. */
 const PR_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${PR_NODE} } } }`;
+
+/** One PR's head CI alone, for a PR this instance knows without it (opened here, or listed by `gh pr list`). */
+const CI_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${CI_NODE} } } }`;
+
+/** A PR head's CI results from a cursor on (past the first 100 a PR query gives). */
+const CI_PAGE_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { ${ciNode(", after: $after")} } } }`;
 
 /** A PR's review threads from a cursor on (past the first 100 a PR query gives). */
 const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
@@ -96,6 +118,26 @@ interface GhThreadPage {
   nodes: GhThread[];
 }
 
+/** One result of a commit's `statusCheckRollup`: a check run or a commit status. */
+export type GqlCiContext =
+  | {
+      __typename: "CheckRun";
+      name: string;
+      status: string;
+      conclusion?: string | null;
+      detailsUrl?: string | null;
+      databaseId?: number | null;
+      checkSuite?: { workflowRun?: { databaseId?: number | null; event?: string | null; workflow?: { name?: string | null } | null } | null } | null;
+    }
+  | { __typename: "StatusContext"; context: string; state: string; targetUrl?: string | null };
+
+interface GqlHeadCommit {
+  commit: {
+    oid: string;
+    statusCheckRollup?: { contexts: { pageInfo?: { hasNextPage: boolean; endCursor?: string | null }; nodes: (GqlCiContext | null)[] } } | null;
+  };
+}
+
 /** A PR as the GraphQL queries above give it. */
 interface GqlPr {
   number: number;
@@ -107,6 +149,7 @@ interface GqlPr {
   baseRefName: string;
   labels: { nodes: { name: string }[] };
   reviewThreads: GhThreadPage;
+  commits?: { nodes: (GqlHeadCommit | null)[] } | null;
 }
 
 interface GhThreads {
@@ -115,6 +158,10 @@ interface GhThreads {
 
 interface GqlPrByNumber {
   repository: { pullRequest: GqlPr | null } | null;
+}
+
+interface GqlCiByNumber {
+  repository: { pullRequest: Pick<GqlPr, "commits"> | null } | null;
 }
 
 interface GqlPrsByBranch {
@@ -151,6 +198,77 @@ export function threadComment(t: GhThread): ForgeComment {
     ...(t.isOutdated ? { outdated: true } : {}),
     ...(rest.length > 0 ? { replies: rest.map((c) => ({ author: c.author?.login || "ghost", text: text(c) })) } : {}),
   });
+}
+
+/** A check run concluded one of these passed (ruling C5); any other conclusion failed. */
+const PASSED_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+
+/**
+ * A rollup result as a CI run at `head` (SPEC §8.2 "CI.", ruling C5). A check run not `COMPLETED` is pending; one
+ * concluded `SUCCESS`, `NEUTRAL` or `SKIPPED` passed; any other conclusion failed. A commit status `SUCCESS` passed,
+ * `PENDING` or `EXPECTED` is pending, `FAILURE` or `ERROR` (or a state GitHub adds later) failed. A check run of a
+ * workflow run (GitHub Actions) carries its job id, for its failed log. A node of a type not asked for is skipped.
+ */
+export function ciRun(head: string, node: GqlCiContext | null): ForgeCiRun | undefined {
+  if (!node) return undefined;
+  if (node.__typename === "CheckRun") {
+    if (!node.name) return undefined;
+    const completed = node.status?.toUpperCase() === "COMPLETED";
+    const state = !completed ? "pending" : PASSED_CONCLUSIONS.has((node.conclusion ?? "").toUpperCase()) ? "passed" : "failed";
+    const actions = node.checkSuite?.workflowRun != null && node.databaseId != null;
+    return ForgeCiRun.parse({
+      head,
+      name: node.name,
+      state,
+      ...(node.detailsUrl ? { url: node.detailsUrl } : {}),
+      ...(actions ? { job: String(node.databaseId) } : {}),
+    });
+  }
+  if (node.__typename === "StatusContext") {
+    if (!node.context) return undefined;
+    const s = node.state?.toUpperCase();
+    const state = s === "SUCCESS" ? "passed" : s === "PENDING" || s === "EXPECTED" ? "pending" : "failed";
+    return ForgeCiRun.parse({ head, name: node.context, state, ...(node.targetUrl ? { url: node.targetUrl } : {}) });
+  }
+  return undefined;
+}
+
+/**
+ * The CI runs at `head` from its rollup's results, every page (SPEC §8.2 "CI.": every run counts). A check run re-run
+ * at the same commit stays in the rollup beside its new attempt: of the check runs with one name, workflow and event,
+ * only the newest (the largest `databaseId`, else the last listed) counts, as `gh pr checks` does. A commit status is
+ * listed once per context, its latest.
+ */
+export function ciRunsOf(head: string, nodes: readonly (GqlCiContext | null)[]): ForgeCiRun[] {
+  const latest = new Map<string, { at: number; id: number; node: GqlCiContext }>();
+  nodes.forEach((node, at) => {
+    if (!node) return;
+    const key =
+      node.__typename === "CheckRun"
+        ? `check\0${node.name}\0${node.checkSuite?.workflowRun?.workflow?.name ?? ""}\0${node.checkSuite?.workflowRun?.event ?? ""}`
+        : node.__typename === "StatusContext"
+          ? `status\0${node.context}`
+          : undefined;
+    if (key === undefined) return;
+    const id = node.__typename === "CheckRun" ? (node.databaseId ?? -1) : -1;
+    const had = latest.get(key);
+    if (!had || id >= had.id) latest.set(key, { at: had?.at ?? at, id, node });
+  });
+  const out: ForgeCiRun[] = [];
+  for (const { node } of [...latest.values()].sort((a, b) => a.at - b.at)) {
+    const run = ciRun(head, node);
+    if (run) out.push(run);
+  }
+  return out;
+}
+
+/** A PR node's head commit: its sha, and its rollup's first page of results with the cursor past it. */
+function headCommitOf(node: Pick<GqlPr, "commits">): { oid: string; nodes: (GqlCiContext | null)[]; next?: string } | undefined {
+  const last = node.commits?.nodes.at(-1)?.commit;
+  if (!last?.oid) return undefined;
+  const contexts = last.statusCheckRollup?.contexts;
+  const next = contexts?.pageInfo?.hasNextPage && contexts.pageInfo.endCursor ? contexts.pageInfo.endCursor : undefined;
+  return { oid: last.oid, nodes: [...(contexts?.nodes ?? [])], ...(next ? { next } : {}) };
 }
 
 /** The marker, last in the body (with the newline before it, when there is text). */
@@ -205,6 +323,8 @@ export class GithubForge implements Forge {
   private readAheadDone = false;
   /** Full PRs by number (with review threads). */
   private readonly prs = new Map<number, ForgePr>();
+  /** The head commit and its CI runs by PR number, from the same GraphQL read as the PR (none: the PR shows no commit). */
+  private readonly ciByPr = new Map<number, { head: string; runs: ForgeCiRun[] } | undefined>();
   /** The PRs of a head branch, newest first, as `gh pr list` gave them (without threads). */
   private readonly byBranch = new Map<string, GhPr[]>();
 
@@ -297,6 +417,80 @@ export class GithubForge implements Forge {
     throw new Error(`github forge: resolving is the world's on GitHub (resolve ${id} on PR #${n} there)`);
   }
 
+  /**
+   * The CI runs of PR `n`'s head commit (SPEC §8.2 "CI."), from the read that gave the PR: no extra gh call when the
+   * PR came from the batched query or a read by number. A PR known otherwise (opened by this instance, or listed by
+   * `gh pr list`) has its head's CI read once, alone. None for a PR that does not exist.
+   */
+  ci(n: number): ForgeCiRun[] {
+    return this.headCi(n)?.runs ?? [];
+  }
+
+  /** PR `n`'s head commit, from the read that gave its CI. */
+  ciHead(n: number): string | undefined {
+    return this.headCi(n)?.head;
+  }
+
+  /**
+   * A failed GitHub Actions job's log (ruling C6): `gh run view --job <id> --log-failed`. That refuses while the job's
+   * workflow run is still in progress, which under fail fast (C2) is the usual case when the first job fails, so then
+   * the job's whole log is read instead (`gh api repos/<repo>/actions/jobs/<id>/logs`, served once the job completed).
+   * None for a run without a job (a commit status, a check run of another app) or when both fail.
+   */
+  ciLog(_n: number, run: ForgeCiRun): string | undefined {
+    if (run.job === undefined || !/^[0-9]+$/.test(run.job)) return undefined;
+    try {
+      return this.gh.run(["run", "view", "--repo", this.repo, "--job", run.job, "--log-failed"]);
+    } catch {
+      // the workflow run is still in progress, or gh failed: the job's own log
+    }
+    try {
+      return this.gh.run(["api", `repos/${this.repo}/actions/jobs/${run.job}/logs`]);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** PR `n`'s head commit and its CI, read once (see `ci`); undefined for a PR that does not exist or shows no commit. */
+  private headCi(n: number): { head: string; runs: ForgeCiRun[] } | undefined {
+    if (!this.ciByPr.has(n) && !this.prs.has(n)) this.read(n);
+    if (!this.ciByPr.has(n)) {
+      let data: GqlCiByNumber;
+      try {
+        data = this.gh.graphql<GqlCiByNumber>(CI_QUERY, { owner: this.owner, name: this.name, number: n });
+      } catch (err) {
+        if (err instanceof GhError && NO_PR_RE.test(err.stderr)) return undefined;
+        throw err;
+      }
+      if (!data.repository) throw new Error(`github forge: no repository ${this.repo}`);
+      const node = data.repository.pullRequest;
+      this.ciByPr.set(n, node ? this.ciOf(n, node) : undefined);
+    }
+    return this.ciByPr.get(n);
+  }
+
+  /** A PR node's head commit and its CI runs, the rollup paged on past the first 100 results. */
+  private ciOf(n: number, node: Pick<GqlPr, "commits">, fresh = 0): { head: string; runs: ForgeCiRun[] } | undefined {
+    const first = headCommitOf(node);
+    if (!first) return undefined;
+    const nodes = first.nodes;
+    let after = first.next;
+    while (after !== undefined) {
+      const data = this.gh.graphql<GqlCiByNumber>(CI_PAGE_QUERY, { owner: this.owner, name: this.name, number: n, after });
+      const page = data.repository?.pullRequest ? headCommitOf(data.repository.pullRequest) : undefined;
+      if (!page) throw new Error(`github forge: no CI page for PR #${n} in ${this.repo}`);
+      // the head moved between the pages: what was read is of an older commit, so read the new head afresh
+      if (page.oid !== first.oid) {
+        if (fresh > 2) throw new Error(`github forge: PR #${n}'s head keeps moving while its CI is read`);
+        const again = this.gh.graphql<GqlCiByNumber>(CI_QUERY, { owner: this.owner, name: this.name, number: n }).repository?.pullRequest;
+        return again ? this.ciOf(n, again, fresh + 1) : undefined;
+      }
+      nodes.push(...page.nodes);
+      after = page.next;
+    }
+    return { head: first.oid, runs: ciRunsOf(first.oid, nodes) };
+  }
+
   // --- inside ---------------------------------------------------------------------------------------------
 
   private get(n: number): ForgePr {
@@ -349,8 +543,9 @@ export class GithubForge implements Forge {
     }
   }
 
-  /** A PR from a GraphQL node, its review threads paged on past the first 100; cached. */
+  /** A PR from a GraphQL node, its review threads paged on past the first 100, and its head's CI; cached. */
   private fromNode(node: GqlPr): ForgePr {
+    this.ciByPr.set(node.number, this.ciOf(node.number, node));
     const threads = node.reviewThreads.nodes.map(threadComment);
     if (node.reviewThreads.pageInfo.hasNextPage && node.reviewThreads.pageInfo.endCursor) {
       threads.push(...this.threads(node.number, node.reviewThreads.pageInfo.endCursor));

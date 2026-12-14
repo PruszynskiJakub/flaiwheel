@@ -28,7 +28,7 @@ Every goal is made true in exactly one of five ways, and its verb says which.
 | **AI goal** | `make:` + `by:` | An AI does it, under the executor named by `by:`. `make:` says what it hands back: `$code` (commits), `$findings` (a review's list of problems) or file names (`spec.md`). |
 | **check** | `run:` | flaiwheel runs a command from the home's `checks:` (the tests, say) on the code. |
 | **action** | `act:` | flaiwheel does something outside: pushes, opens or readies a PR, comments on an issue. |
-| **wait** | `wait-for:` | flaiwheel waits for the world: a PR merged, every review comment resolved. |
+| **wait** | `wait-for:` | flaiwheel waits for the world: a PR merged, every review comment resolved, CI passed on the PR. |
 | **approval** | `ask: $owner` | You approve, with `flaiwheel approve`. |
 
 A goal also says what it **requires** (the goals that must hold first: `requires: [tests]`), when it must be **redone** (`redo-when:`: when the code changes, `$change`; when its files change, `$files`; when main moves, `$main`; when the branch gets a new commit, `$branch`; or when another goal is made again, by its name), who fixes it when it fails (`if-fails: code`), and, for people, what it means (`description:`). A `$` marks flaiwheel's own words, so `$code` is never mistaken for a file or goal called `code`.
@@ -46,7 +46,7 @@ A goal also says what it **requires** (the goals that must hold first: `requires
 | **setup** | The one command from the home's `repo.yaml` `setup:` (installing dependencies, say) that flaiwheel runs in a tree before anything else runs there: before every check and every run. |
 | **action** | Something flaiwheel does outside, by an `act:` goal; written to the journal before and after, under a key. An action may also have an undo: `mark-ready` puts the PR back to draft when something `ready` requires stops holding: it went stale (say the base moved), is being made again (the tests running), or failed (the base no longer merges cleanly, the tests go red). Once all of it holds again, the PR is marked ready again. |
 | **receipt** | What an action leaves to show it happened: the pushed commit, the PR, the comment. |
-| **wait** | A goal the world makes true (`wait-for:`): flaiwheel watches for it, a PR merged or its comments resolved. |
+| **wait** | A goal the world makes true (`wait-for:`): flaiwheel watches for it, a PR merged, its comments resolved or its CI passed. |
 | **approval** | A goal you make true (`ask: $owner`), with `flaiwheel approve` (or `reject`, with a note). |
 | **rework** | The goal sent back when another fails: `if-fails: code` makes the AI that writes the code try again. A rejected approval sends back the goal that made what it approves. |
 | **escalation** | flaiwheel stops and asks you whether to go on, after a limit or a stuck run. |
