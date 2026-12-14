@@ -27,7 +27,7 @@ A word with a `$` is **flaiwheel's**; a bare word is **yours** (a file, a goal, 
 | `$pr-ci-passed` | `wait-for:` | every CI run on the PR's head commit passed (none yet: still waiting) |
 | `$change` | `redo-when:` | the code's change (its diff) changed; a clean merge of main doesn't count |
 | `$files` | `redo-when:` | the code's files changed, a merge of main included |
-| `$main` | `redo-when:` | main moved |
+| `$main` | `redo-when:` | the base (`main`) moved |
 | `$branch` | `redo-when:` | the branch got a new commit |
 | `$owner` | `ask:`, `assignee:` | the repo owner from `repo.yaml` |
 
@@ -110,9 +110,10 @@ Each kind of goal allows only some values. Where it has one sensible answer you 
 - a goal with no verb or two;
 - a goal about the code (`redo-when:` with `$change`, `$files` or `$branch`, or `make: $findings`) that doesn't require a `make: $code` goal;
 - a goal named in `redo-when:` that isn't required, directly or through others;
-- an `if-fails:` that names anything but an AI goal;
+- an `if-fails:` that names anything but a `make: $code` goal or an AI goal named in the failing goal's `redo-when:`;
 - a name that points nowhere, a cycle in `requires:`, a goal no `done` goal reaches;
-- an unknown action, wait, check or `with:` key; an executor `repo.yaml` doesn't define.
+- an unknown action, wait, check or `with:` key; a `by:` name `repo.yaml` doesn't define when it has no `default` executor either;
+- an `ask:` other than `$owner`; a policy without `starts`.
 
 ## Recipes
 

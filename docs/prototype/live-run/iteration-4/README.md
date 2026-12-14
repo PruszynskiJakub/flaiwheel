@@ -31,14 +31,14 @@ Briefs as the agents received them:
 | is-6-r3 implementer | claude, 25 turns, 205 s, $1.20 | Loaded `flaiwheel:implement`. Commit 1593b76: 6 files, +345/−19, 92 tests. The check passed at tree de0e60c. Then it ran `record end` **from its run folder**, where the brief had put the handoff, so the end stamped no tree (see the first finding below). |
 | (stall) | runtime | The story sat idle: an ok end with no tree gave the reviewer nothing to review, and nothing said so. Fixed in cda482f, then the heartbeat was restarted. |
 | is-6-r4 implementer | claude, 9 turns, 42 s, $0.37 | The recovery run: "why this run: is-6-r3 ended ok without a tree". It found the work already committed, re-ran the check at de0e60c and ended properly. |
-| is-6-r5 reviewer | claude, 14 turns, 89 s, $0.69 | Loaded `flaiwheel:review`. It drove the built app in headless Chromium with the clock fixed at 2026-12-03, and wrote [one line of evidence for each of the 13 criteria](is-6-r5.md), including a double-click on Undo landing on 12-07, not 11-30. It also checked that the existing tests changed only by adding `recurrence: null`. No findings. |
+| is-6-r5 reviewer | claude, 14 turns, 89 s, $0.69 | Loaded `flaiwheel:review`. It drove the built app in headless Chromium with the clock fixed at 2026-12-03, and wrote one line of evidence for each of the 13 criteria, including a double-click on Undo landing on 12-07, not 11-30. It also checked that the existing tests changed only by adding `recurrence: null`. No findings. |
 | PR #4, ready gate, merge | runtime, then the owner | is-6 closed |
 
 In total: 5 runs, about $3.28. **Refusals: 0.** The Stop hook never had to block, because every run recorded its end. No compaction happened, so the SessionStart hook did not fire.
 
 ## Proof
 
-[drive.ts](drive.ts) runs against a clean clone of `story/is-6` after the check (92 pass, build OK). It types five tasks into quick add:
+A headless Chrome script ran against a clean clone of `story/is-6` after the check (92 pass, build OK). It types five tasks into quick add:
 - "Water the plants every monday p3 #Home"
 - "Pay rent every month p1 #Home"
 - "Stand-up daily #Work"

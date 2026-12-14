@@ -32,4 +32,4 @@ A Bash guard that parses shell text both blocks honest work (read-only `git`, te
 
 ## Decided by simplest reading
 
-`--add-dir` only for folders a run reads; a goal `on:` an off goal stays blocked; `run.cost` is tokens only, no USD; `watch` prints only what each tick appends; `world merge` exists for tests and merges nothing on the remote.
+`--add-dir` only for folders a run reads; a goal `on:` an off goal stays blocked (moot since goal-syntax.md S10: no `on:`, no off state); `run.cost` is tokens only, no USD; `watch` prints only what each tick appends; `world merge` exists for tests and merges nothing on the remote.

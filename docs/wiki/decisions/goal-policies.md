@@ -41,7 +41,7 @@ Left out on purpose; v1 code must not decide them by accident.
 - Presence: a person sitting beside a run (`flaiwheel attend <issue>`, a thin path in the owner's own terminal, takeover at escalation). Background priority for always-on policies. Sending `waiting.md` to sinks.
 - Named approvers: a `people` block mapping names to forge identities.
 - Triage as a conversation: answering again when people reply on the issue. v1's `triage` answers a new issue once.
-- Fan-out: epics and slices. Built on main as an experiment, outside the contract until its rulings: [explorations/fanout.md](../explorations/fanout.md).
+- Fan-out: epics and slices. Built as an experiment on the code before the SPEC v1 rebuild and left out of it; open rulings in [explorations/fanout.md](../explorations/fanout.md).
 - Always-on policies (learning, simplification): [explorations/always-on-policies.md](../explorations/always-on-policies.md).
 - Overlays and `team.yaml`. A home changes a built-in by copying it (goal-syntax.md S12).
 - Handoff: `flaiwheel handoff` and a notes file the next run is seeded from. The next run gets `history.md` (each earlier run's end and `end --note`) and `rework.md`.

@@ -31,7 +31,7 @@ The agents run through Claude Code (`claude` on `PATH`, or the binary named by `
 
 ## Quick start: a local home
 
-Issues and pull requests live in files inside the home; good for trying flaiwheel out.
+Issues are JSON files in the home and pull requests live in flaiwheel's state; good for trying flaiwheel out.
 
 ```sh
 cd my-repo
@@ -40,9 +40,13 @@ flaiwheel init          # writes .flaiwheel/repo.yaml and .flaiwheel/policies/
 #   checks:
 #     tests: bun test
 flaiwheel policy check  # every policy loads
+# open an issue: issues/1.json, with assignee the owner from repo.yaml
+#   { "title": "Add a --verbose flag", "labels": ["flaiwheel"], "assignee": "<owner>" }
 flaiwheel tick          # one pass: observe issues, run what is ready
 flaiwheel watch         # tick again and again
-flaiwheel status        # what every story is doing and what waits on you
+flaiwheel status        # what every issue is doing and what waits on you
+flaiwheel approve issue-1 spec-approved   # answer what waits on you (`reject … --note` to send it back)
+flaiwheel world merge 1 # the local forge has no web page: merge PR 1 here
 ```
 
 ## Quick start: a GitHub home

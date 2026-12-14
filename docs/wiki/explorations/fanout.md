@@ -1,6 +1,6 @@
 # Fan-out: epics and slices in the goal grammar
 
-Status: built as an experiment on real git (branch `experiment/fanout`, 77cae3f to cd550f7) and merged to main (d424928). **Outside the v1 contract** (SPEC §1) until rulings F2–F6 below. Main builds it in the capability words (`writer/slice`, `rework: builder`, an `END_CHECKS` registry); this page writes it in the words of [goals-and-executors.md](../decisions/goals-and-executors.md). Simulator, in the old words: [sim/fanout.mjs](sim/fanout.mjs) (`bun docs/wiki/explorations/sim/fanout.mjs`). Code comments cite `fanout-goals §n`, this page's former name; the section numbers are kept.
+Status: **open**, not in v1 (SPEC §1). Built as an experiment on real git (branch `experiment/fanout`, 77cae3f to cd550f7, merged as d424928) on the code before the SPEC v1 rebuild of 2026-12-07; the rebuild left it out, so today's `src/` has no fan-out. The rulings F2–F6 below are still open. Written in the grammar of its day (`extends`, `without`, `by:` + `commits:`, `door:`, `observe:`, `needs:`, `on:`, `rework:`); since [goal-syntax.md](../decisions/goal-syntax.md) a door is an **action**, an observation a **wait**, a subject an **issue**, `needs:` is `requires:`, and there is no `extends` or `without`, so `epic` and `slice` would each be one flat file. Simulator, in the same old words: [sim/fanout.mjs](sim/fanout.mjs) (`bun docs/wiki/explorations/sim/fanout.mjs`).
 
 ## Question
 
@@ -8,9 +8,9 @@ Can `epic` and `slice` be written in the v1 grammar with no new grammar word and
 
 ## Short answer
 
-- **Yes.** Two policy files, one trigger, two doors, three observations and one reader. `src/kernel` has zero fan-out branches; the kernel and loader took only the six general rules of §4 (5 files, +58 −10).
+- **Yes.** Two policy files, one trigger, two doors, three observations and one reader. The experiment's kernel had zero fan-out branches; the kernel and loader took only the six general rules of §4 (5 files, +58 −10).
 - **Most of FANOUT §6 and §9 goes away rather than moving.** Mirrors, repair, the epic's `@tree` rule, the planner-streak rule and the conflict-to-rework rule fall out of goal states, observations and `on: base`.
-- **14 of 14 real-git scenarios pass** (conflicts, stale branches, crash replay, DAGs, re-plans). Real git found 4 bugs the simulator could not; two also hit `story` and are fixed on main (§4.1's runtime half, a door recording its implied version).
+- **14 of 14 real-git scenarios pass** (conflicts, stale branches, crash replay, DAGs, re-plans). Real git found 4 bugs the simulator could not; two also hit `story` and were fixed (§4.1's runtime half, a door recording its implied version).
 - **What is open is policy, not mechanics:** F2–F6.
 
 ## 1. The policies
@@ -59,11 +59,11 @@ done: [landed]
 
 Seven prototype kernel branches became zero. `afterLastRun`, missing `slices.planned`, mirrors and their repair, intake of slice merges: **gone**. The `split` request and its retry: the `split` door and §4.2. `deps.merged`: `code` needs `deps`. Abandoned slices: `children` fails and reworks `spec` (§5). Merge conflict: `up-to-date` goes stale when a sibling lands, `update-branch` fails, `rework: code` resolves it. The epic's `@tree`: `integrated-tree`. Cascade close: the trigger's end rule. Scripted `<goal>@<subject>` addressing: test harness only.
 
-## 4. The general rules (built, on main)
+## 4. The general rules (built in the experiment)
 
-1. **Done on own evidence.** A `done` goal that is not off closes the subject when its own evidence holds at its current versions, even while blocked. Without it a slice's merge moves its own base, `up-to-date` goes stale and the slice merges again; `story` has the same shape when merging moves `main`. The runtime half: settle reads a blocked done goal's sensor again once it has been read.
+1. **Done on own evidence** (now R1 and SPEC §7, for every policy). A `done` goal that is not off closes the subject when its own evidence holds at its current versions, even while blocked. Without it a slice's merge moves its own base, `up-to-date` goes stale and the slice merges again; `story` has the same shape when merging moves `main`. The runtime half: settle reads a blocked done goal's sensor again once it has been read.
 2. **Approving an escalation retries** the failed goal that raised it. Already built.
-3. **Rework is checked by product kind** at load. On main by capability; under Q11 `rework:` names a goal and the check is that goal commits or produces what the failed goal is `on:`.
+3. **Rework is checked by product kind** at load. Now goal-syntax.md S8: an `if-fails:` target makes `$code` or is named in the failing goal's `redo-when:`.
 4. **The trigger declares the subject's base,** and settle re-reads a base flaiwheel moves itself (`story/*`), so a sibling that landed earlier in the tick makes `up-to-date` stale before anything merges on the old view.
 5. **An observation may declare product kind code** (`integrated-tree`).
 6. **Waits on flaiwheel's own subjects don't count against `limits.wait`** (`waitsOnSubjects`): each sibling has its own limits.
@@ -78,9 +78,9 @@ flaiwheel catches errors earlier: a bad table is refused before the owner approv
 
 ## Open: rulings F2–F6
 
-- **F2** How do built-ins with overlapping labels choose? `epic` and `hotfix` overlap at equal specificity (SPEC §4.2). Built with `except:` on the `issue` trigger; alternatives are a tie-break or policy precedence ([policy-selection.md](policy-selection.md) proposes implication).
-- **F3** How are waits on flaiwheel's own subjects shown? The kernel writes them as `waiting … for world`; main hides them from `waiting.md`. Give them their own `who` or section.
-- **F4** An owner `flaiwheel abandon <subject> --note`. `story` has the same gap.
-- **F5** A run killed by the end rule writes no `run.stopped` (SPEC §6 allows only `time`). Add a reason, or leave it unended.
+- **F2** How do built-ins with overlapping labels choose? `epic` and `hotfix` overlap at equal specificity, which SPEC §4.2 now refuses at load. The experiment added `except:` to the `issue` trigger (not in today's code); alternatives are a narrower `starts` or implication ([policy-selection.md](policy-selection.md)).
+- **F3** How are waits on flaiwheel's own subjects shown? The experiment wrote them as `waiting … for world` and hid them from `waiting.md`. Give them their own `who` or section.
+- **F4** An owner `flaiwheel abandon <subject> --note`. `story` has the same gap; closing or unassigning the issue now withdraws it (R18), which covers a story but not a slice, which has no issue of its own.
+- **F5** A run killed by the end rule writes no `run.stopped`. SPEC §6 now has `reason: closed` (R18), which would fit.
 - **F6** One live run with a real slicing agent. Every scenario so far is scripted.
 - Smaller: `split` loads policies itself, so a child's pinned graph can differ from the tick's view (pass the tick's graph); `explain` prints the repo base for a child policy; whether `spec-approved` binds the two files' hashes as one product.

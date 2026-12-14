@@ -14,6 +14,6 @@ The SPEC is ahead of the code. The gaps are listed in `NOTES.md`, "Code behind S
 - Use only the words in SPEC §2 (GLOSSARY explains them). Never bring in a name from the prototype.
 - `src/kernel/`, `src/loader/` and the pure halves of `src/vocab/` do no IO. A test scans imports.
 - A new vocabulary entry is a file in `src/vocab/` plus a registry line. A change in `src/kernel/` for one is a grammar change: stop and write it in `NOTES.md`.
-- The prototype at `../flaiwheel` (`src/`, `test/`) may be read for technique (git spawning, locking, the golden runner). Never copy its names or its policy model.
+- The prototype at `../flaiwheel-old` (`src/`, `test/`) may be read for technique (git spawning, locking, the golden runner). Never copy its names or its policy model.
 - `bun run test:local` (unit, integration, typecheck; about 2 min) passes before every commit. `bun run test:e2e` (`test/e2e` and `test/golden`; several minutes) passes before a merge to main.
-- Where a test goes: no IO → `test/unit`. Real IO on one component (git, journal, a door, the tracker or forge) → `test/integration`. Drives the CLI or a whole tick (`helpers/cli-world.ts`) → `test/e2e`. A GOLDENS.md scenario → `test/golden`.
+- Where a test goes: no IO → `test/unit`. Real IO on one component (git, journal, an action, the tracker or forge) → `test/integration`. Drives the CLI or a whole tick (`test/helpers/cli-world.ts`) → `test/e2e`. A GOLDENS.md scenario → `test/golden`.

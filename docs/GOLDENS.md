@@ -1,8 +1,8 @@
 # flaiwheel v1: golden scenarios on paper
 
-Status: draft, 2026-12-07. Written before the code that prints it, from [SPEC.md](SPEC.md); the code is behind (NOTES.md, Code behind SPEC).
+Written from [SPEC.md](SPEC.md), before the code that prints it. `test/golden/` plays every scenario ([README](../test/golden/README.md)).
 
-Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
+Each scenario is played only through the CLI. Its `test/golden/scenarios/<NN-name>/transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
 
 ## How to read this
 
@@ -17,7 +17,7 @@ executors:
 
 so every `by:` name of the built-ins resolves to an entry of its own and `run.started` names it (no fallback, no `default`). There is no other file in `.flaiwheel/` unless a scenario adds a home policy, `.flaiwheel/policies/story.yaml`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0.
 
-**Home policies.** A scenario that changes `story` does it with `.flaiwheel/policies/story.yaml`: the built-in's whole text as `flaiwheel policy copy story` writes it, header line included (SPEC §4.4), with the change. This file shows only the lines that differ from the built-in. It replaces the built-in `story` whole for every issue that starts after it exists. Scenario 15 makes the copy with the command; in the others the runner writes the file.
+**Home policies.** A scenario that changes `story` does it with `.flaiwheel/policies/story.yaml`: the built-in's whole text as `flaiwheel policy copy story` writes it, header line included (SPEC §4.4), with the change. This file shows only the lines that differ from the built-in. It replaces the built-in `story` whole for every issue that starts after it exists. Scenarios 15 and 19 make the copy with the command; in the others the runner writes the file.
 
 **Scripted agents.** `agents.json` holds, per goal name, a queue of scripts; the k-th run of a goal, counted over every issue of the state, plays script k (SPEC §10.3). A `write` step whose path starts with `$FLAIWHEEL_OUT/` writes the run's delivered file there; any other path is in the run's workspace (the worktree for `code`, a copy for every other goal). Unless a scenario says otherwise, every scenario scripts: `spec` writes `$FLAIWHEEL_OUT/spec.md` (69 bytes) and ends ok; `code` writes `ok.txt`, commits "add ok.txt", runs `flaiwheel check tests` and ends ok; `review` writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` (28 bytes) and ends ok; `description` writes `$FLAIWHEEL_OUT/pr.md` (`## Summary` and a line, 44 bytes) and ends ok. Their output is shown in scenario 1 and mostly left out after it. No scripted agent records a finding by command: there is no such command (SPEC §11).
 
@@ -52,29 +52,27 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 
 ## Scenarios
 
-| # | Scenario | Shows | From the prototype |
-|---|---|---|---|
-| 1 | `story-happy` | issue to merged PR; worktree for `code`, copies for the rest; files to `$FLAIWHEEL_OUT` | `story-happy` |
-| 2 | `story-agent-asks-why` | an agent asks what an action waits for; nothing is written | replaces its early-PR refusal |
-| 3 | `story-review-rework` | a review's `findings.json` raises a blocking finding; rework; the next review's file resolves it | `story-review-rework` |
-| 4 | `story-rework-limit-escalation` | limit reached, owner rejects, abandoned | same |
-| 5 | `story-crash-recovery` | crash and retry; a tick dies after the push; one PR | same |
-| 6 | `story-forbidden-word` | a forbidden word fails `pr`, rework of `code`, clean PR | same |
-| 7 | `story-agent-cannot-forge` | refused commands, a refused `end ok` and a findings file the goal doesn't deliver: none writes anything | same |
-| 8 | `story-time-stop` | run killed at the time limit, escalation approved | same |
-| 9 | `story-uncommitted-files` | an agent's check ignores uncommitted files | replaces `story-dirty-worktree-check` |
-| 10 | `triage-batch` | two triage issues, each answered with `comment.md` from a copy at the base and posted as one issue comment; a non-matching issue ignored | `triage-batch` |
-| 11 | `story-base-moves-clean` | base moves: tests rerun, review and approval hold | new |
-| 12 | `story-base-moves-conflict` | conflict: `code` resolves it, review and approval go round again | new |
-| 13 | `story-comments` | a person's PR comment: one rework, then wait for them | new |
-| 14 | `story-spec-rejected` | rejection reworks `spec`, not counted | new |
-| 15 | `home-policy-migrations` | a home copies `story` and adds an approval asked on every story; people last; `policy copy`, `explain` | new |
-| 16 | `story-policy-pinned` | a home policy added mid-flight; `migrate` | new |
-| 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates | new |
-| 18 | `story-base-moves-after-ready` | base moves under a ready PR: back to draft, catch up, retest, ready again | new |
-| 19 | `story-ci` | a home waits for CI before ready: a failed run reworks the code with its name in the brief, a push starts CI again, a red run under a ready PR takes it back to draft | new |
-
-The prototype's `fanout-*` goldens have no counterpart: v1 has no fan-out.
+| # | Scenario | Shows |
+|---|---|---|
+| 1 | `story-happy` | issue to merged PR; worktree for `code`, copies for the rest; files to `$FLAIWHEEL_OUT` |
+| 2 | `story-agent-asks-why` | an agent asks what an action waits for; nothing is written |
+| 3 | `story-review-rework` | a review's `findings.json` raises a blocking finding; rework; the next review's file resolves it |
+| 4 | `story-rework-limit-escalation` | limit reached, owner rejects, abandoned |
+| 5 | `story-crash-recovery` | crash and retry; a tick dies after the push; one PR |
+| 6 | `story-forbidden-word` | a forbidden word fails `pr`, rework of `code`, clean PR |
+| 7 | `story-agent-cannot-forge` | refused commands, a refused `end ok` and a findings file the goal doesn't deliver: none writes anything |
+| 8 | `story-time-stop` | run killed at the time limit, escalation approved |
+| 9 | `story-uncommitted-files` | an agent's check ignores uncommitted files |
+| 10 | `triage-batch` | two triage issues, each answered with `comment.md` from a copy at the base and posted as one issue comment; a non-matching issue ignored |
+| 11 | `story-base-moves-clean` | base moves: tests rerun, review and approval hold |
+| 12 | `story-base-moves-conflict` | conflict: `code` resolves it, review and approval go round again |
+| 13 | `story-comments` | a person's PR comment: one rework, then wait for them |
+| 14 | `story-spec-rejected` | rejection reworks `spec`, not counted |
+| 15 | `home-policy-migrations` | a home copies `story` and adds an approval asked on every story; people last; `policy copy`, `explain` |
+| 16 | `story-policy-pinned` | a home policy added mid-flight; `migrate` |
+| 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates |
+| 18 | `story-base-moves-after-ready` | base moves under a ready PR: back to draft, catch up, retest, ready again |
+| 19 | `story-ci` | a home waits for CI before ready: a failed run reworks the code with its name in the brief, a push starts CI again, a red run under a ready PR takes it back to draft |
 
 ---
 
@@ -318,7 +316,7 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Assertions: the escalation is written once across all ticks; no PR; the closing tick's stderr has the one cleanup note (closed without merging, SPEC §13) and the next tick prints it no more; `waiting.md` named the escalation, then is empty; F1 stays open (raised by r3, never resolved), and the second review's empty file wrote no ledger entry; `policy explain story` prints the copy's limits, `rework 1, time 60m, wait 3d`.
+Assertions: the escalation is written once across all ticks; no PR; the closing tick's stderr has the one cleanup note (closed without merging, SPEC §13) and the next tick prints it no more; `waiting.md` named the escalation, then is empty; F1 stays open (raised by r3, never resolved), and the second review's empty file wrote no `finding.*` entry; `policy explain story` prints the copy's limits, `rework 1, time 60m, wait 3d`.
 
 ---
 
@@ -949,7 +947,7 @@ issue-1:38 world observed pr-merged #1 · merged
 issue-1:39 runtime issue.closed merged
 ```
 
-Assertions: the approved escalation restarts the wait clock (another `advance: 2d` and tick would not escalate again); `waiting.md` lists the world wait for PR #1 under "waits on the world".
+Assertions: the approved escalation restarts the wait clock (another `advance: 2d` and tick would not escalate again); `waiting.md` lists the world wait for PR #1 under `# Waiting on the world`.
 
 ---
 
@@ -1003,7 +1001,7 @@ The home waits for CI before the PR goes ready (ruling C7 in [ci-wait.md](wiki/d
   ci:             { wait-for: $pr-ci-passed, requires: [pr], if-fails: code }
   ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }
 ```
-`ci` is written after `comments`. CI here is the local forge's: `world: ci 1 e2e failed` records one result, named `e2e`, at PR #1's current head (SPEC §11); it has no URL and no log. The coder's reworks write `e2e.txt` only when their brief names `CI e2e failed`; `review` and `description` run three times each with the shared scripts, the second `pr.md` different (H3).
+`ci` is written after `comments`. CI here is the local forge's: `world: ci 1 e2e failed` records one result, named `e2e`, at PR #1's current head (SPEC §11); it has no URL and no log. The coder's reworks write `e2e.txt` only when their brief names `CI e2e failed`; `review` and `description` have three scripts each, the shared ones, the second `pr.md` different (H3).
 
 Steps: `owner: policy copy story` · `edit: .flaiwheel/policies/story.yaml` · as story-happy up to `waiting ci for world` · `world: ci 1 e2e failed` · tick ×3 · `owner: status issue-1` · `owner: approve issue-1 ready-approved` · `world: ci 1 e2e passed` · tick · `world: ci 1 e2e failed` · tick
 
@@ -1115,7 +1113,7 @@ issue-1:69 runtime run.planned issue-1-r9 review: due, stale (code changed: D2 �
 
 Up to the PR body the lines are story-happy's, with `13 goals pinned`. The PR is opened as a draft and no CI has reported at its head C1, so `ci` is pending (C4) and waited for beside `ready-approved`. The failed `e2e` sends the code back through `ci`'s `if-fails:`; `ci` stays failed at C1 until the push, but is blocked while `pr` is stale, so it is read again only after the second push and plans no second rework (one rework per failure). The push leaves the new head C2 with no results: `ci` is pending again (C2, C8). `ready-approved` is asked again at D2 (its `redo-when` is `$change`). Once `e2e` passed at C2 and the owner approved, `ready` is taken. `e2e` failing at C2 under the ready PR fails a goal `ready` requires, so the undo goes first, alone in its step (R20), then the rework; it is the second, `rework 2 of 2`.
 
-Assertions: four coder runs in all, each rework planned `from ci` (runs spec, code, review, description, code, review, description, code); seven `run.planned` after the first failure's three ticks; the rework brief has `- CI e2e failed at C1 (details in rework.md)` under Rework (no log was read, so it points at the details, not a log tail), and its `inputs/rework.md` a section `## CI e2e failed on PR #1 at <head>` saying no log was read and the forge gave no URL; the reviewer's brief (`issue-1-r6`) lists it under `This diff is issue-1-r5's rework for:`; after `ready` is taken `waiting.md` lists `merged · PR #1` and no `ci`; `ready-approved` was asked twice (D1, D2); `action.finished` for `ready` twice (`ready/1`, `undo-1`); `issue-1-r8`'s brief and `rework.md` name `CI e2e failed` at C2; one PR, open and a draft again.
+Assertions: three coder runs in all, both reworks planned `from ci` (runs spec, code, review, description, code, review, description, code); seven `run.planned` after the first failure's three ticks; the rework brief has `- CI e2e failed at C1 (details in rework.md)` under Rework (no log was read, so it points at the details, not a log tail), and its `inputs/rework.md` a section `## CI e2e failed on PR #1 at <head>` saying no log was read and the forge gave no URL; the reviewer's brief (`issue-1-r6`) lists it under `This diff is issue-1-r5's rework for:`; after `ready` is taken `waiting.md` lists `merged · PR #1` and no `ci`; `ready-approved` was asked twice (D1, D2); `action.finished` for `ready` twice (`ready/1`, `undo-1`); `issue-1-r8`'s brief and `rework.md` name `CI e2e failed` at C2; one PR, open and a draft again.
 
 ---
 
@@ -1124,15 +1122,12 @@ Assertions: four coder runs in all, each rework planned `from ci` (runs spec, co
 Where SPEC leaves a printed format or a test detail open, this file takes the simplest reading. Each needs the owner's check, and a bullet in NOTES.md once accepted. Formats SPEC states itself are in SPEC's own readings, not here.
 
 - **The setup defines `coder`, `reviewer` and `writer`** as scripted executors of their own rather than one `default`. `run.started` would print the same names with only `default` (SPEC §3 records the `by:` name); defining them keeps the fixture free of fallback.
-- **A model, when there is one, follows the harness** in `run.started` (`claude opus`); every golden run is scripted, so none prints one.
 - **`worktree at <tree>`** is the branch head's tree at launch (T0 before the first commit).
 - **The state prints as `<tmp>/state`** (the runner sets `FLAIWHEEL_STATE`); a check's log is `<tmp>/state/logs/<run>-<check>-<n>.log`.
-- **`explain`'s `does` column** is `make <what> by <executor as written>` (`$code`, `$findings` or the files, comma-separated), `run <check>`, `act <action>`, `wait-for <entry>`, `ask $owner`; `redo-when` prints the effective value, a left-out default included, and is empty for a goal never stale; skills go in the notes column as `skills: <names>`, notes separated by `; `. Every goal of a policy comes from its one file, so there is no `source` column: the header line names the file, and a copy names its built-in (`a copy of built-in story`); a built-in's header reads `story (12 goals), built-in`.
-- **A blocked goal reads `requires`** in `status` (`○ requires <goals that don't hold>`), in an approval's refusal (`blocked: requires pr`) and in `why`'s tree (`requires <goal>: <state>`).
-- **`status`'s goal column** is as wide as the longest goal name of the graph plus two spaces (16 for the built-in `story`, 20 with `migration-approved`); a goal's `description:` is the row under it, starting at the state column.
-- **`policy copy`** prints `wrote <path> (built-in <name>, flaiwheel <version>)`; a file already there is refused `refused: <path> exists`, exit 3.
+- **`explain`** (its columns are SPEC §11's): `make <what>` names `$code`, `$findings` or the files, comma-separated; `redo-when` is empty for a goal never stale. Every goal of a policy comes from its one file, so there is no `source` column: the header line names the file, and a copy names its built-in (`a copy of built-in story`); a built-in's header reads `story (12 goals), built-in`.
+- **An approval's refusal names a blocked goal's `requires`** as `status` and `why` do (SPEC §11): `refused: ready-approved is not waiting (blocked: requires pr)`.
+- **`status`'s goal column** is as wide as the longest goal name of the graph plus two spaces (16 for the built-in `story`, 20 with `migration-approved`).
 - **`migrate`'s summary** names added goals with `+` and changed ones with `<goal> changed`.
-- **`resolve` from an agent** is a command that is neither agent nor owner (SPEC §10.5): `refused: resolve is not an agent command`, exit 3.
 - **A file in `$FLAIWHEEL_OUT` that the goal doesn't name** is ignored silently: `end ok` prints nothing about it and the file stays in `runs/<run>/out/`.
 - **The `comment` action's receipt prints `ok · 1 comment`**, and a closed triage issue's reason is the goal `comment`, as every `done` goal's name is.
-- **A CI value in a line** (`pr-ci`, GOLDENS 19) reads as its wait describes it: `observed pr-ci #<n> · <what> at <head>`, and `<what> at <head>` in `waiting` and `status`, `<what>` being the failed runs' names (`e2e failed`), else `no CI yet`, else the pending ones' names (`e2e pending`), else how many passed (`1 passed`).
+- **A CI value in a line** (`pr-ci`, scenario 19) reads as its wait describes it: `observed pr-ci #<n> · <what> at <head>`, and `<what> at <head>` in `waiting` and `status`, `<what>` being the failed runs' names (`e2e failed`), else `no CI yet`, else the pending ones' names (`e2e pending`), else how many passed (`1 passed`).

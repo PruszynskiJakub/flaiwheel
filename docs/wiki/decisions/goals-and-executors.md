@@ -38,14 +38,14 @@ goals:
   tests:       { run: tests, requires: [code], if-fails: code }
   review:      { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
   description: { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
-  pr:          { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+  pr:          { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
 ```
 
 ```yaml
 # .flaiwheel/repo.yaml
 executors:
   opus:    { harness: claude, model: opus }
-  gpt:     { harness: codex,  model: gpt-5 }
+  gpt:     { harness: codex,  model: gpt-5 }   # illustrative: v1's harnesses are scripted and claude (SPEC §1)
   default: opus
   coder:   [opus, gpt]
 ```
