@@ -35,7 +35,7 @@ Left out on purpose; v1 code must not decide them by accident.
 - **D** Can an action refuse evidence an AI run vouched for, as opposed to evidence flaiwheel computed?
 - **I** Simplification issues: to triage, or straight to story?
 - **N** Can a policy mark a goal unwaivable?
-- **P** waits (`wait-for:` entries; were `observe` entries) defined in `repo.yaml` as a command, like a check, and whether they are fed by webhook or only polled.
+- **P** waits (`wait-for:` entries; were `observe` entries) defined in `repo.yaml` as a command, like a check. (Webhook or polled: polled, for CI at least, [ci-wait.md](ci-wait.md) C3.)
 - Owner entries `rerun` and `waive`: the owner makes a goal stale, or decides it holds at the current versions (a decision, not an AI run's word; lapses when the versions change).
 - Parallel goals within an issue. Goals that don't commit run in throwaway copies, so two could run at once; not promised until built.
 - Presence: a person sitting beside a run (`flaiwheel attend <issue>`, a thin path in the owner's own terminal, takeover at escalation). Background priority for always-on policies. Sending `waiting.md` to sinks.
