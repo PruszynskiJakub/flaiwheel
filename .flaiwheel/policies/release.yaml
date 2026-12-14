@@ -9,7 +9,7 @@ goals:
     make: release.md
     by: writer
     description: "the next version and its release notes"
-    do: "Write release.md: '# X.Y.Z' then the changes since the commit that set package.json's current version (git log -G'\"version\"' -- package.json), for a user of flaiwheel, grouped as Breaking, Added, Fixed. Semver, 0.x: a break in policy syntax, CLI or journal bumps the minor, else the patch. The issue may name the version: take it."
+    do: "Write release.md: line 1 'Version: X.Y.Z', then the changes since the commit that set package.json's current version (git log -G'\"version\"' -- package.json), for a user of flaiwheel, under '### Breaking', '### Added', '### Fixed' (### only: it goes under a ## heading; leave out an empty one). Semver, 0.x: a break in policy syntax, CLI or journal bumps the minor, else the patch. The issue may name the version: take it."
   notes-approved: { ask: $owner, requires: [notes], redo-when: notes, description: "the version and the notes" }
   bump:
     make: $code
@@ -17,7 +17,7 @@ goals:
     requires: [notes, notes-approved]
     redo-when: notes-approved
     description: "package.json's version and the CHANGELOG.md entry"
-    do: "Change only package.json's version and CHANGELOG.md: set version to release.md's X.Y.Z; put release.md's text under '## X.Y.Z (YYYY-MM-DD)' at the top of CHANGELOG.md, below its intro. Commit as 'Release X.Y.Z'. No tag, no push: the release workflow tags after the merge."
+    do: "Change only package.json's version and CHANGELOG.md: set version to release.md's X.Y.Z; put release.md's text, without its Version line, under '## X.Y.Z (YYYY-MM-DD)' at the top of CHANGELOG.md, below its intro. Commit as 'Release X.Y.Z'. No tag, no push: the release workflow tags after the merge."
   tests:      { run: tests, requires: [bump], if-fails: bump }
   pr:         { act: $open-pr, requires: [tests, notes], redo-when: [notes, $branch], if-fails: bump }
   up-to-date: { act: $update-branch, requires: [pr], if-fails: bump }

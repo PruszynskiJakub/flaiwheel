@@ -22,7 +22,8 @@ the `release` workflow publishes and tags once that PR is on `main`.
    policy must outrank `story` and `hotfix`; with only `flaiwheel` and `release` the issue would start a `story`).
    The body may name the version (`0.4.0`); otherwise the writer picks it.
 2. `notes` (writer): `release.md`, the next version and the changes since the last release, for a user of
-   flaiwheel, grouped as Breaking, Added, Fixed.
+   flaiwheel, under `### Breaking`, `### Added`, `### Fixed` (`###`: they sit under the version's `##` heading
+   in `CHANGELOG.md`, and the GitHub Release takes the text down to the next `##`).
 3. `notes-approved` (owner): `flaiwheel approve <issue> notes-approved`, or `reject` with a note to have them
    rewritten. This is where the version is settled.
 4. `bump` (writer): sets `version` in `package.json`, puts the notes at the top of `CHANGELOG.md`, commits
