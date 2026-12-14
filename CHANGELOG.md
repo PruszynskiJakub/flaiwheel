@@ -3,6 +3,21 @@
 Each release of `@pruszynskijakub/flaiwheel`, newest first. The `release` policy writes the next entry
 ([docs/wiki/release.md](docs/wiki/release.md)).
 
+## 0.3.1 (2026-12-14)
+
+### Added
+
+- The `release` policy (`.flaiwheel/policies/release.yaml`): flaiwheel releases itself. Its release workflow publishes, tags and creates a GitHub Release (its text the CHANGELOG.md section) when a merge to main changes the version.
+- CHANGELOG.md, one entry per release.
+
+### Fixed
+
+- Two e2e tests that timed out on a loaded runner get more time.
+
+### Upgrading from 0.2.0
+
+0.3.0 can't read a state written by 0.2.0: the journals pin the old policy format, and there is no migration. Finish or abandon the open issues on 0.2.0, then move the home's state folder aside (`~/.local/state/flaiwheel/<home-id>/`); flaiwheel starts a fresh one.
+
 ## 0.3.0 (2026-12-13)
 
 ### Breaking
