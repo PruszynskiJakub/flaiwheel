@@ -107,6 +107,27 @@ describe("local forge (SPEC §13)", () => {
     expect(f.close(2).state).toBe("closed");
   });
 
+  test("CI results by head commit (C8): one per name and head, replaced; none for a PR without; no logs", () => {
+    const f = new LocalForge(tmp.dir);
+    expect(f.ci(1)).toEqual([]);
+    f.open(pr("issue-1", "issue-1/pr/1"));
+    expect(f.read(1)!.ci).toBeUndefined();
+    expect(f.ci(1)).toEqual([]);
+    const [a, b] = ["a".repeat(40), "b".repeat(40)];
+    f.recordCi(1, { head: a, name: "e2e", state: "pending" });
+    f.recordCi(1, { head: a, name: "lint", state: "passed" });
+    f.recordCi(1, { head: a, name: "e2e", state: "failed", url: "https://ci/1" });
+    f.recordCi(1, { head: b, name: "e2e", state: "passed" });
+    expect(f.ci(1)).toEqual([
+      { head: a, name: "lint", state: "passed" },
+      { head: a, name: "e2e", state: "failed", url: "https://ci/1" },
+      { head: b, name: "e2e", state: "passed" },
+    ]);
+    expect(new LocalForge(tmp.dir).ci(1)).toEqual(f.ci(1));
+    expect(f.ciLog(1, f.ci(1)[0]!)).toBeUndefined();
+    expect(() => f.recordCi(1, { head: a, name: "e2e", state: "green" as never })).toThrow();
+  });
+
   test("a closed PR is found only when the issue has no other", () => {
     const f = new LocalForge(tmp.dir);
     f.open(pr("issue-1", "issue-1/pr/1"));

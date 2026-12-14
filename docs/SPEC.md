@@ -728,6 +728,8 @@ runs/<run>/inputs/                the run's input files (§10.2): issue.md rewor
 runs/<run>/out/                   $FLAIWHEEL_OUT: the run's delivered files (§10.1); emptied before the run, kept after it,
                                   checked at end ok and read by later runs where named
 logs/<run or issue>-<check>-<n>.log
+ci/<issue>/<pr>-<head12>-<name>.log  a failed CI run's log, read once (§8.2 "CI."); `<name>` with characters outside
+                                  `A-Za-z0-9._-` as `_`
 forge/prs/<n>.json                local forge (a github forge keeps nothing here: its marker is in the PR body, §8.2)
 waiting.md
 ```

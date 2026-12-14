@@ -230,8 +230,19 @@ describe("one goal entry (SPEC §4.1)", () => {
     });
     expect(refs(r)).toEqual(["unknown-action a", "unknown-wait b", "unknown-check c", "unknown-with d"]);
     expect(r.refusals[0]!.message).toContain("unknown action $nope (actions: $open-pr, $update-branch, $mark-ready, $comment)");
-    expect(r.refusals[1]!.message).toBe("p: goal b (.flaiwheel/policies/p.yaml): unknown wait $nope (waits: $pr-merged, $pr-comments-resolved)");
+    expect(r.refusals[1]!.message).toBe("p: goal b (.flaiwheel/policies/p.yaml): unknown wait $nope (waits: $pr-merged, $pr-comments-resolved, $pr-ci-passed)");
     expect(r.refusals[2]!.message).toBe("p: goal c (.flaiwheel/policies/p.yaml): unknown check nope (repo.yaml checks: tests)");
+  });
+
+  test("a story copy with CI (ruling C7): wait-for $pr-ci-passed, required by ready", () => {
+    const text = editedCopy("story", {
+      goals: { ci: "{ wait-for: $pr-ci-passed, requires: [pr], if-fails: code }", ready: "{ act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }" },
+    });
+    const r = load({ policies: { "story.yaml": text } });
+    expect(r.refusals).toEqual([]);
+    const g = graphOf(r, "story");
+    expect(g.goals.find((x) => x.name === "ci")).toEqual({ name: "ci", kind: "wait", target: "pr-ci-passed", requires: ["pr"], redoWhen: [], ifFails: "code" });
+    expect(g.goals.find((x) => x.name === "ready")!.requires).toContain("ci");
   });
 
   test("act: and wait-for: take flaiwheel's word with its $", () => {

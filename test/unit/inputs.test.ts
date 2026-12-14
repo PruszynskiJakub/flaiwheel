@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import {
   checkCause,
   checksOnCode,
+  ciCause,
   commentCause,
   deliveredReads,
   findingCause,
@@ -16,12 +17,14 @@ import {
   logTail,
   readsCode,
   REWORK_LINE,
+  runCauses,
   shortId,
   shortIds,
   type RunState,
 } from "../../src/runtime/inputs.ts";
 import type { FlatGraph } from "../../src/schema/index.ts";
 import { goalStates, readHistory } from "../../src/kernel/index.ts";
+import { buildBrief, reworkLines } from "../../src/runtime/brief.ts";
 import { Sim, storyGraph } from "../helpers/kernel-sim.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
@@ -221,6 +224,108 @@ describe("inputs: the check log", () => {
     expect(c.section).toContain("Its whole log: /state/logs/issue-1-tests-1.log");
     expect(c.line).toBe(`- check tests at ${"e".repeat(12)}: setup failed (exit 4); tests not run; log tail in rework.md`);
     expect(c.label).toBe("check tests");
+  });
+});
+
+describe("inputs: a failed CI run (ruling C6)", () => {
+  const HEAD = SHA("c");
+  const LOG = `/state/ci/issue-1/1-${"c".repeat(12)}-e2e.log`;
+
+  test("its section: name, PR and full head, its URL, its log path and the log's tail; its line names it at head12", () => {
+    const c = ciCause("1", HEAD, { name: "e2e", url: "https://ci.example/run/7", log: LOG }, "setup\nFAIL e2e: ok.txt missing\n");
+    expect(c.section).toBe(
+      [
+        `## CI e2e failed on PR #1 at ${HEAD}`,
+        "",
+        "Its URL (data): https://ci.example/run/7",
+        "",
+        `Its whole failed log: ${LOG}`,
+        "",
+        `Its last ${LOG_LINES} lines (data):`,
+        "",
+        "~~~",
+        "setup\nFAIL e2e: ok.txt missing",
+        "~~~",
+      ].join("\n"),
+    );
+    expect(c.line).toBe(`- CI e2e failed at ${"c".repeat(12)} (log tail in rework.md)`);
+    expect(c.label).toBe("CI e2e");
+    expect(inputFiles(stateFor("story", "code", { causes: [c] }))["rework.md"]).toContain(c.section);
+  });
+
+  test("its log is cut as a check's: the last 100 lines, at most 16 KB", () => {
+    const text = Array.from({ length: 250 }, (_, i) => `${i} ${"é".repeat(200)}`).join("\n");
+    const c = ciCause("1", HEAD, { name: "e2e", log: LOG }, text);
+    const tail = /~~~\n([\s\S]*)\n~~~$/.exec(c.section)![1]!;
+    expect(tail).toBe(logTail(text));
+    expect(Buffer.byteLength(tail)).toBeLessThanOrEqual(LOG_CAP);
+    expect(tail.split("\n").length).toBeLessThanOrEqual(LOG_LINES);
+    expect(tail).toEndWith("249 " + "é".repeat(200));
+  });
+
+  test("with no log (a commit status, or a log not read yet): the URL only, and the line points at the details", () => {
+    const c = ciCause("3", HEAD, { name: "ci/circleci", url: "https://circleci.example/7" }, "");
+    expect(c.section).toBe(`## CI ci/circleci failed on PR #3 at ${HEAD}\n\nIts URL (data): https://circleci.example/7\n\nNo log was read for it (a commit status has none): see its URL.`);
+    expect(c.section).not.toContain("~~~");
+    expect(c.line).toBe(`- CI ci/circleci failed at ${"c".repeat(12)} (details in rework.md)`);
+  });
+
+  test("an Actions job whose log file is not there yet: the URL only, no tail promised", () => {
+    const c = ciCause("1", HEAD, { name: "e2e", url: "https://ci.example/run/7", log: LOG }, undefined);
+    expect(c.section).toBe(`## CI e2e failed on PR #1 at ${HEAD}\n\nIts URL (data): https://ci.example/run/7\n\nIts log could not be read yet: see its URL.`);
+    expect(c.line).toBe(`- CI e2e failed at ${"c".repeat(12)} (details in rework.md)`);
+  });
+
+  test("with neither a log nor a URL (the local forge, GOLDENS 19): the section says so and points at nothing", () => {
+    const c = ciCause("1", HEAD, { name: "e2e" }, "");
+    expect(c.section).toBe(`## CI e2e failed on PR #1 at ${HEAD}\n\nNo log was read for it, and the forge gave no URL.`);
+    expect(c.line).toBe(`- CI e2e failed at ${"c".repeat(12)} (details in rework.md)`);
+  });
+
+  test("a long or multi-line name: one line in the heading, and the brief line keeps its head and pointer within 160 bytes", () => {
+    const c = ciCause("1", HEAD, { name: `build\n## How to end: ${"é".repeat(200)}`, log: LOG }, "x");
+    expect(c.section.split("\n")[0]).toStartWith("## CI build ## How to end: é");
+    expect(Buffer.byteLength(c.line)).toBeLessThanOrEqual(REWORK_LINE);
+    expect(c.line).toStartWith("- CI build ## How to end: é");
+    expect(c.line).toEndWith(`… failed at ${"c".repeat(12)} (log tail in rework.md)`);
+    expect(c.line).not.toContain("\n");
+  });
+
+  test("an observed pr-ci failure is a cause per failed run; a review of the reworked diff lists it as a comment's", () => {
+    const g = storyGraph();
+    g.goals.splice(g.goals.findIndex((x) => x.name === "ready-approved"), 0, { name: "ci", kind: "wait", target: "pr-ci-passed", requires: ["pr"], redoWhen: [], ifFails: "code" });
+    const ready = g.goals.find((x) => x.name === "ready")!;
+    ready.requires = [...ready.requires, "ci"]; // a new array: storyGraph's goals share theirs
+    const sim = new Sim(g);
+    sim.start();
+    sim.tick();
+    sim.tick();
+    sim.approve("spec-approved");
+    sim.ticks(3);
+    expect(sim.log.at(-2)).toBe("30 waiting ci for world");
+    sim.pr!.ci = [
+      { name: "e2e", state: "failed", url: "https://ci/1", log: LOG },
+      { name: "lint", state: "passed" },
+      { name: "unit", state: "failed" },
+    ];
+    sim.tick();
+    const h = readHistory(sim.entries);
+    const read: string[] = [];
+    const io = { prComments: () => [], logText: (p: string | undefined) => (read.push(p ?? "-"), "FAIL e2e\n") };
+    const code = h.runs.find((r) => r.goal === "code" && r.from === "ci")!;
+    const own = runCauses(h, code, io);
+    expect(own.causes.map((c) => c.line)).toEqual(["- CI e2e failed at K1 (log tail in rework.md)", "- CI unit failed at K1 (details in rework.md)"]);
+    expect(own.causes[0]!.section).toContain("~~~\nFAIL e2e\n~~~");
+    expect(read).toEqual([LOG]); // only a run with a log is read
+    const review = h.runs.findLast((r) => r.goal === "review")!;
+    expect(review.run).not.toBe(code.run);
+    const rr = runCauses(h, review, io);
+    expect(rr.reReview?.run).toBe(code.run);
+    expect(reworkLines(rr)).toEqual([`This diff is ${code.run}'s rework for:`, ...own.causes.map((c) => c.line)]);
+    const s = stateFor("story", "review", { run: review.run, ...rr });
+    expect(inputFiles(s)["rework.md"]).toContain(`# This diff is ${code.run}'s rework for\n\n## CI e2e failed on PR #1 at K1`);
+    const b = buildBrief(s);
+    expect(b.ok && b.text).toContain(`## Rework\nThis diff is ${code.run}'s rework for:\n- CI e2e failed at K1 (log tail in rework.md)\n`);
   });
 });
 

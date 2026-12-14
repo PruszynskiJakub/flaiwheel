@@ -7,7 +7,7 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): the ten core words, the f
 ## The contract
 
 - [../SPEC.md](../SPEC.md): the v1 specification. It wins over code.
-- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 17 scenarios on paper, played by `test/golden/` ([README](../../test/golden/README.md)).
+- [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 19 scenarios on paper, played by `test/golden/` ([README](../../test/golden/README.md)).
 - [../../NOTES.md](../../NOTES.md): what the code still lacks against the SPEC, readings taken while building, live-run lessons, open spec questions.
 
 ## Decisions

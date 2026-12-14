@@ -4,13 +4,15 @@
  * comments, the world's side refused, reads cached per instance. Then the actions over it, as a tick takes them.
  */
 import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRANCHES_PER_QUERY, GithubForge, parseMarker, withMarker } from "../../src/adapters/forge-github.ts";
 import { makeGh } from "../../src/adapters/gh.ts";
 import type { Entry, EntryOf, Json } from "../../src/schema/index.ts";
 import { IssueJournal, type ActionRequest, type ActionResult, type IssueContext } from "../../src/vocab/context.io.ts";
 import { ACTION_EFFECTS } from "../../src/vocab/actions/index.io.ts";
+import { revParse } from "../../src/util/git.ts";
+import { readPrCi } from "../../src/vocab/waits/pr-ci-passed.io.ts";
 import { readPrComments } from "../../src/vocab/waits/pr-comments-resolved.io.ts";
 import { readPrMerged } from "../../src/vocab/waits/pr-merged.io.ts";
 import { fakeGh, fakePr, type FakeGh } from "../helpers/fake-gh.ts";
@@ -319,6 +321,158 @@ describe("github forge (SPEC §8.2)", () => {
   });
 });
 
+describe("github forge CI (SPEC §8.2 \"CI.\", ruling C5)", () => {
+  const HEAD = "a".repeat(40);
+  beforeEach(() => {
+    fake = fakeGh();
+  });
+
+  test("the head commit's statusCheckRollup: check runs and commit statuses mapped to pending, passed, failed", () => {
+    const url = (n: string) => `https://ci.example/${n}`;
+    fake.setState({
+      ...fake.state(),
+      prs: [
+        fakePr(1, {
+          headOid: HEAD,
+          ci: [
+            { __typename: "CheckRun", name: "queued", status: "QUEUED", databaseId: 11, workflowRun: 1 },
+            { __typename: "CheckRun", name: "running", status: "IN_PROGRESS", databaseId: 12, workflowRun: 1 },
+            { __typename: "CheckRun", name: "waiting", status: "WAITING", databaseId: 13, workflowRun: 1 },
+            ...["SUCCESS", "NEUTRAL", "SKIPPED"].map((c, i) => ({ __typename: "CheckRun" as const, name: `ok-${c}`, status: "COMPLETED", conclusion: c, databaseId: 20 + i, workflowRun: 1 })),
+            ...["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"].map((c, i) => ({
+              __typename: "CheckRun" as const,
+              name: `bad-${c}`,
+              status: "COMPLETED",
+              conclusion: c,
+              detailsUrl: url(c),
+              databaseId: 30 + i,
+              workflowRun: 2,
+            })),
+            // a check run of another app: no job, so no log
+            { __typename: "CheckRun", name: "other-app", status: "COMPLETED", conclusion: "FAILURE", databaseId: 40, workflowRun: null },
+            ...["SUCCESS", "PENDING", "EXPECTED", "FAILURE", "ERROR"].map((st) => ({ __typename: "StatusContext" as const, context: `status-${st}`, state: st, targetUrl: url(st) })),
+          ],
+        }),
+      ],
+    });
+    const runs = forge().ci(1);
+    const by = Object.fromEntries(runs.map((r) => [r.name, r]));
+    expect(runs.every((r) => r.head === HEAD)).toBe(true);
+    for (const n of ["queued", "running", "waiting", "status-PENDING", "status-EXPECTED"]) expect(by[n]!.state).toBe("pending");
+    for (const n of ["ok-SUCCESS", "ok-NEUTRAL", "ok-SKIPPED", "status-SUCCESS"]) expect(by[n]!.state).toBe("passed");
+    for (const n of ["bad-FAILURE", "bad-TIMED_OUT", "bad-CANCELLED", "bad-ACTION_REQUIRED", "bad-STARTUP_FAILURE", "bad-STALE", "other-app", "status-FAILURE", "status-ERROR"]) {
+      expect(by[n]!.state).toBe("failed");
+    }
+    expect(by["bad-FAILURE"]).toEqual({ head: HEAD, name: "bad-FAILURE", state: "failed", url: url("FAILURE"), job: "30" });
+    expect(by["other-app"]).toEqual({ head: HEAD, name: "other-app", state: "failed" });
+    expect(by["status-ERROR"]).toEqual({ head: HEAD, name: "status-ERROR", state: "failed", url: url("ERROR") });
+    expect(runs).toHaveLength(18);
+  });
+
+  test("no rollup, no commit, no PR: no runs", () => {
+    fake.setState({ ...fake.state(), prs: [fakePr(1, { headOid: HEAD }), fakePr(2)] });
+    const f = forge();
+    expect(f.ci(1)).toEqual([]);
+    expect(f.ci(2)).toEqual([]);
+    expect(f.ci(9)).toEqual([]);
+  });
+
+  test("one gh call a tick: CI comes in the batched PR query; a PR opened by the instance has its CI read once", () => {
+    const state = join(fake.dir, "state");
+    mkdirSync(join(state, "journals"), { recursive: true });
+    for (let i = 1; i <= 3; i++) writeFileSync(join(state, "journals", `issue-${i}.jsonl`), `{"v":1,"seq":1,"kind":"observed"}\n`);
+    fake.setState({
+      ...fake.state(),
+      prs: [1, 2, 3].map((i) =>
+        fakePr(10 + i, { headRefName: `story/issue-${i}`, headOid: HEAD, ci: [{ __typename: "CheckRun", name: "e2e", status: "COMPLETED", conclusion: i === 2 ? "FAILURE" : "SUCCESS", databaseId: i, workflowRun: 1 }] }),
+      ),
+    });
+    const f = new GithubForge("you/home", makeGh(fake.env), state);
+    for (let i = 1; i <= 3; i++) {
+      const pr = f.forIssue(`issue-${i}`)!;
+      expect(f.ci(pr.number)).toEqual([{ head: HEAD, name: "e2e", state: i === 2 ? "failed" : "passed", job: String(i) }]);
+      expect(f.ci(pr.number)).toBe(f.ci(pr.number));
+    }
+    expect(fake.calls()).toHaveLength(1);
+    // CI asked first, before any PR read: the same one read
+    const g = new GithubForge("you/home", makeGh(fake.env), state);
+    expect(g.ci(12)).toMatchObject([{ state: "failed" }]);
+    for (let i = 1; i <= 3; i++) g.ci(g.forIssue(`issue-${i}`)!.number);
+    expect(fake.calls()).toHaveLength(2);
+    // a PR this instance opened: one query for its head's CI, then cached
+    const h = forge();
+    const made = h.open(newPr({ issue: "issue-4", branch: "story/issue-4", key: "issue-4/pr/1" }));
+    fake.update((s) => {
+      s.prs.find((p) => p.number === made.number)!.headOid = HEAD;
+    });
+    const before = fake.calls().length;
+    expect(h.ci(made.number)).toEqual([]);
+    h.ci(made.number);
+    expect(fake.calls().length - before).toBe(1);
+    expect(fake.calls().at(-1)!.args.find((a) => a.startsWith("query="))).toContain("statusCheckRollup");
+  });
+
+  test("ciLog: gh run view --job <id> --log-failed, the job's own log while its run is in progress; none without a job or when gh fails", () => {
+    fake.setState({ ...fake.state(), jobLogs: { "30": "e2e\tRun tests\tFAIL x\n", "32": "lint\tFAIL y\n" }, runsInProgress: ["32"] });
+    const f = forge();
+    expect(f.ciLog(1, { head: HEAD, name: "e2e", state: "failed", job: "30" })).toBe("e2e\tRun tests\tFAIL x\n");
+    expect(fake.calls().map((c) => c.args)).toEqual([["run", "view", "--repo", "you/home", "--job", "30", "--log-failed"]]);
+    // fail fast: the first job failed while others still run, and --log-failed refuses until the whole run completes
+    expect(f.ciLog(1, { head: HEAD, name: "lint", state: "failed", job: "32" })).toBe("lint\tFAIL y\n");
+    expect(fake.calls().slice(1).map((c) => c.args)).toEqual([
+      ["run", "view", "--repo", "you/home", "--job", "32", "--log-failed"],
+      ["api", "repos/you/home/actions/jobs/32/logs"],
+    ]);
+    expect(f.ciLog(1, { head: HEAD, name: "lint", state: "failed", job: "31" })).toBeUndefined();
+    expect(f.ciLog(1, { head: HEAD, name: "status", state: "failed" })).toBeUndefined();
+    expect(fake.calls()).toHaveLength(5);
+  });
+
+  test("past 100 results the rollup is paged: a failure on a later page counts", () => {
+    const ci = Array.from({ length: 130 }, (_, i) => ({
+      __typename: "CheckRun" as const,
+      name: `job-${i}`,
+      status: "COMPLETED",
+      conclusion: i === 119 ? "FAILURE" : "SUCCESS",
+      databaseId: 1000 + i,
+      workflowRun: 1,
+    }));
+    fake.setState({ ...fake.state(), ciPerPage: 50, prs: [fakePr(1, { headOid: HEAD, ci })] });
+    const f = forge();
+    const runs = f.ci(1);
+    expect(runs).toHaveLength(130);
+    expect(runs.filter((r) => r.state === "failed")).toEqual([{ head: HEAD, name: "job-119", state: "failed", job: "1119" }]);
+    expect(f.ciHead(1)).toBe(HEAD);
+    // the PR read, then two more pages
+    expect(fake.calls()).toHaveLength(3);
+  });
+
+  test("a check run re-run at the same commit counts once, its newest attempt; other workflows and statuses stay", () => {
+    fake.setState({
+      ...fake.state(),
+      prs: [
+        fakePr(1, {
+          headOid: HEAD,
+          ci: [
+            { __typename: "CheckRun", name: "e2e", status: "COMPLETED", conclusion: "FAILURE", databaseId: 50, workflowRun: 5 },
+            { __typename: "CheckRun", name: "lint", status: "COMPLETED", conclusion: "CANCELLED", databaseId: 51, workflowRun: 5 },
+            { __typename: "CheckRun", name: "e2e", status: "COMPLETED", conclusion: "SUCCESS", databaseId: 60, workflowRun: 5 },
+            { __typename: "CheckRun", name: "lint", status: "IN_PROGRESS", databaseId: 61, workflowRun: 5 },
+            { __typename: "CheckRun", name: "e2e", status: "COMPLETED", conclusion: "FAILURE", databaseId: 55, workflowRun: 6, workflow: "nightly" },
+            { __typename: "StatusContext", context: "deploy", state: "SUCCESS" },
+          ],
+        }),
+      ],
+    });
+    expect(forge().ci(1)).toEqual([
+      { head: HEAD, name: "e2e", state: "passed", job: "60" },
+      { head: HEAD, name: "lint", state: "pending", job: "61" },
+      { head: HEAD, name: "e2e", state: "failed", job: "55" },
+      { head: HEAD, name: "deploy", state: "passed" },
+    ]);
+  });
+});
+
 // --- the actions over the github forge -------------------------------------------------------------------------
 
 let w: ActionWorld;
@@ -449,5 +603,37 @@ describe("actions over the github forge (SPEC §8, §8.2)", () => {
       s.prs[0]!.threads[0]!.isResolved = true;
     });
     expect(readPrComments(ctxNow())).toMatchObject({ key: "1", value: { open: [] } });
+  });
+
+  test("pr-ci-passed observes GitHub's CI at the PR's head; a failed Actions job's log is read once into the state", async () => {
+    w.build({ "ok.txt": "ok\n" });
+    await take(openPr(1));
+    const head = revParse(w.ctx.repo, "refs/heads/story/issue-1");
+    const old = "b".repeat(40);
+    fake.update((s) => {
+      s.prs[0]!.headOid = head;
+      s.prs[0]!.ci = [
+        { __typename: "CheckRun", name: "unit", status: "COMPLETED", conclusion: "SUCCESS", databaseId: 7, workflowRun: 3 },
+        { __typename: "CheckRun", name: "e2e", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://ci.example/e2e", databaseId: 8, workflowRun: 3 },
+      ];
+      s.jobLogs = { "8": "e2e\tRun\tboom\n" };
+    });
+    const first = readPrCi(ctxNow())!;
+    const log = w.ctx.paths.ciLog("issue-1", 1, head, "e2e");
+    expect(first).toEqual({
+      name: "pr-ci",
+      key: "1",
+      value: { head, runs: [{ name: "e2e", state: "failed", url: "https://ci.example/e2e", log }, { name: "unit", state: "passed" }] },
+    });
+    expect(readFileSync(log, "utf8")).toBe("e2e\tRun\tboom\n");
+    expect(readPrCi(ctxNow())).toEqual(first);
+    expect(fake.calls().filter((c) => c.args[0] === "run")).toHaveLength(1);
+    // the PR's head moved on GitHub (a suggestion committed there): its CI is read at that head, not the local branch's
+    fake.update((s) => {
+      s.prs[0]!.headOid = old;
+      s.prs[0]!.ci = [{ __typename: "CheckRun", name: "e2e", status: "IN_PROGRESS", databaseId: 9, workflowRun: 4 }];
+    });
+    expect(readPrCi(ctxNow())).toMatchObject({ value: { head: old, runs: [{ name: "e2e", state: "pending" }] } });
+    expect(existsSync(log)).toBe(true);
   });
 });

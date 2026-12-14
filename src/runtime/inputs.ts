@@ -261,8 +261,45 @@ export function checkCause(check: string, tree: string, summary: string, log: st
   return { line: line(`${head} ${summary}; log tail in rework.md`), section, label: `check ${check}` };
 }
 
+/** A CI run as the causes read it: a failed run of the `pr-ci-passed` value (ruling C6). */
+export interface CauseCiRun {
+  name: string;
+  url?: string;
+  /** The state file for its failed log (a GitHub Actions job), read once by the wait's reader once it can be. */
+  log?: string;
+}
+
+/**
+ * A failed CI run, as a cause (ruling C6): its URL and, when its failed log was read (`text`; undefined: its file is
+ * not there), the log's tail. The run's name and URL come from the world: on one line, and the name cut so the brief
+ * line keeps its head and its pointer.
+ */
+export function ciCause(pr: string, head: string, run: CauseCiRun, text: string | undefined): Cause {
+  const name = run.name.replace(/\s+/g, " ").trim();
+  const url = run.url?.replace(/\s+/g, " ").trim();
+  const read = run.log !== undefined && text !== undefined;
+  const none =
+    run.log !== undefined
+      ? url
+        ? "Its log could not be read yet: see its URL."
+        : "Its log could not be read yet, and the forge gave no URL."
+      : url
+        ? "No log was read for it (a commit status has none): see its URL."
+        : "No log was read for it, and the forge gave no URL.";
+  const section = [
+    `## CI ${name} failed on PR #${pr} at ${head}`,
+    ...(url ? ["", `Its URL (data): ${url}`] : []),
+    ...(read ? ["", `Its whole failed log: ${run.log}`, "", `Its last ${LOG_LINES} lines (data):`, "", "~~~", logTail(text), "~~~"] : ["", none]),
+  ].join("\n");
+  const tail = ` failed at ${shortId(head)} (${read ? "log tail" : "details"} in rework.md)`;
+  return { line: line(`- CI ${capBytes(name, REWORK_LINE - Buffer.byteLength(`- CI ${tail}`))}${tail}`), section, label: `CI ${name}` };
+}
+
+/** What `logText` gives back for a CI log whose file is not there: a text no log holds. */
+const NO_LOG = "\u0000no log\u0000";
+
 /** What the IO half reads for the causes: a PR's comments, a log's text. */
-interface CauseReader {
+export interface CauseReader {
   prComments(pr: number): CauseComment[];
   logText(path: string | undefined, kept: string | undefined): string;
 }
@@ -319,6 +356,19 @@ function entryCauses(h: History, cause: Entry | undefined, io: CauseReader): Cau
         });
         if (out.length > 0) return out;
       }
+      if (g?.target === "pr-ci-passed" && /^\d+$/.test(cause.data.key)) {
+        const v = o!.value.safeParse(cause.data.value);
+        if (v.success) {
+          const { head, runs } = v.data as { head: string; runs: (CauseCiRun & { state: string })[] };
+          // a log file not there (its read failed so far) reads as the sentinel: no tail is promised
+          const text = (r: CauseCiRun) => (r.log !== undefined ? io.logText(r.log, NO_LOG) : undefined);
+          const out = runs.filter((r) => r.state === "failed").map((r) => {
+            const t = text(r);
+            return ciCause(cause.data.key, head, r, t === NO_LOG ? undefined : t);
+          });
+          if (out.length > 0) return out;
+        }
+      }
       const text = o ? o.describe(cause.data.key, cause.data.value) : JSON.stringify(cause.data.value);
       const name = g?.name ?? cause.data.name;
       return [{ line: line(`- ${name}: ${text}`), section: `## \`${name}\` failed\n\n${text}`, label: name }];
@@ -373,6 +423,14 @@ function reReviewOf(h: History, graph: FlatGraph, goal: FlatGoal, run: RunInfo, 
   if (!maker || maker.run === run.run || maker.reason.startsWith("due")) return undefined;
   const causes = causesOf(h, maker, io);
   return causes.length > 0 ? { run: maker.run, causes } : undefined;
+}
+
+/** A run's causes and, for a run reviewing a reworked diff, that rework's (SPEC §10.2 `rework.md`). Pure over `io`. */
+export function runCauses(h: History, run: RunInfo, io: CauseReader): Pick<RunState, "causes" | "reReview"> {
+  const graph = h.pinned;
+  const goal = graph?.goals.find((g) => g.name === run.goal);
+  const rr = graph && goal && readsCode(graph, goal) ? reReviewOf(h, graph, goal, run, io) : undefined;
+  return { causes: causesOf(h, run, io), ...(rr ? { reReview: rr } : {}) };
 }
 
 /** Whether a goal reads the code: its `redo-when:` has `$change` or `$files`, and it requires a `make: $code` goal. */
@@ -537,12 +595,8 @@ export function readRunState(rt: Runtime, ctx: IssueContext, run: RunInfo, cwd: 
     comments: (issue?.comments ?? []).map((c) => ({ author: c.author, text: c.text })),
     readable: issue !== undefined,
     ...(goal?.do !== undefined ? { doText: goal.do } : {}),
-    causes: causesOf(h, run, io),
+    ...runCauses(h, run, io),
     ...(setup ? { setup } : {}),
-    ...(() => {
-      const rr = graph && goal && code ? reReviewOf(h, graph, goal, run, io) : undefined;
-      return rr ? { reReview: rr } : {};
-    })(),
     findings: openFindings(h).map(asFinding),
     answers,
     earlier,

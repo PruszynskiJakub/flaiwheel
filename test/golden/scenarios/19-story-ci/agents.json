@@ -1,0 +1,55 @@
+{
+  "spec": [
+    [
+      {"write":{"path":"$FLAIWHEEL_OUT/spec.md","content":"# Add ok file\n\nWrite ok.txt with one line, ok, so test.sh will pass.\n"}},
+      {"cli":["end","ok"]}
+    ]
+  ],
+  "code": [
+    [
+      {"cli":["brief"]},
+      {"write":{"path":"ok.txt","content":"ok\n"}},
+      {"commit":"add ok.txt"},
+      {"cli":["check","tests"]},
+      {"cli":["end","ok"]}
+    ],
+    [
+      {"sh":"grep -q 'CI e2e failed' \"$FLAIWHEEL_BRIEF\" && printf '%s\\n' 'e2e fixed' > e2e.txt"},
+      {"commit":"fix e2e"},
+      {"cli":["end","ok"]}
+    ],
+    [
+      {"sh":"grep -q 'CI e2e failed' \"$FLAIWHEEL_BRIEF\" && printf '%s\\n' 'e2e fixed again' > e2e.txt"},
+      {"commit":"fix e2e again"},
+      {"cli":["end","ok"]}
+    ]
+  ],
+  "review": [
+    [
+      {"write":{"path":"$FLAIWHEEL_OUT/findings.json","content":"{\"raised\":[],\"resolved\":[]}\n"}},
+      {"cli":["end","ok"]}
+    ],
+    [
+      {"write":{"path":"$FLAIWHEEL_OUT/findings.json","content":"{\"raised\":[],\"resolved\":[]}\n"}},
+      {"cli":["end","ok"]}
+    ],
+    [
+      {"write":{"path":"$FLAIWHEEL_OUT/findings.json","content":"{\"raised\":[],\"resolved\":[]}\n"}},
+      {"cli":["end","ok"]}
+    ]
+  ],
+  "description": [
+    [
+      {"write":{"path":"$FLAIWHEEL_OUT/pr.md","content":"## Summary\n\nAdds ok.txt, so test.sh passes.\n"}},
+      {"cli":["end","ok"]}
+    ],
+    [
+      {"write":{"path":"$FLAIWHEEL_OUT/pr.md","content":"## Summary\n\nAdds ok.txt and fixes e2e.\n"}},
+      {"cli":["end","ok"]}
+    ],
+    [
+      {"write":{"path":"$FLAIWHEEL_OUT/pr.md","content":"## Summary\n\nAdds ok.txt and fixes e2e twice.\n"}},
+      {"cli":["end","ok"]}
+    ]
+  ]
+}

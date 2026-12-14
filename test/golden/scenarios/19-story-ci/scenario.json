@@ -1,0 +1,198 @@
+{
+ "description": "GOLDENS.md scenario 19, story-ci: a home copies story and waits for CI before ready; a failed CI run reworks the code, a passed one lets ready be taken, and CI failing on the ready PR takes it back to draft.",
+ "steps": [
+  {
+   "owner": [
+    "policy",
+    "copy",
+    "story"
+   ]
+  },
+  {
+   "edit": {
+    "path": ".flaiwheel/policies/story.yaml",
+    "content": {
+     "copy": "story",
+     "replace": {
+      "  comments:       { wait-for: $pr-comments-resolved, requires: [pr], if-fails: code }": "  comments:       { wait-for: $pr-comments-resolved, requires: [pr], if-fails: code }\n  ci:             { wait-for: $pr-ci-passed, requires: [pr], if-fails: code }",
+      "  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments] }": "  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }"
+     }
+    }
+   }
+  },
+  {
+   "tick": 1
+  },
+  {
+   "tick": 1
+  },
+  {
+   "owner": [
+    "approve",
+    "issue-1",
+    "spec-approved"
+   ]
+  },
+  {
+   "tick": 1
+  },
+  {
+   "tick": 2
+  },
+  {
+   "fact": "waiting-md",
+   "contains": [
+    "- issue-1 ci \u00b7 no CI yet at ",
+    "- issue-1 ready-approved"
+   ],
+   "note": "as story-happy up to waiting ci for world: the PR is open, and no CI has reported at its head"
+  },
+  {
+   "world": [
+    "ci",
+    "1",
+    "e2e",
+    "failed"
+   ]
+  },
+  {
+   "tick": 3
+  },
+  {
+   "fact": "path",
+   "path": "<state>/runs/issue-1-r5/brief.md",
+   "contains": [
+    "\n## Rework\n- CI e2e failed at ",
+    " (details in rework.md)\n"
+   ],
+   "note": "the rework brief quotes CI e2e failed under Rework"
+  },
+  {
+   "fact": "path",
+   "path": "<state>/runs/issue-1-r5/inputs/rework.md",
+   "contains": [
+    "\n## CI e2e failed on PR #1 at ",
+    "No log was read for it, and the forge gave no URL."
+   ],
+   "note": "its inputs/rework.md has the failed run's section: the local forge gives neither a log nor a URL"
+  },
+  {
+   "fact": "path",
+   "path": "<state>/runs/issue-1-r6/brief.md",
+   "contains": [
+    "\n## Rework\nThis diff is issue-1-r5's rework for:\n- CI e2e failed at "
+   ],
+   "note": "the reviewer's brief lists CI e2e under Rework as what issue-1-r5's rework was for"
+  },
+  {
+   "fact": "journal",
+   "kind": "run.planned",
+   "count": 7,
+   "note": "one rework for the failed run, though ci stayed failed at C1 until the push"
+  },
+  {
+   "owner": [
+    "status",
+    "issue-1"
+   ]
+  },
+  {
+   "owner": [
+    "approve",
+    "issue-1",
+    "ready-approved"
+   ]
+  },
+  {
+   "world": [
+    "ci",
+    "1",
+    "e2e",
+    "passed"
+   ]
+  },
+  {
+   "tick": 1
+  },
+  {
+   "fact": "waiting-md",
+   "contains": [
+    "- issue-1 merged \u00b7 PR #1"
+   ],
+   "lacks": [
+    "issue-1 ci"
+   ],
+   "note": "the PR is ready; only the merge is waited for"
+  },
+  {
+   "world": [
+    "ci",
+    "1",
+    "e2e",
+    "failed"
+   ]
+  },
+  {
+   "tick": 1
+  },
+  {
+   "fact": "runs",
+   "goals": [
+    "spec",
+    "code",
+    "review",
+    "description",
+    "code",
+    "review",
+    "description",
+    "code"
+   ],
+   "note": "two coder reworks, one per failed CI run"
+  },
+  {
+   "fact": "journal",
+   "kind": "action.finished",
+   "goal": "ready",
+   "count": 2,
+   "note": "the PR went ready (ready/1), then back to draft (undo-1)"
+  },
+  {
+   "fact": "journal",
+   "kind": "waiting",
+   "goal": "ready-approved",
+   "count": 2,
+   "note": "ready-approved asked at D1, and again at D2 after the rework"
+  },
+  {
+   "fact": "path",
+   "path": "<state>/runs/issue-1-r8/brief.md",
+   "contains": [
+    "\n## Rework\n- CI e2e failed at "
+   ],
+   "note": "the second rework brief quotes CI e2e failed under Rework"
+  },
+  {
+   "fact": "path",
+   "path": "<state>/runs/issue-1-r8/inputs/rework.md",
+   "contains": [
+    "\n## CI e2e failed on PR #1 at "
+   ]
+  },
+  {
+   "fact": "prs",
+   "count": 1,
+   "states": [
+    "open"
+   ],
+   "note": "one PR, open, back to draft"
+  },
+  {
+   "fact": "path",
+   "path": "<state>/forge/prs/1.json",
+   "contains": [
+    "\"draft\": true"
+   ],
+   "note": "the PR is a draft again after CI failed on it (R20)"
+  }
+ ]
+}

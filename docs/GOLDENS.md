@@ -31,7 +31,7 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 |---|---|
 | `tick` (×n) | `flaiwheel tick` |
 | `owner: …` | an owner command, e.g. `approve issue-1 spec-approved` |
-| `world: …` | `flaiwheel world merge 1`, `comment 1 "…"`, `resolve 1 c1`, `push-base <file> <content>` |
+| `world: …` | `flaiwheel world merge 1`, `comment 1 "…"`, `resolve 1 c1`, `ci 1 e2e failed`, `push-base <file> <content>` |
 | `edit: <path>` | the runner adds or changes a file in the home's checkout |
 | `advance: 4d` | the runner moves `FLAIWHEEL_NOW` forward |
 | `fault: <action>.after_effect` | the next tick dies right after that action's effect (exit 137) |
@@ -72,6 +72,7 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 | 16 | `story-policy-pinned` | a home policy added mid-flight; `migrate` | new |
 | 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates | new |
 | 18 | `story-base-moves-after-ready` | base moves under a ready PR: back to draft, catch up, retest, ready again | new |
+| 19 | `story-ci` | a home waits for CI before ready: a failed run reworks the code with its name in the brief, a push starts CI again, a red run under a ready PR takes it back to draft | new |
 
 The prototype's `fanout-*` goldens have no counterpart: v1 has no fan-out.
 
@@ -995,6 +996,129 @@ Assertions: no agent ran after the base moved; `ready-approved` was not asked ag
 
 ---
 
+### 19. story-ci
+
+The home waits for CI before the PR goes ready (ruling C7 in [ci-wait.md](wiki/decisions/ci-wait.md)): it copies the built-in `story` with `flaiwheel policy copy`, then adds the wait and makes `ready` require it. The lines of `.flaiwheel/policies/story.yaml` that differ from the copy as written:
+```yaml
+  ci:             { wait-for: $pr-ci-passed, requires: [pr], if-fails: code }
+  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }
+```
+`ci` is written after `comments`. CI here is the local forge's: `world: ci 1 e2e failed` records one result, named `e2e`, at PR #1's current head (SPEC §11); it has no URL and no log. The coder's reworks write `e2e.txt` only when their brief names `CI e2e failed`; `review` and `description` run three times each with the shared scripts, the second `pr.md` different (H3).
+
+Steps: `owner: policy copy story` · `edit: .flaiwheel/policies/story.yaml` · as story-happy up to `waiting ci for world` · `world: ci 1 e2e failed` · tick ×3 · `owner: status issue-1` · `owner: approve issue-1 ready-approved` · `world: ci 1 e2e passed` · tick · `world: ci 1 e2e failed` · tick
+
+```
+$ flaiwheel policy copy story
+wrote .flaiwheel/policies/story.yaml (built-in story, flaiwheel …)
+
+…  as story-happy up to the PR body, with 13 goals pinned
+
+$ flaiwheel tick
+issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy at T1)
+  | …
+issue-1:22 agent:issue-1-r4 run.ended ok
+issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
+issue-1:24 runtime action.requested open-pr issue-1/pr/1
+issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:26 world observed pr-comments #1 · 0 open
+issue-1:27 world observed pr-ci #1 · no CI yet at C1
+issue-1:28 runtime action.requested update-branch issue-1/up-to-date/1
+issue-1:29 runtime action.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:30 runtime waiting ci for world · no CI yet at C1
+issue-1:31 runtime waiting ready-approved for owner · diff D1
+
+$ world: ci 1 e2e failed
+
+$ flaiwheel tick
+issue-1:32 world observed pr-ci #1 · e2e failed at C1
+issue-1:33 runtime run.planned issue-1-r5 code from ci: failed (PR #1 at C1: e2e failed), rework 1 of 2
+issue-1:34 runtime run.started issue-1-r5 code by coder (scripted, worktree at T1)
+  | $ grep -q 'CI e2e failed' "$FLAIWHEEL_BRIEF" && printf '%s\n' 'e2e fixed' > e2e.txt
+  | commit "fix e2e"
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:35)
+  | [agent issue-1-r5 exited 0]
+issue-1:35 agent:issue-1-r5 run.ended ok
+issue-1:36 world observed branch story/issue-1 · D2 T2
+issue-1:37 runtime evidence code ok · D2 T2 (issue-1-r5)
+issue-1:38 runtime evidence tests ok · tree T2
+issue-1:39 runtime run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)
+
+$ flaiwheel tick
+issue-1:40 runtime run.started issue-1-r6 review by reviewer (scripted, copy at T2)
+  | …
+issue-1:41 agent:issue-1-r6 run.ended ok
+issue-1:42 runtime evidence review ok · diff D2, 0 open findings (issue-1-r6)
+issue-1:43 runtime run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)
+
+$ flaiwheel tick
+issue-1:44 runtime run.started issue-1-r7 description by writer (scripted, copy at T2)
+  | …
+issue-1:45 agent:issue-1-r7 run.ended ok
+issue-1:46 runtime evidence description ok · text H3 (issue-1-r7)
+issue-1:47 runtime action.requested open-pr issue-1/pr/2
+issue-1:48 runtime action.finished open-pr issue-1/pr/2 ok · pushed T2 to PR #1
+issue-1:49 world observed pr-ci #1 · no CI yet at C2
+issue-1:50 runtime action.requested update-branch issue-1/up-to-date/2
+issue-1:51 runtime action.finished update-branch issue-1/up-to-date/2 ok · already contains C0
+issue-1:52 runtime waiting ci for world · no CI yet at C2
+issue-1:53 runtime waiting ready-approved for owner · diff D2
+
+$ flaiwheel status issue-1
+story issue-1  "Add ok file"  rework 1 of 2
+
+  spec            ✓ writer issue-1-r1 · text H1
+  spec-approved   ✓ owner · spec H1
+  code            ✓ coder issue-1-r5 · D2 T2 · rework 1 of 2
+  tests           ✓ tests at T2
+  review          ✓ reviewer issue-1-r6 · D2 · 0 open findings
+  description     ✓ writer issue-1-r7 · text H3
+  pr              ✓ PR #1 (draft) at T2
+  up-to-date      ✓ contains main C0
+  comments        ✓ 0 open
+  ci              ⏸ waiting for the world · no CI yet at C2
+  ready-approved  ⏸ waiting for you · diff D2 -> flaiwheel approve issue-1 ready-approved
+  ready           ○ requires ready-approved, ci
+  merged          ○ requires ready
+
+$ flaiwheel approve issue-1 ready-approved
+approved ready-approved · diff D2 (issue-1:54)
+
+$ world: ci 1 e2e passed
+
+$ flaiwheel tick
+issue-1:55 world observed pr-ci #1 · 1 passed at C2
+issue-1:56 runtime action.requested mark-ready issue-1/ready/1
+issue-1:57 runtime action.finished mark-ready issue-1/ready/1 ok · PR #1 ready
+issue-1:58 world observed pr-merged #1 · open
+issue-1:59 runtime waiting merged for world · PR #1
+
+$ world: ci 1 e2e failed
+
+$ flaiwheel tick
+issue-1:60 world observed pr-ci #1 · e2e failed at C2
+issue-1:61 runtime action.requested mark-ready issue-1/ready/undo-1
+issue-1:62 runtime action.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft
+issue-1:63 runtime run.planned issue-1-r8 code from ci: failed (PR #1 at C2: e2e failed), rework 2 of 2
+issue-1:64 runtime run.started issue-1-r8 code by coder (scripted, worktree at T2)
+  | $ grep -q 'CI e2e failed' "$FLAIWHEEL_BRIEF" && printf '%s\n' 'e2e fixed again' > e2e.txt
+  | commit "fix e2e again"
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:65)
+  | [agent issue-1-r8 exited 0]
+issue-1:65 agent:issue-1-r8 run.ended ok
+issue-1:66 world observed branch story/issue-1 · D3 T3
+issue-1:67 runtime evidence code ok · D3 T3 (issue-1-r8)
+issue-1:68 runtime evidence tests ok · tree T3
+issue-1:69 runtime run.planned issue-1-r9 review: due, stale (code changed: D2 → D3)
+```
+
+Up to the PR body the lines are story-happy's, with `13 goals pinned`. The PR is opened as a draft and no CI has reported at its head C1, so `ci` is pending (C4) and waited for beside `ready-approved`. The failed `e2e` sends the code back through `ci`'s `if-fails:`; `ci` stays failed at C1 until the push, but is blocked while `pr` is stale, so it is read again only after the second push and plans no second rework (one rework per failure). The push leaves the new head C2 with no results: `ci` is pending again (C2, C8). `ready-approved` is asked again at D2 (its `redo-when` is `$change`). Once `e2e` passed at C2 and the owner approved, `ready` is taken. `e2e` failing at C2 under the ready PR fails a goal `ready` requires, so the undo goes first, alone in its step (R20), then the rework; it is the second, `rework 2 of 2`.
+
+Assertions: four coder runs in all, each rework planned `from ci` (runs spec, code, review, description, code, review, description, code); seven `run.planned` after the first failure's three ticks; the rework brief has `- CI e2e failed at C1 (details in rework.md)` under Rework (no log was read, so it points at the details, not a log tail), and its `inputs/rework.md` a section `## CI e2e failed on PR #1 at <head>` saying no log was read and the forge gave no URL; the reviewer's brief (`issue-1-r6`) lists it under `This diff is issue-1-r5's rework for:`; after `ready` is taken `waiting.md` lists `merged · PR #1` and no `ci`; `ready-approved` was asked twice (D1, D2); `action.finished` for `ready` twice (`ready/1`, `undo-1`); `issue-1-r8`'s brief and `rework.md` name `CI e2e failed` at C2; one PR, open and a draft again.
+
+---
+
 ## Readings taken
 
 Where SPEC leaves a printed format or a test detail open, this file takes the simplest reading. Each needs the owner's check, and a bullet in NOTES.md once accepted. Formats SPEC states itself are in SPEC's own readings, not here.
@@ -1011,3 +1135,4 @@ Where SPEC leaves a printed format or a test detail open, this file takes the si
 - **`resolve` from an agent** is a command that is neither agent nor owner (SPEC §10.5): `refused: resolve is not an agent command`, exit 3.
 - **A file in `$FLAIWHEEL_OUT` that the goal doesn't name** is ignored silently: `end ok` prints nothing about it and the file stays in `runs/<run>/out/`.
 - **The `comment` action's receipt prints `ok · 1 comment`**, and a closed triage issue's reason is the goal `comment`, as every `done` goal's name is.
+- **A CI value in a line** (`pr-ci`, GOLDENS 19) reads as its wait describes it: `observed pr-ci #<n> · <what> at <head>`, and `<what> at <head>` in `waiting` and `status`, `<what>` being the failed runs' names (`e2e failed`), else `no CI yet`, else the pending ones' names (`e2e pending`), else how many passed (`1 passed`).
