@@ -1,6 +1,6 @@
 # Limits: rework, time and wait
 
-Status: decided by the owner. Where main is behind [SPEC.md](../../SPEC.md): [NOTES.md](../../../NOTES.md), "Code behind SPEC".
+Status: decided by the owner. What is still open: [NOTES.md](../../../NOTES.md).
 
 ## Decision
 

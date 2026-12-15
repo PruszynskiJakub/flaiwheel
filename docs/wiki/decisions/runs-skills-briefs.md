@@ -1,6 +1,6 @@
 # Runs: skills, briefs, hooks, tool policy
 
-Status: decided by the owner, on questions raised while building v1 and after live runs 1 to 5. Where main is behind [SPEC.md](../../SPEC.md): [NOTES.md](../../../NOTES.md), "Code behind SPEC". The probes and live run 5 behind D7–D10 are in [docs/evidence/](../../evidence/). What a goal delivers and where it runs: [goals-and-executors.md](goals-and-executors.md).
+Status: decided by the owner, on questions raised while building v1 and after live runs 1 to 5. What is still open: [NOTES.md](../../../NOTES.md). The probes and live run 5 behind D7–D10 are in [docs/evidence/](../../evidence/). What a goal delivers and where it runs: [goals-and-executors.md](goals-and-executors.md).
 
 ## Rulings
 

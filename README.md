@@ -2,7 +2,8 @@
 
 flaiwheel carries issues to merged pull requests: it reads the issues of a repo (the home), runs coding agents on the goals
 of the matching policy, asks the owner where a policy says so (approve a spec, answer a question), and delivers
-the result as a pull request. The exact behaviour is in [docs/SPEC.md](docs/SPEC.md); the words are defined in
+the result as a pull request. The exact behaviour is in its tests and [scenarios](test/golden/scenarios/), the reasons
+in [docs/wiki/](docs/wiki/index.md); the words are defined in
 [GLOSSARY.md](GLOSSARY.md); how to write or change a policy, every keyword and `$` word with examples, is
 [docs/POLICIES.md](docs/POLICIES.md).
 
@@ -67,6 +68,42 @@ flaiwheel watch
   Resolve on GitHub. Conversation comments are ignored.
 - flaiwheel never merges: merging the pull request is yours, on GitHub. The `flaiwheel world …` commands are for
   the local forge only.
+
+## repo.yaml
+
+Everything flaiwheel reads from the home is in `.flaiwheel/`: `repo.yaml`, and the home's own policies in
+`policies/*.yaml` (optional; the built-ins `story`, `hotfix` and `triage` are always there).
+
+```yaml
+owner: you                                # with GitHub: your login
+base: main
+remote: origin                            # the plain git remote, also on GitHub
+tracker: { kind: local, dir: issues }     # or { kind: github, repo: owner/name }
+forge: { kind: local }                    # or { kind: github, repo: owner/name }
+setup: bun install --frozen-lockfile      # optional
+checks:
+  tests: bun test
+executors:
+  opus:    { harness: claude, model: opus }
+  sonnet:  { harness: claude, model: sonnet }
+  default: sonnet
+  coder:   [opus, sonnet]
+```
+
+- **Executors.** A goal's `by:` names one. An entry is a definition `{ harness, model? }`, another executor's name,
+  or a list tried in order: the first whose harness is available runs (a run never switches mid-run). A name the
+  home doesn't define falls back to `default`. The built-ins name `coder`, `reviewer` and `writer`.
+- **Setup** runs with `sh -c` at the root of every tree flaiwheel hands over: before each check and before each
+  run. It fails on a nonzero exit, after 10 minutes, or when it leaves a tracked or unignored file changed
+  (`node_modules/` is fine). A failure before a check fails the check; before a run, the run starts anyway and its
+  brief says so.
+- **Runs use your own setup**: your environment, MCP servers, plugins and Claude Code settings, as is. flaiwheel adds
+  its skills plugin, its hooks, and denies the outward commands (`git push`, `gh`, `curl`, …): it makes every outward
+  effect itself.
+- **After an issue ends** flaiwheel never closes, unassigns or relabels it; a merged PR's `Closes #<n>.` closes it
+  (on GitHub only when the PR's base is the default branch). A closed issue never starts again: open a new one.
+- The state (journals, worktrees, runs) lives outside the home, in `FLAIWHEEL_STATE` (default
+  `~/.local/state/flaiwheel/<home>-<hash>/`).
 
 ## Release
 

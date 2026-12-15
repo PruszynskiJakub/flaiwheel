@@ -1,6 +1,6 @@
 # Docs layout: each kind of knowledge in one place
 
-Status: decided by the owner, 2026-12-15. Not yet carried out: SPEC.md, GOLDENS.md and NOTES.md's "Readings" still stand until the retirement below is done.
+Status: decided by the owner, 2026-12-15. SPEC.md retired the same day: every section is a stub naming its tests and decisions, and NOTES' readings went to [readings.md](readings.md). Still to do: the comment pass (the "SPEC §N" citations in `src/` and `test/`), then SPEC.md goes; GOLDENS.md, once each scenario has its README.
 
 ## Context
 

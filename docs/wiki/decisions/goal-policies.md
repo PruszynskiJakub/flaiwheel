@@ -48,4 +48,6 @@ Left out on purpose; v1 code must not decide them by accident.
 - News: `flaiwheel news` and a `news:` line on agent replies.
 - Folder entries in `files:` (a variable number of files, such as `screenshots/`).
 - Stories that use or change other repos (client repos inside the home), with what comes with them: the forbid list's automatic terms, `visibility` (open or private) and a private repo's PR body.
+- Goals or policies that apply only under a condition (`if:`), and policies built from others (`extends`, `without`): [goal-syntax.md](goal-syntax.md).
+- flaiwheel merging a PR on GitHub, or reading its conversation comments ([rebuild-rulings.md](rebuild-rulings.md) R12).
 - GitLab tracker and forge adapters (GitHub came into v1 by R10–R12, [rebuild-rulings.md](rebuild-rulings.md)).

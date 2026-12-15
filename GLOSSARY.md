@@ -1,6 +1,6 @@
 # Glossary
 
-flaiwheel's words, each defined once, here. Code, CLI output, the journal, briefs, skills and docs use these and no others: a name that isn't here isn't flaiwheel's. This file says what each thing is; [SPEC.md](docs/SPEC.md) says how it behaves. On a word's meaning this file wins, on behaviour SPEC does. A new word, or a new meaning for an old one, is an owner ruling and lands here first.
+flaiwheel's words, each defined once, here. Code, CLI output, the journal, briefs, skills and docs use these and no others: a name that isn't here isn't flaiwheel's. This file says what each thing is; the tests and scenarios say how it behaves, the [decisions](docs/wiki/decisions/) why. A new word, or a new meaning for an old one, is an owner ruling and lands here first.
 
 flaiwheel carries an **issue** through a **policy**: a graph of **goals**, each of which must become true. An **AI goal** is made true by a **run** under the **executor** it names: in the issue's **worktree** when it makes code, else in a throwaway **copy**, and it hands back **delivered files**. flaiwheel makes a **check** true by running a command, an **action** by an outward effect; the world makes a **wait** true and the **owner** an **approval**. Everything that happens is an entry in the issue's **journal**, kept in the **state**, outside the **home**, and every decision is read from it.
 
@@ -14,7 +14,7 @@ Seen through domain-driven design. These lenses are for reading; none of them is
 | core | the policy language and the decider: goals, versions, staleness, people last. The rest serves them. |
 | aggregate | the **issue**. Its journal is the consistency boundary: one append at a time, under a lock and a check of the head seq (`JournalConflict`: read again, decide again). |
 | entities in it | runs (`<issue>-r<k>`), findings (`F<n>`), questions: each lives in its issue's journal only. |
-| domain events | journal entries (SPEC §6), each kind with the one author that may write it. |
+| domain events | journal entries, each kind with the one author that may write it. |
 | decider | `step`, pure, in `src/kernel/`. Its commands are **moves**; the runtime executes them and appends what happened. |
 | projections | goal states, `status`, `why`, the brief and its input files, `waiting.md`: derived from the journal, never stored. |
 | value objects | versions, the pinned graph, executor definitions. |
@@ -52,13 +52,13 @@ Seen through domain-driven design. These lenses are for reading; none of them is
 
 ## Deciding: the issue and its journal
 
-SPEC §6–§7 · `src/kernel/` (pure), `src/journal/`
+`src/kernel/` (pure), `src/journal/`
 
 | Word | Means |
 |---|---|
 | **issue** | One piece of work from the tracker, carried through one policy from start to close. Id `issue-<n>`, `<n>` the tracker's number. |
 | **journal** | The append-only record of one issue, `journals/<issue>.jsonl`. Every decision is read from it. |
-| **entry** | One line of a journal: an envelope (`seq`, `at`, `author`, `cause`, …) and a kind with its data (SPEC §6). |
+| **entry** | One line of a journal: an envelope (`seq`, `at`, `author`, `cause`, …) and a kind with its data. |
 | **author** | Who wrote an entry: `runtime`, `world`, `owner` or `agent:<run>`. Set by the entry point, never by an argument. |
 | **evidence** | What says a goal held or failed, at which versions: an `evidence` entry (AI goals, checks), an `action.finished` (actions), a `decided` (approvals), the latest observed value (waits). |
 | **version** | The fingerprint of what something made: the code's; a **text**'s (one sha256 over a file goal's files); a **decision** (its evidence or `decided` entry); an action's receipt; a wait's observed value; and the base sha. Each goal has its own. |
@@ -68,7 +68,7 @@ SPEC §6–§7 · `src/kernel/` (pure), `src/journal/`
 | **goal state** | Derived from the journal on every call, never stored. **blocked**: a goal it requires doesn't hold. **due**: not blocked, and no evidence at the current versions. **producing**: a run, an action or a wait is under way for it. **failed**: its latest evidence at the current versions is a failure. **holds**: ok evidence at the current versions, and every goal it requires holds. |
 | **step** | `step(entries, graph, now) → moves`: the one place flaiwheel decides. No IO, no clock but `now`. |
 | **move** | What `step` returns for the runtime to execute: `close`, `escalate`, `ask`, `wait`, `run_check`, `take_action`, `plan_run`, `record_evidence`. Only what the journal doesn't already show. |
-| **fixed behaviour** | What `step` does that no policy writes: record an ended run's evidence, retry a crash, escalate at a limit, take an undo (SPEC §7.4). |
+| **fixed behaviour** | What `step` does that no policy writes: record an ended run's evidence, retry a crash, escalate at a limit, take an undo. |
 | **people last** | An approval is due only once every check and AI goal sharing a `redo-when:` target with it holds, so the owner is asked about finished work. |
 | **rework** | A run planned because a goal failed: of the goal its `if-fails:` names, or, for a rejected approval, of the goal that made what it approves. One per failure; `limits.rework` counts them, a rejection's excepted. |
 | **escalation** | The owner is asked whether to go on: at a limit, after a stuck run, a second crash in a row, or a failure nothing reworks. Approved: counts and wait clocks reset. Rejected: the issue closes `abandoned`. While one is open, nothing goes on but undos. |
@@ -79,7 +79,7 @@ SPEC §6–§7 · `src/kernel/` (pure), `src/journal/`
 
 ## Runs: AI work
 
-SPEC §9–§10 · `src/runtime/` (`launch`, `workspace`, `brief`, `inputs`), `src/adapters/harness-*`, `src/plugin/`
+`src/runtime/` (`launch`, `workspace`, `brief`, `inputs`), `src/adapters/harness-*`, `src/plugin/`
 
 | Word | Means |
 |---|---|
@@ -101,7 +101,7 @@ SPEC §9–§10 · `src/runtime/` (`launch`, `workspace`, `brief`, `inputs`), `s
 
 ## Effects and the world
 
-SPEC §3, §8 · `src/vocab/actions/`, `src/vocab/waits/`, `src/adapters/` (tracker, forge, remote, `gh`)
+`src/vocab/actions/`, `src/vocab/waits/`, `src/adapters/` (tracker, forge, remote, `gh`)
 
 | Word | Means |
 |---|---|
@@ -138,12 +138,12 @@ The github tracker and forge (`src/adapters/*-github.ts`) translate; nothing pas
 
 ## Operating: home, state, tick
 
-SPEC §3, §11–§13 · `src/runtime/tick.ts`, `src/cli.ts`, `src/runtime/authority.ts`
+`src/runtime/tick.ts`, `src/cli.ts`, `src/runtime/authority.ts`
 
 | Word | Means |
 |---|---|
 | **home** | The repo `flaiwheel init` ran in. It holds `.flaiwheel/` (`repo.yaml`, `policies/`), and issues change it. |
-| **state** | flaiwheel's local folder, outside every repo, one per home (`FLAIWHEEL_STATE`): journals, worktrees, copies, runs, check checkouts, logs, the local forge, `waiting.md` (SPEC §13). |
+| **state** | flaiwheel's local folder, outside every repo, one per home (`FLAIWHEEL_STATE`): journals, worktrees, copies, runs, check checkouts, logs, the local forge, `waiting.md`. |
 | **owner** | The one person who approves, answers and decides escalations (`$owner`; on GitHub, a login). A command run outside any run is the owner's. |
 | **authority** | Who may write what: agent commands only from a live run, owner commands only from outside one, nothing from a check, `runtime` and `world` entries only by the runtime. A guard against mistakes, not a security boundary. |
 | **tick** | One pass of the runtime over every open issue, in phases: **observe** the tracker and the world; **reconcile** (replay actions, catch crashed and overdue runs); **settle** (step and execute until nothing is left); **launch** planned runs; **cleanup**; rewrite the waiting list. `watch` ticks in a loop. |
@@ -158,7 +158,7 @@ SPEC §3, §11–§13 · `src/runtime/tick.ts`, `src/cli.ts`, `src/runtime/autho
 | **run** | an agent session · `run:`, the verb of a check · a CI run on the forge | "run" alone is the agent session; a `run:` goal is a **check**; the forge's is a **CI run** |
 | **copy** | the throwaway repository · the file `policy copy` writes | "copy" alone is the repository; the file is a **home policy** |
 | **state** | the folder · a goal's state | "the state" is the folder; blocked, due, … are **goal states** |
-| **policy** | the goal graph · the tool policy, one set of denies for every run (SPEC §10.3) | "policy" alone is the goal graph |
+| **policy** | the goal graph · the tool policy, one set of denies for every run | "policy" alone is the goal graph |
 | **wait**, **waiting** | a goal (`wait-for:`) · the `waiting` entry, written for approvals and escalations too · `end waiting` · `limits.wait` · the `wait` move | a **wait** is the goal; the entry is "waiting for the owner" or "waiting on the world" |
 | **description** | the key `description:`, text for people · the built-in goal `description`, which writes `pr.md` | "`description:`" for the key, "the `description` goal" for the goal |
 | **kind** | a goal's kind · an entry's kind · a tracker's or forge's kind (`local`, `github`) | say whose |

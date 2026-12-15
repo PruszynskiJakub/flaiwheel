@@ -1,6 +1,6 @@
 # Setup: a command run in every tree before anything runs in it (R19)
 
-Status: decided by the owner, 2026-12-08 (ruling R19). Where main is behind [SPEC.md](../../SPEC.md): [NOTES.md](../../../NOTES.md), "Code behind SPEC".
+Status: decided by the owner, 2026-12-08 (ruling R19). What is still open: [NOTES.md](../../../NOTES.md).
 
 ## Context
 

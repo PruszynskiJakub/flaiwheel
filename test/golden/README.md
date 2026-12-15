@@ -1,4 +1,4 @@
-# Golden runner (SPEC §15)
+# Golden runner
 
 `bun test test/golden` plays every `scenarios/<NN-name>/` through the CLI only (`bun src/cli.ts …` subprocesses) and
 compares its normalised outputs with expected files **written by hand from docs/GOLDENS.md**. The test never writes
@@ -8,7 +8,7 @@ expected files. `FLAIWHEEL_GOLDEN_ACTUAL=<dir> bun test test/golden` dumps each 
 All 19 scenarios match their paper today, with no tolerated line; `known-differences.md` files hold notes and the
 `## facts` each scenario asserts.
 
-**A golden file is accepted only after a person has read it** (SPEC §15). An expected file is transcribed from the
+**A golden file is accepted only after a person has read it**. An expected file is transcribed from the
 paper, never copied from the program's output; when the program and the paper differ, a person decides which is
 wrong (below, `known-differences.md`).
 
@@ -44,7 +44,7 @@ folder outside the home (`FLAIWHEEL_STATE`, so the state prints as `<tmp>/state`
 
 Issues go to the local tracker (`repo/issues/<n>.json`, uncommitted). Commands run with cwd `repo`, `HOME=<tmp>`,
 `FLAIWHEEL_STATE=<tmp>/state`, `FLAIWHEEL_AGENTS=<scenario>/agents.json`, and no other `FLAIWHEEL_*` or `GIT_*` from
-the caller. The home is found from the cwd; a run's env doesn't name it (its `flaiwheel` shim does, SPEC §10.3).
+the caller. The home is found from the cwd; a run's env doesn't name it (its `flaiwheel` shim does).
 
 ### scenario.json
 
@@ -89,7 +89,7 @@ line; the file ends with a newline. Agent output inside a tick is the program's 
 ### agents.json
 
 `{ "<goal>": [script, …] }`: per goal name, a queue of scripts; the k-th run of a goal started in the state (counted over
-every journal) plays script k (SPEC §10.3; GOLDENS 10's `answer` run 2 is issue #2's). None left:
+every journal) plays script k (GOLDENS 10's `answer` run 2 is issue #2's). None left:
 `flaiwheel end ok` with nothing done. A script is a list of steps:
 
 | Step | Does | Agent output |
@@ -122,7 +122,7 @@ its `contains`/`lacks` texts) are replaced by the real paths.
 | `{"fact": "path", "path": "<state>/runs/issue-1-r1/out/spec.md", "exists": true}` · `{"fact": "path", "path": "<state>/runs/issue-1-r2/brief.md", "contains": [".."], "lacks": [".."]}` · `"empty": true` · `"copyOf": "story"` | a path exists / is missing / is an empty dir / is a file holding each `contains` text and no `lacks` text / is the built-in's copy as `policy copy` writes it, byte for byte |
 | `{"fact": "issue", "number": 1, "labels": [], "comments": 1}` | the local tracker's issue: its labels (in order) and how many comments (`{author, text}`) it has |
 
-After the steps the runner checks every brief in `runs/` (GOLDENS setup, SPEC §10.2, §10.5): at most 4096 bytes; its
+After the steps the runner checks every brief in `runs/` (GOLDENS setup): at most 4096 bytes; its
 Rules and How to end whole; each skill hint line exactly `Use the [flaiwheel:]<name> skill.` (a brief may have none:
 triage, a goal with no `skills:`); no `SKILL.md` and no `Done when` anywhere.
 

@@ -6,13 +6,14 @@ New here? Start with [GLOSSARY.md](../../GLOSSARY.md): every word flaiwheel uses
 
 ## The contract
 
-- [../SPEC.md](../SPEC.md): the v1 specification. It wins over code.
+- The tests and the scenarios in `test/golden/scenarios/` pin what flaiwheel does; [../SPEC.md](../SPEC.md) is retired, a list of stubs naming those tests.
 - [../GOLDENS.md](../GOLDENS.md): the expected behaviour, as 19 scenarios on paper, played by `test/golden/` ([README](../../test/golden/README.md)).
-- [../../NOTES.md](../../NOTES.md): what the code still lacks against the SPEC, readings taken while building, live-run lessons, open spec questions.
+- [../../NOTES.md](../../NOTES.md): what is open: not confirmed live, known limits, questions, rulings not yet in an ADR.
 
 ## Decisions
 
-- [decisions/docs-layout.md](decisions/docs-layout.md): (2026-12-15) where each kind of knowledge lives: words in GLOSSARY, why in ADRs, behaviour in scenarios and tests, how in self-describing code, orientation in root and nested AGENTS.md; SPEC and GOLDENS retired section by section. Not yet carried out.
+- [decisions/docs-layout.md](decisions/docs-layout.md): (2026-12-15) where each kind of knowledge lives: words in GLOSSARY, why in ADRs, behaviour in scenarios and tests, how in self-describing code, orientation in root and nested AGENTS.md. SPEC retired; GOLDENS next.
+- [decisions/readings.md](decisions/readings.md): the simplest readings the build took where a ruling left a detail open (each awaits the owner's check), and the live-run lessons that still shape the code.
 - [decisions/goal-syntax.md](decisions/goal-syntax.md): the goal syntax (2026-12-13): one verb per goal (`make:` + `by:`, `run:`, `act:`, `wait-for:`, `ask:`), `requires:` for order and `redo-when:` for staleness with each verb's rule, `if-fails:`, `description:`; no `if:`, `extends` or `without`; built-ins flat, changed by `flaiwheel policy copy`; the words action, wait, approval; journal v2.
 - [decisions/goal-policies.md](decisions/goal-policies.md): the goal-policy model and its rulings (versions, pinning, people last, forbidden words; `extends`, customising a built-in and off goals superseded by goal-syntax.md), and the one list of what is not in v1.
 - [decisions/goals-and-executors.md](decisions/goals-and-executors.md): `by:` names an executor; an AI goal delivers code, findings or files (now written `make:`, goal-syntax.md); goals that don't commit run in a throwaway copy; a failure sends a named goal back (now `if-fails:`); triage answers with a comment; the home, `.flaiwheel/` and state outside every repo.
