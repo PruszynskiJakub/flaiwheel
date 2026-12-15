@@ -1,0 +1,27 @@
+# Releasing flaiwheel (docs/wiki/release.md). An issue assigned to the owner with the labels flaiwheel, release and
+# version: the writer drafts the release notes and the version; the owner approves them; the writer bumps
+# package.json and CHANGELOG.md; the tests run; the PR opens with the notes as its body. Merging is the owner's, on
+# GitHub. The merge changes package.json's version on main, and the release workflow then tests, publishes and tags.
+policy: release
+starts: { issue: { labels: [flaiwheel, release, version], assignee: $owner } }
+goals:
+  notes:
+    make: release.md
+    by: writer
+    description: "the next version and its release notes"
+    do: "Write release.md: line 1 'Version: X.Y.Z', then the changes since the commit that set package.json's current version (git log -G'\"version\"' -- package.json), for a user of flaiwheel, under '### Breaking', '### Added', '### Fixed' (### only: it goes under a ## heading; leave out an empty one). Semver, 0.x: a break in policy syntax, CLI or journal bumps the minor, else the patch. The issue may name the version: take it."
+  notes-approved: { ask: $owner, requires: [notes], redo-when: notes, description: "the version and the notes" }
+  bump:
+    make: $code
+    by: writer
+    requires: [notes, notes-approved]
+    redo-when: notes-approved
+    description: "package.json's version and the CHANGELOG.md entry"
+    do: "Change only package.json's version and CHANGELOG.md: set version to release.md's X.Y.Z; put release.md's text, without its Version line, under '## X.Y.Z (YYYY-MM-DD)' at the top of CHANGELOG.md, below its intro. Commit as 'Release X.Y.Z'. No tag, no push: the release workflow tags after the merge."
+  tests:      { run: tests, requires: [bump], if-fails: bump }
+  pr:         { act: $open-pr, requires: [tests, notes], redo-when: [notes, $branch], if-fails: bump }
+  up-to-date: { act: $update-branch, requires: [pr], if-fails: bump }
+  ready:      { act: $mark-ready, requires: [up-to-date] }
+  merged:     { wait-for: $pr-merged, requires: [ready] }
+done: [merged]
+limits: { rework: 1, time: 30m, wait: 7d }

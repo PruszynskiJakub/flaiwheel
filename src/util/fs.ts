@@ -103,6 +103,11 @@ export interface StatePaths {
   checkout(issue: string, tree7: string): string;
   run(run: string): RunPaths;
   log(who: string, check: string, n: number): string;
+  /**
+   * `ci/<issue>/<pr>-<head12>-<name>.log`: a failed CI run's log, read once (`pr-ci-passed`, ruling C6). The name is
+   * the forge's run name with every character outside `A-Za-z0-9._-` made `_`.
+   */
+  ciLog(issue: string, pr: number, head: string, name: string): string;
   /** `forge/prs/`, the local forge's folder. */
   forgePrs: string;
   forgePr(n: number): string;
@@ -141,6 +146,12 @@ export function statePaths(root: string): StatePaths {
     log: (who, check, n) => {
       if (!Number.isInteger(n) || n < 1) throw new Error(`not a log number: ${n}`);
       return join(root, "logs", `${runOrIssuePart(who)}-${namePart(check)}-${n}.log`);
+    },
+    ciLog: (issue, pr, head, name) => {
+      if (!Number.isInteger(pr) || pr < 1) throw new Error(`not a PR number: ${pr}`);
+      if (!/^[0-9a-f]{12,}$/.test(head)) throw new Error(`not a commit sha: ${JSON.stringify(head)}`);
+      if (!name) throw new Error("a CI run needs a name");
+      return join(root, "ci", issuePart(issue), `${pr}-${head.slice(0, 12)}-${name.replace(/[^A-Za-z0-9._-]/g, "_")}.log`);
     },
     forgePrs: join(root, "forge", "prs"),
     forgePr: (n) => {

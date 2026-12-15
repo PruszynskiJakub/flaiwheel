@@ -11,15 +11,15 @@ Example briefs as the agents received them: [implementer](brief-implementer.md),
 | Step | Who | Result |
 |---|---|---|
 | is-5-r1 triager | claude, 8 turns, 37 s, $0.31 | `duplicate`, with the note "Duplicate of #2 … and its spec issue #4". Right. |
-| is-4-r1 planner | claude, 8 turns, 78 s, $0.57 | A 10 KB [spec](spec-is-4.md). It has a "What exists today" section (base commit, files, token values) and 12 numbered criteria, each marked unit or app. It names #5 as out of scope and found the shadcn dark checkbox specificity trap ahead of time. |
+| is-4-r1 planner | claude, 8 turns, 78 s, $0.57 | A 10 KB spec. It has a "What exists today" section (base commit, files, token values) and 12 numbered criteria, each marked unit or app. It names #5 as out of scope and found the shadcn dark checkbox specificity trap ahead of time. |
 | Spec gate | owner | approved |
-| is-4-r2 implementer | claude, 23 turns, 236 s, $1.17 | 10 files, +280. It added `src/theme.js` with tests (53 tests in total), and the check passed at d4e82f8. The commit has **no AI trailer**. [Handoff](is-4-r2.md). |
-| is-4-r3 reviewer | claude, 11 turns, 144 s, $0.73 | **It ran the app in Playwright.** It measured contrast for every criterion, emulated the OS colour scheme, tested the radiogroup by keyboard and checked first paint after a reload. It wrote one line of evidence per criterion and raised no findings. [Handoff](is-4-r3.md). |
+| is-4-r2 implementer | claude, 23 turns, 236 s, $1.17 | 10 files, +280. It added `src/theme.js` with tests (53 tests in total), and the check passed at d4e82f8. The commit has **no AI trailer**. |
+| is-4-r3 reviewer | claude, 11 turns, 144 s, $0.73 | **It ran the app in Playwright.** It measured contrast for every criterion, emulated the OS colour scheme, tested the radiogroup by keyboard and checked first paint after a reload. It wrote one line of evidence per criterion and raised no findings. |
 | PR #3, ready gate, merge | runtime, then the owner | is-4 closed |
 
 ## Proof
 
-[drive.ts](drive.ts) runs against a clean clone of `story/is-4`. It checked three things:
+A headless Chrome script ran against a clean clone of `story/is-4`. It checked three things:
 - With the OS set to dark and no stored choice, the app is dark (System).
 - Choosing Light while the OS is dark gives light, and that survives a reload.
 - Choosing Dark and reloading on a light OS gives dark from first paint, with `aria-checked` on Dark.

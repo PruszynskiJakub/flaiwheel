@@ -1,9 +1,11 @@
 # flaiwheel
 
-flaiwheel turns issues into stories: it reads the issues of a repo (the home), runs coding agents on the goals
+flaiwheel carries issues to merged pull requests: it reads the issues of a repo (the home), runs coding agents on the goals
 of the matching policy, asks the owner where a policy says so (approve a spec, answer a question), and delivers
-the result as a pull request. The exact behaviour is in [docs/SPEC.md](docs/SPEC.md); the words are explained in
-[docs/GLOSSARY.md](docs/GLOSSARY.md).
+the result as a pull request. The exact behaviour is in its tests and [scenarios](test/golden/scenarios/), the reasons
+in [docs/wiki/](docs/wiki/index.md); the words are defined in
+[GLOSSARY.md](GLOSSARY.md); how to write or change a policy, every keyword and `$` word with examples, is
+[docs/POLICIES.md](docs/POLICIES.md).
 
 ## Install
 
@@ -30,7 +32,7 @@ The agents run through Claude Code (`claude` on `PATH`, or the binary named by `
 
 ## Quick start: a local home
 
-Issues and pull requests live in files inside the home; good for trying flaiwheel out.
+Issues are JSON files in the home and pull requests live in flaiwheel's state; good for trying flaiwheel out.
 
 ```sh
 cd my-repo
@@ -39,9 +41,13 @@ flaiwheel init          # writes .flaiwheel/repo.yaml and .flaiwheel/policies/
 #   checks:
 #     tests: bun test
 flaiwheel policy check  # every policy loads
+# open an issue: issues/1.json, with assignee the owner from repo.yaml
+#   { "title": "Add a --verbose flag", "labels": ["flaiwheel"], "assignee": "<owner>" }
 flaiwheel tick          # one pass: observe issues, run what is ready
 flaiwheel watch         # tick again and again
-flaiwheel status        # what every story is doing and what waits on you
+flaiwheel status        # what every issue is doing and what waits on you
+flaiwheel approve issue-1 spec-approved   # answer what waits on you (`reject … --note` to send it back)
+flaiwheel world merge 1 # the local forge has no web page: merge PR 1 here
 ```
 
 ## Quick start: a GitHub home
@@ -63,21 +69,49 @@ flaiwheel watch
 - flaiwheel never merges: merging the pull request is yours, on GitHub. The `flaiwheel world …` commands are for
   the local forge only.
 
-## Release
+## repo.yaml
 
-Maintainers publish a new version from a clean `main`:
+Everything flaiwheel reads from the home is in `.flaiwheel/`: `repo.yaml`, and the home's own policies in
+`policies/*.yaml` (optional; the built-ins `story`, `hotfix` and `triage` are always there).
 
-```sh
-# 1. bump "version" in package.json (e.g. 0.2.0) and commit it
-git commit -am "Release 0.2.0"
-# 2. tag it with the same version, prefixed by v
-git tag v0.2.0
-# 3. push the commit and the tag
-git push origin main v0.2.0
+```yaml
+owner: you                                # with GitHub: your login
+base: main
+remote: origin                            # the plain git remote, also on GitHub
+tracker: { kind: local, dir: issues }     # or { kind: github, repo: owner/name }
+forge: { kind: local }                    # or { kind: github, repo: owner/name }
+setup: bun install --frozen-lockfile      # optional
+checks:
+  tests: bun test
+executors:
+  opus:    { harness: claude, model: opus }
+  sonnet:  { harness: claude, model: sonnet }
+  default: sonnet
+  coder:   [opus, sonnet]
 ```
 
-The `release` workflow (`.github/workflows/release.yml`) checks that the tag equals `v<package.json version>`, runs
-the typecheck and `bun run test:local`, and publishes to GitHub Packages. Details: [docs/wiki/release.md](docs/wiki/release.md).
+- **Executors.** A goal's `by:` names one. An entry is a definition `{ harness, model? }`, another executor's name,
+  or a list tried in order: the first whose harness is available runs (a run never switches mid-run). A name the
+  home doesn't define falls back to `default`. The built-ins name `coder`, `reviewer` and `writer`.
+- **Setup** runs with `sh -c` at the root of every tree flaiwheel hands over: before each check and before each
+  run. It fails on a nonzero exit, after 10 minutes, or when it leaves a tracked or unignored file changed
+  (`node_modules/` is fine). A failure before a check fails the check; before a run, the run starts anyway and its
+  brief says so.
+- **Runs use your own setup**: your environment, MCP servers, plugins and Claude Code settings, as is. flaiwheel adds
+  its skills plugin, its hooks, and denies the outward commands (`git push`, `gh`, `curl`, …): it makes every outward
+  effect itself.
+- **After an issue ends** flaiwheel never closes, unassigns or relabels it; a merged PR's `Closes #<n>.` closes it
+  (on GitHub only when the PR's base is the default branch). A closed issue never starts again: open a new one.
+- The state (journals, worktrees, runs) lives outside the home, in `FLAIWHEEL_STATE` (default
+  `~/.local/state/flaiwheel/<home>-<hash>/`).
+
+## Release
+
+flaiwheel releases itself through the home's `release` policy: open an issue assigned to the owner with the labels
+`flaiwheel`, `release` and `version`, approve the release notes and version it drafts, and merge its PR. The merge
+changes `package.json`'s version on `main`; the `release` workflow (`.github/workflows/release.yml`) then runs
+`test:local` and `test:e2e`, publishes to GitHub Packages, pushes the tag `vX.Y.Z` and creates its GitHub Release. Each release is in
+[CHANGELOG.md](CHANGELOG.md). Details, and releasing by hand: [docs/wiki/release.md](docs/wiki/release.md).
 
 ## Development
 

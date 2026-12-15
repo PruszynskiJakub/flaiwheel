@@ -161,7 +161,7 @@ describe("a home policy (SPEC §4.2 step 1)", () => {
 
 describe("unknown keys are refused in flaiwheel's words", () => {
   test("at the policy level and in a goal, with the keys allowed", () => {
-    const r = only({ "p.yaml": solo("  last: { wait-for: pr-merged, color: red }") + "extends: story\n" });
+    const r = only({ "p.yaml": solo("  last: { wait-for: $pr-merged, color: red }") + "extends: story\n" });
     expect(codes(r)).toEqual(["unknown-key", "unknown-key"]);
     expect(r.refusals.map((x) => x.message)).toEqual([
       ".flaiwheel/policies/p.yaml: the policy has unknown key extends (allowed: policy, starts, goals, done, limits)",
@@ -172,7 +172,7 @@ describe("unknown keys are refused in flaiwheel's words", () => {
 
 describe("one goal entry (SPEC §4.1)", () => {
   test("none or two verbs", () => {
-    const r = only({ "p.yaml": solo("  last: { requires: [] }\n  two: { run: tests, act: open-pr }") });
+    const r = only({ "p.yaml": solo("  last: { requires: [] }\n  two: { run: tests, act: $open-pr }") });
     expect(codes(r)).toEqual(["verbs", "verbs"]);
     expect(r.refusals[0]!.message).toBe(".flaiwheel/policies/p.yaml: goal last has no verb; a goal has exactly one of make, run, act, wait-for, ask");
     expect(r.refusals[1]!.message).toContain("goal two has 2 verbs (run, act)");
@@ -213,7 +213,7 @@ describe("one goal entry (SPEC §4.1)", () => {
   });
 
   test("description: any goal, text for people", () => {
-    const r = only({ "p.yaml": solo("  last: { wait-for: pr-merged, description: the PR is merged }") });
+    const r = only({ "p.yaml": solo("  last: { wait-for: $pr-merged, description: the PR is merged }") });
     expect(r.refusals).toEqual([]);
     expect(graphOf(r, "p").goals[0]!.description).toBe("the PR is merged");
   });
@@ -225,13 +225,33 @@ describe("one goal entry (SPEC §4.1)", () => {
   test("an unknown action, wait, check, or with: key", () => {
     const r = only({
       "p.yaml": solo(
-        "  c0: { make: $code, by: coder }\n  a: { act: nope }\n  b: { wait-for: nope }\n  c: { run: nope, requires: [c0] }\n  w: { make: pr.md, by: writer }\n  d: { act: open-pr, requires: [w, c0], redo-when: [w, $branch], with: { forbid: [x], nope: 1 } }\n  last: { act: mark-ready, requires: [a, b, c, d] }",
+        "  c0: { make: $code, by: coder }\n  a: { act: $nope }\n  b: { wait-for: $nope }\n  c: { run: nope, requires: [c0] }\n  w: { make: pr.md, by: writer }\n  d: { act: $open-pr, requires: [w, c0], redo-when: [w, $branch], with: { forbid: [x], nope: 1 } }\n  last: { act: $mark-ready, requires: [a, b, c, d] }",
       ),
     });
     expect(refs(r)).toEqual(["unknown-action a", "unknown-wait b", "unknown-check c", "unknown-with d"]);
-    expect(r.refusals[0]!.message).toBe("p: goal a (.flaiwheel/policies/p.yaml): unknown action nope (actions: open-pr, update-branch, mark-ready, comment)");
-    expect(r.refusals[1]!.message).toBe("p: goal b (.flaiwheel/policies/p.yaml): unknown wait nope (waits: pr-merged, pr-comments-resolved)");
+    expect(r.refusals[0]!.message).toContain("unknown action $nope (actions: $open-pr, $update-branch, $mark-ready, $comment)");
+    expect(r.refusals[1]!.message).toBe("p: goal b (.flaiwheel/policies/p.yaml): unknown wait $nope (waits: $pr-merged, $pr-comments-resolved, $pr-ci-passed)");
     expect(r.refusals[2]!.message).toBe("p: goal c (.flaiwheel/policies/p.yaml): unknown check nope (repo.yaml checks: tests)");
+  });
+
+  test("a story copy with CI (ruling C7): wait-for $pr-ci-passed, required by ready", () => {
+    const text = editedCopy("story", {
+      goals: { ci: "{ wait-for: $pr-ci-passed, requires: [pr], if-fails: code }", ready: "{ act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }" },
+    });
+    const r = load({ policies: { "story.yaml": text } });
+    expect(r.refusals).toEqual([]);
+    const g = graphOf(r, "story");
+    expect(g.goals.find((x) => x.name === "ci")).toEqual({ name: "ci", kind: "wait", target: "pr-ci-passed", requires: ["pr"], redoWhen: [], ifFails: "code" });
+    expect(g.goals.find((x) => x.name === "ready")!.requires).toContain("ci");
+  });
+
+  test("act: and wait-for: take flaiwheel's word with its $", () => {
+    const r = only({ "p.yaml": solo("  w: { wait-for: pr-merged }\n  last: { act: mark-ready, requires: [w] }") });
+    expect(refs(r)).toEqual(["missing-dollar w", "missing-dollar last"]);
+    expect(r.refusals.map((x) => x.message.replace(/^.*\): /, ""))).toEqual([
+      "wait-for: pr-merged is flaiwheel's word and takes a $: write wait-for: $pr-merged",
+      "act: mark-ready is flaiwheel's word and takes a $: write act: $mark-ready",
+    ]);
   });
 });
 
@@ -263,37 +283,37 @@ describe("redo-when: each verb's rule (SPEC §5)", () => {
     expect(refuses("{ run: tests, requires: [c], redo-when: [] }", "redo-when: $files is missing; run tests takes $files (a check is run on the exact files: use $files)")).toEqual(["redo-when"]);
   });
 
-  test("act update-branch: exactly $main and $files, the default", () => {
-    expect(accepts("{ act: update-branch, requires: [c] }")).toEqual(["$main", "$files"]);
-    expect(accepts("{ act: update-branch, requires: [c], redo-when: [$files, $main] }")).toEqual(["$files", "$main"]);
-    expect(refuses("{ act: update-branch, requires: [c], redo-when: $main }", "redo-when: $files is missing; act update-branch takes $main and $files")).toEqual(["redo-when"]);
+  test("act $update-branch: exactly $main and $files, the default", () => {
+    expect(accepts("{ act: $update-branch, requires: [c] }")).toEqual(["$main", "$files"]);
+    expect(accepts("{ act: $update-branch, requires: [c], redo-when: [$files, $main] }")).toEqual(["$files", "$main"]);
+    expect(refuses("{ act: $update-branch, requires: [c], redo-when: $main }", "redo-when: $files is missing; act $update-branch takes $main and $files")).toEqual(["redo-when"]);
   });
 
-  test("act open-pr: $branch plus at most one goal that makes files; default $branch", () => {
-    expect(accepts("{ act: open-pr, requires: [c] }")).toEqual(["$branch"]);
-    expect(accepts("{ act: open-pr, requires: [c, w], redo-when: [w, $branch] }")).toEqual(["w", "$branch"]);
-    const allowed = "act open-pr takes $branch, plus at most one goal that makes files (the PR body)";
-    expect(refuses("{ act: open-pr, requires: [c, w], redo-when: w }", `redo-when: $branch is missing; ${allowed}`)).toEqual(["redo-when"]);
-    expect(refuses("{ act: open-pr, requires: [c, f], redo-when: [f, $branch] }", `redo-when: f is an AI goal that makes $findings, which is refused; ${allowed}`)).toEqual(["redo-when"]);
-    expect(refuses("{ act: open-pr, requires: [c], redo-when: [$change, $branch] }", `redo-when: $change is refused; ${allowed}`)).toEqual(["redo-when"]);
+  test("act $open-pr: $branch plus at most one goal that makes files; default $branch", () => {
+    expect(accepts("{ act: $open-pr, requires: [c] }")).toEqual(["$branch"]);
+    expect(accepts("{ act: $open-pr, requires: [c, w], redo-when: [w, $branch] }")).toEqual(["w", "$branch"]);
+    const allowed = "act $open-pr takes $branch, plus at most one goal that makes files (the PR body)";
+    expect(refuses("{ act: $open-pr, requires: [c, w], redo-when: w }", `redo-when: $branch is missing; ${allowed}`)).toEqual(["redo-when"]);
+    expect(refuses("{ act: $open-pr, requires: [c, f], redo-when: [f, $branch] }", `redo-when: f is an AI goal that makes $findings, which is refused; ${allowed}`)).toEqual(["redo-when"]);
+    expect(refuses("{ act: $open-pr, requires: [c], redo-when: [$change, $branch] }", `redo-when: $change is refused; ${allowed}`)).toEqual(["redo-when"]);
   });
 
-  test("act comment: exactly one goal that makes files; no default", () => {
-    expect(accepts("{ act: comment, requires: [w], redo-when: w }")).toEqual(["w"]);
-    const allowed = "act comment takes exactly one goal that makes files (the text posted)";
-    expect(refuses("{ act: comment, requires: [w] }", `redo-when: is needed; ${allowed}`)).toEqual(["redo-when"]);
-    expect(refuses("{ act: comment, requires: [w, ok], redo-when: [w, ok] }", `redo-when: ok is an approval, which is refused; ${allowed}`)).toEqual(["redo-when"]);
+  test("act $comment: exactly one goal that makes files; no default", () => {
+    expect(accepts("{ act: $comment, requires: [w], redo-when: w }")).toEqual(["w"]);
+    const allowed = "act $comment takes exactly one goal that makes files (the text posted)";
+    expect(refuses("{ act: $comment, requires: [w] }", `redo-when: is needed; ${allowed}`)).toEqual(["redo-when"]);
+    expect(refuses("{ act: $comment, requires: [w, ok], redo-when: [w, ok] }", `redo-when: ok is an approval, which is refused; ${allowed}`)).toEqual(["redo-when"]);
   });
 
-  test("act mark-ready: goal names only, or nothing", () => {
-    expect(accepts("{ act: mark-ready, requires: [c] }")).toEqual([]);
-    expect(accepts("{ act: mark-ready, requires: [c, t], redo-when: [ok, t] }")).toEqual(["ok", "t"]);
-    expect(refuses("{ act: mark-ready, requires: [c], redo-when: $change }", "redo-when: $change is refused; act mark-ready takes goal names only, or nothing")).toEqual(["redo-when"]);
+  test("act $mark-ready: goal names only, or nothing", () => {
+    expect(accepts("{ act: $mark-ready, requires: [c] }")).toEqual([]);
+    expect(accepts("{ act: $mark-ready, requires: [c, t], redo-when: [ok, t] }")).toEqual(["ok", "t"]);
+    expect(refuses("{ act: $mark-ready, requires: [c], redo-when: $change }", "redo-when: $change is refused; act $mark-ready takes goal names only, or nothing")).toEqual(["redo-when"]);
   });
 
   test("wait-for: nothing", () => {
-    expect(accepts("{ wait-for: pr-merged, requires: [c] }")).toEqual([]);
-    expect(refuses("{ wait-for: pr-merged, requires: [c], redo-when: c }", "redo-when: c is an AI goal that makes $code, which is refused; wait-for pr-merged takes nothing (a wait is never redone)")).toEqual(["redo-when"]);
+    expect(accepts("{ wait-for: $pr-merged, requires: [c] }")).toEqual([]);
+    expect(refuses("{ wait-for: $pr-merged, requires: [c], redo-when: c }", "redo-when: c is an AI goal that makes $code, which is refused; wait-for $pr-merged takes nothing (a wait is never redone)")).toEqual(["redo-when"]);
   });
 
   test("ask: $change and/or goals that make files; $files refused; one is needed", () => {
@@ -342,14 +362,14 @@ describe("redo-when: each verb's rule (SPEC §5)", () => {
 
 describe("structure (SPEC §4.2 step 4)", () => {
   test("a goal named in redo-when must be required, directly or through others", () => {
-    const r = only({ "p.yaml": solo("  w: { make: a.md, by: writer }\n  x: { make: b.md, by: writer, requires: [w] }\n  y: { ask: $owner, requires: [x], redo-when: w }\n  last: { act: comment, redo-when: w, requires: [y] }\n  z: { act: comment, redo-when: w }") .replace("done: [last]", "done: [last, z]") });
+    const r = only({ "p.yaml": solo("  w: { make: a.md, by: writer }\n  x: { make: b.md, by: writer, requires: [w] }\n  y: { ask: $owner, requires: [x], redo-when: w }\n  last: { act: $comment, redo-when: w, requires: [y] }\n  z: { act: $comment, redo-when: w }") .replace("done: [last]", "done: [last, z]") });
     expect(refs(r)).toEqual(["requires-missing z"]);
     expect(r.refusals[0]!.message).toBe("p: goal z (.flaiwheel/policies/p.yaml): redo-when names w, which it doesn't require; add w to requires");
   });
 
   test("a goal about the code must require a make: $code goal", () => {
     const r = only({
-      "p.yaml": solo("  c: { make: $code, by: coder }\n  t: { run: tests }\n  f: { make: $findings, by: reviewer }\n  pr: { act: open-pr }\n  a: { ask: $owner, redo-when: $change }\n  last: { act: mark-ready, requires: [c, t, f, pr, a] }"),
+      "p.yaml": solo("  c: { make: $code, by: coder }\n  t: { run: tests }\n  f: { make: $findings, by: reviewer }\n  pr: { act: $open-pr }\n  a: { ask: $owner, redo-when: $change }\n  last: { act: $mark-ready, requires: [c, t, f, pr, a] }"),
     });
     expect(refs(r)).toEqual(["needs-code t", "needs-code f", "needs-code pr", "needs-code a"]);
     expect(r.refusals[0]!.message).toBe("p: goal t (.flaiwheel/policies/p.yaml): redo-when $files is about the code, but nothing it requires makes $code; add c (make: $code) to requires");
@@ -368,7 +388,7 @@ describe("structure (SPEC §4.2 step 4)", () => {
 
   test("$main alone is not about the code", () => {
     // update-branch's rule needs $files too, so only the rule refuses
-    expect(codes(only({ "p.yaml": solo("  last: { act: update-branch, redo-when: $main }") }))).toEqual(["redo-when"]);
+    expect(codes(only({ "p.yaml": solo("  last: { act: $update-branch, redo-when: $main }") }))).toEqual(["redo-when"]);
   });
 
   test("if-fails: an AI goal that makes $code, or one named in the failing goal's redo-when", () => {
@@ -385,35 +405,35 @@ describe("structure (SPEC §4.2 step 4)", () => {
   });
 
   test("a cycle over requires", () => {
-    const r = only({ "p.yaml": solo("  a: { act: mark-ready, requires: [last] }\n  last: { act: mark-ready, requires: [a] }") });
+    const r = only({ "p.yaml": solo("  a: { act: $mark-ready, requires: [last] }\n  last: { act: $mark-ready, requires: [a] }") });
     expect(codes(r)).toEqual(["cycle"]);
     expect(r.refusals[0]!.message).toBe("p (.flaiwheel/policies/p.yaml): cycle: a -> last -> a");
   });
 
   test("a dangling goal: no done goal requires it", () => {
-    const r = only({ "p.yaml": solo("  orphan: { wait-for: pr-merged }\n  last: { wait-for: pr-merged }") });
+    const r = only({ "p.yaml": solo("  orphan: { wait-for: $pr-merged }\n  last: { wait-for: $pr-merged }") });
     expect(codes(r)).toEqual(["dangling"]);
     expect(r.refusals[0]!.message).toBe("p: goal orphan (.flaiwheel/policies/p.yaml): dangling: no done goal requires it; add it to a goal's requires or to done");
   });
 
   test("redo-when is no edge: a goal only named there still dangles", () => {
     // description named by pr's redo-when, but pr requires review only
-    const r = load({ policies: { "story.yaml": editedCopy("story", { goals: { pr: "{ act: open-pr, requires: [review], redo-when: [description, $branch], if-fails: code }" } }) } });
+    const r = load({ policies: { "story.yaml": editedCopy("story", { goals: { pr: "{ act: $open-pr, requires: [review], redo-when: [description, $branch], if-fails: code }" } }) } });
     expect(refs(r)).toEqual(["requires-missing pr", "dangling description"]);
   });
 
   test("names that point nowhere: requires, if-fails, done", () => {
-    const r = only({ "p.yaml": solo("  last: { wait-for: pr-merged, requires: [y], if-fails: z }").replace("done: [last]", "done: [last, w]") });
+    const r = only({ "p.yaml": solo("  last: { wait-for: $pr-merged, requires: [y], if-fails: z }").replace("done: [last]", "done: [last, w]") });
     expect(codes(r)).toEqual(["unknown-goal", "unknown-goal", "unknown-goal"]);
   });
 
   test("bad starts params; $owner as assignee", () => {
-    expect(codes(only({ "p.yaml": solo("  last: { wait-for: pr-merged }").replace("labels: [p]", "nope: 1") }))).toEqual(["starts"]);
-    expect(only({ "p.yaml": solo("  last: { wait-for: pr-merged }").replace("labels: [p]", "labels: [p], assignee: $owner") }).refusals).toEqual([]);
+    expect(codes(only({ "p.yaml": solo("  last: { wait-for: $pr-merged }").replace("labels: [p]", "nope: 1") }))).toEqual(["starts"]);
+    expect(only({ "p.yaml": solo("  last: { wait-for: $pr-merged }").replace("labels: [p]", "labels: [p], assignee: $owner") }).refusals).toEqual([]);
     for (const [assignee, message] of [
       ["$foo", "assignee takes $owner or a login; no other $ word"],
     ] as const) {
-      const r = only({ "p.yaml": solo("  last: { wait-for: pr-merged }").replace("labels: [p]", `labels: [p], assignee: "${assignee}"`) });
+      const r = only({ "p.yaml": solo("  last: { wait-for: $pr-merged }").replace("labels: [p]", `labels: [p], assignee: "${assignee}"`) });
       expect(codes(r)).toEqual(["starts"]);
       expect(r.refusals[0]!.message).toContain(message);
     }

@@ -2,14 +2,15 @@
  * The local forge (SPEC §13 `forge/prs/<n>.json` in the state). A PR records its issue and branch, title and body,
  * its state (`open | merged | closed`), whether it is still a draft, labels, comments (each with its author and a
  * resolved flag), and the action keys that acted on it (for replay, SPEC §8). Actions open PRs, set their body, mark
- * them ready and return them to draft; merging, closing, commenting and resolving are the world's side.
+ * them ready and return them to draft; merging, closing, commenting, resolving and CI results (`ci`, by head commit,
+ * ruling C8) are the world's side.
  */
 import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { ensureDir, statePaths, writeFileAtomic, type StatePaths } from "../util/fs.ts";
-import { ForgeComment, ForgePr, type Forge, type NewPr } from "./forge.ts";
+import { ForgeCiRun, ForgeComment, ForgePr, type Forge, type NewPr } from "./forge.ts";
 
-export { ForgeComment, ForgePr, type NewPr };
+export { ForgeCiRun, ForgeComment, ForgePr, type NewPr };
 
 const FILE_RE = /^([1-9][0-9]*)\.json$/;
 
@@ -142,5 +143,27 @@ export class LocalForge implements Forge {
       if (!p.comments.some((c) => c.id === id)) throw new Error(`PR #${n} has no comment ${id}`);
       return { ...p, comments: p.comments.map((c) => (c.id === id ? { ...c, resolved: true } : c)) };
     });
+  }
+
+  /** Record a CI result (`world ci`), replacing any result of the same name at the same head. */
+  recordCi(n: number, run: ForgeCiRun): ForgePr {
+    return this.update(n, (p) => {
+      const kept = (p.ci ?? []).filter((r) => !(r.head === run.head && r.name === run.name));
+      return { ...p, ci: [...kept, ForgeCiRun.parse(run)] };
+    });
+  }
+
+  ci(n: number): ForgeCiRun[] {
+    return this.read(n)?.ci ?? [];
+  }
+
+  /** The local forge keeps no PR head: a PR's head is its branch on the remote. */
+  ciHead(_n: number): string | undefined {
+    return undefined;
+  }
+
+  /** The local forge keeps no CI logs. */
+  ciLog(_n: number, _run: ForgeCiRun): string | undefined {
+    return undefined;
   }
 }

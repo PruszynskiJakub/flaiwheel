@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { readBase, readBranch, recordObservation } from "../../src/runtime/world-reads.ts";
+import { worldCommand } from "../../src/runtime/world.ts";
 import { WAIT_READERS } from "../../src/vocab/waits/index.io.ts";
 import { WAITS } from "../../src/vocab/index.ts";
 import { readIssue, listIssues } from "../../src/vocab/starts/issue.io.ts";
@@ -7,7 +8,7 @@ import { ACTION_EFFECTS } from "../../src/vocab/actions/index.io.ts";
 import { ACTIONS } from "../../src/vocab/index.ts";
 import { git, revParse } from "../../src/util/git.ts";
 import { makeWorld, type World } from "../helpers/world.ts";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRepo, issueBase, stateOf, statePathsFor } from "../../src/runtime/repo.ts";
@@ -25,7 +26,7 @@ test("every action has an effect and every wait a reader", () => {
   expect(Object.keys(ACTION_EFFECTS).sort()).toEqual(Object.keys(ACTIONS).sort());
   expect(Object.keys(ACTION_EFFECTS)).toEqual(["open-pr", "update-branch", "mark-ready", "comment"]);
   expect(Object.keys(WAIT_READERS).sort()).toEqual(Object.keys(WAITS).sort());
-  expect(Object.keys(WAIT_READERS)).toEqual(["pr-merged", "pr-comments-resolved"]);
+  expect(Object.keys(WAIT_READERS)).toEqual(["pr-merged", "pr-comments-resolved", "pr-ci-passed"]);
 });
 
 describe("issue", () => {
@@ -119,6 +120,73 @@ describe("pr-merged and pr-comments", () => {
     expect(WAIT_READERS["pr-comments-resolved"]!(w.ctx)!.value).toEqual({ open: ["c1"] });
     w.forge.merge(1);
     expect(WAIT_READERS["pr-merged"]!(w.ctx)!.value).toBe("merged");
+  });
+});
+
+describe("pr-ci (rulings C2, C6, C8)", () => {
+  const sense = () => WAIT_READERS["pr-ci-passed"]!(w.ctx);
+
+  test("nothing before a PR on the remote; then only the results at the PR's head, sorted by name", () => {
+    expect(sense()).toBeUndefined();
+    w.build({ "ok.txt": "ok\n" });
+    openPr();
+    expect(sense()).toBeUndefined();
+    const h1 = w.branchHead();
+    w.remote.pushCommit(h1, "story/issue-1");
+    expect(sense()).toEqual({ name: "pr-ci", key: "1", value: { head: h1, runs: [] } });
+    w.forge.recordCi(1, { head: h1, name: "lint", state: "passed" });
+    w.forge.recordCi(1, { head: h1, name: "e2e", state: "pending", url: "https://ci/e2e" });
+    w.forge.recordCi(1, { head: "f".repeat(40), name: "old", state: "failed" });
+    expect(sense()!.value).toEqual({ head: h1, runs: [{ name: "e2e", state: "pending", url: "https://ci/e2e" }, { name: "lint", state: "passed" }] });
+    w.forge.recordCi(1, { head: h1, name: "e2e", state: "passed" });
+    expect(sense()!.value).toEqual({ head: h1, runs: [{ name: "e2e", state: "passed" }, { name: "lint", state: "passed" }] });
+    // a local commit is not the PR's head until it is pushed (C2: results belong to the PR's current head)
+    const h2 = (w.build({ "ok.txt": "ok\n", "more.txt": "x\n" }), w.branchHead());
+    expect(sense()!.value).toMatchObject({ head: h1 });
+    w.remote.pushCommit(h2, "story/issue-1");
+    expect(sense()!.value).toEqual({ head: h2, runs: [] });
+  });
+
+  test("world ci records a result at the PR branch's head on the remote, replacing one of the same name there", () => {
+    w.build({ "ok.txt": "ok\n" });
+    openPr();
+    expect(worldCommand(w.ctx, ["ci", "1", "e2e", "failed"])).toMatchObject({ code: 1, err: ["PR #1's branch story/issue-1 is not on the remote"] });
+    w.remote.pushCommit(w.branchHead(), "story/issue-1");
+    const head = w.branchHead();
+    expect(worldCommand(w.ctx, ["ci", "1", "e2e", "failed"]).out).toEqual([`ci e2e failed on PR #1 at ${head.slice(0, 12)}`]);
+    expect(worldCommand(w.ctx, ["ci", "1", "e2e", "passed"]).code).toBe(0);
+    expect(w.forge.ci(1)).toEqual([{ head, name: "e2e", state: "passed" }]);
+    expect(sense()!.value).toEqual({ head, runs: [{ name: "e2e", state: "passed" }] });
+    for (const bad of [["ci", "1", "e2e"], ["ci", "1", "e2e", "green"], ["ci", "x", "e2e", "passed"]]) expect(worldCommand(w.ctx, bad).code).toBe(2);
+  });
+
+  test("a failed job's log file is named in the value, read once into the state; a failed read is tried again", () => {
+    w.build({ "ok.txt": "ok\n" });
+    openPr();
+    const head = w.branchHead();
+    w.remote.pushCommit(head, "story/issue-1");
+    w.forge.recordCi(1, { head, name: "ci / e2e", state: "failed", job: "42" });
+    w.forge.recordCi(1, { head, name: "status", state: "failed", url: "https://ci/s" });
+    let calls = 0;
+    w.forge.ciLog = () => {
+      calls++;
+      throw new Error("gh down");
+    };
+    const path = w.ctx.paths.ciLog("issue-1", 1, head, "ci / e2e");
+    expect(path).toBe(join(w.state, "ci", "issue-1", `1-${head.slice(0, 12)}-ci___e2e.log`));
+    const v0 = sense()!.value;
+    expect(existsSync(path)).toBe(false);
+    w.forge.ciLog = (_n, run) => {
+      calls++;
+      return `log of ${run.job}\n`;
+    };
+    const v = sense()!.value;
+    // the value does not change when the log arrives: no new observed entry, no second rework owed
+    expect(v).toEqual(v0);
+    expect(v).toEqual({ head, runs: [{ name: "ci / e2e", state: "failed", log: path }, { name: "status", state: "failed", url: "https://ci/s" }] });
+    expect(readFileSync(path, "utf8")).toBe("log of 42\n");
+    expect(sense()!.value).toEqual(v);
+    expect(calls).toBe(2);
   });
 });
 

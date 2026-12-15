@@ -12,7 +12,7 @@ flaiwheel ran with `harness: claude` and `flaiwheel watch` as the heartbeat. Eve
 |---|---|---|
 | Intake | runtime | 2 subjects: is-1 (story), is-2 (triage) |
 | is-2-r1 triager | claude, 4 turns, 16 s | `want.outcome accept`. The Publish door labelled the issue `triage:accept` and commented; the subject closed. |
-| is-1-r1 planner | claude, 7 turns, 66 s | A 10 KB spec ([spec-is-1.md](spec-is-1.md)) with acceptance criteria, then `want.seal` |
+| is-1-r1 planner | claude, 7 turns, 66 s | A 10 KB spec with acceptance criteria, then `want.seal` |
 | Spec gate | owner | approved |
 | is-1-r2 implementer | claude, 17 turns, 200 s | 6 files, about 990 lines, 32 tests. `want.check tests` passed at tree 490ee46. |
 | is-1-r3 reviewer | claude, 9 turns, 37 s, read-only snapshot at 490ee46 | One non-blocking finding (F1: a double click on the complete circle within 350 ms re-opens the task) |
@@ -20,11 +20,11 @@ flaiwheel ran with `harness: claude` and `flaiwheel watch` as the heartbeat. Eve
 | Ready gate | owner | approved; the Publish door marked the PR ready |
 | Merge | owner, acting as the client | merged into main; the next tick recorded `pr.merged` and closed is-1 |
 
-Agent cost as reported by Claude Code: about $2.16 in total. The full journals are [is-1.jsonl](is-1.jsonl) and [is-2.jsonl](is-2.jsonl).
+Agent cost as reported by Claude Code: about $2.16 in total.
 
 ## Proof: the merged app in a real browser
 
-[drive.ts](drive.ts) runs headless Chrome over CDP against a clean clone of the published `story/is-1` branch. It types eight tasks into quick-add, clicks through the views, completes a task and reloads the page.
+A headless Chrome script, driven over CDP, ran against a clean clone of the published `story/is-1` branch. It types eight tasks into quick-add, clicks through the views, completes a task and reloads the page.
 
 | Screen | Shows |
 |---|---|
@@ -47,9 +47,15 @@ The only browser errors were three 500 responses for `/favicon.ico`. They came f
 5. **Non-blocking findings disappear after merge.** F1 is real and still open, but nothing carries it forward. Non-blocking findings should become follow-up issues when a story closes.
 6. **The local forge has no merge command.** The merge was done by hand, acting as the client.
 7. **Agents add their own commit trailers** (`Co-Authored-By: Claude …`). For client repos, the wall or a policy should decide whether that's allowed.
+8. **No agent used a skill or a subagent in iterations 1–3**, because the harness's `--allowedTools "Read Edit Write Glob Grep Bash"` left out Skill and Agent. "Agents may use skills freely" went untested until iteration 4 added them. Almost all work went through Bash (git, bun, the CLI, edits by heredoc).
 
 ## Later iterations
 
 - [Iteration 2](iteration-2/README.md): rebuild the UI with shadcn/ui, on the same briefs.
 - [Iteration 3](iteration-3/README.md): dark mode, on the step-by-step briefs; a triage duplicate.
 - [Iteration 4](iteration-4/README.md): recurring tasks, on the protocol briefs and plugin skills. The owner rejects the first spec with a note; the bug where trees were stamped from the caller's folder is found and fixed.
+- [Iteration 5](iteration-5/README.md): an epic sliced into four parallel slices, the first live run of fan-out ([FANOUT.md](../FANOUT.md)).
+
+## What is kept here
+
+Each iteration's README (the run, its proof and its findings), the screenshots it shows, and the briefs exactly as the agents received them in iterations 3 to 5 (plus the slice DAG of iteration 5).

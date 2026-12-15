@@ -1,8 +1,8 @@
 # flaiwheel v1: golden scenarios on paper
 
-Status: draft, 2026-12-07. Written before the code that prints it, from [SPEC.md](SPEC.md); the code is behind (NOTES.md, Code behind SPEC).
+Written from [SPEC.md](SPEC.md), before the code that prints it. `test/golden/` plays every scenario ([README](../test/golden/README.md)).
 
-Each scenario is played only through the CLI. Once v1 runs, its `transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
+Each scenario is played only through the CLI. Its `test/golden/scenarios/<NN-name>/transcript.txt` must match what's written here, apart from what this file leaves out with `…`. Where it doesn't, the spec or this file is wrong, and a person decides which.
 
 ## How to read this
 
@@ -17,7 +17,7 @@ executors:
 
 so every `by:` name of the built-ins resolves to an entry of its own and `run.started` names it (no fallback, no `default`). There is no other file in `.flaiwheel/` unless a scenario adds a home policy, `.flaiwheel/policies/story.yaml`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0.
 
-**Home policies.** A scenario that changes `story` does it with `.flaiwheel/policies/story.yaml`: the built-in's whole text as `flaiwheel policy copy story` writes it, header line included (SPEC §4.4), with the change. This file shows only the lines that differ from the built-in. It replaces the built-in `story` whole for every issue that starts after it exists. Scenario 15 makes the copy with the command; in the others the runner writes the file.
+**Home policies.** A scenario that changes `story` does it with `.flaiwheel/policies/story.yaml`: the built-in's whole text as `flaiwheel policy copy story` writes it, header line included (SPEC §4.4), with the change. This file shows only the lines that differ from the built-in. It replaces the built-in `story` whole for every issue that starts after it exists. Scenarios 15 and 19 make the copy with the command; in the others the runner writes the file.
 
 **Scripted agents.** `agents.json` holds, per goal name, a queue of scripts; the k-th run of a goal, counted over every issue of the state, plays script k (SPEC §10.3). A `write` step whose path starts with `$FLAIWHEEL_OUT/` writes the run's delivered file there; any other path is in the run's workspace (the worktree for `code`, a copy for every other goal). Unless a scenario says otherwise, every scenario scripts: `spec` writes `$FLAIWHEEL_OUT/spec.md` (69 bytes) and ends ok; `code` writes `ok.txt`, commits "add ok.txt", runs `flaiwheel check tests` and ends ok; `review` writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` (28 bytes) and ends ok; `description` writes `$FLAIWHEEL_OUT/pr.md` (`## Summary` and a line, 44 bytes) and ends ok. Their output is shown in scenario 1 and mostly left out after it. No scripted agent records a finding by command: there is no such command (SPEC §11).
 
@@ -31,7 +31,7 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 |---|---|
 | `tick` (×n) | `flaiwheel tick` |
 | `owner: …` | an owner command, e.g. `approve issue-1 spec-approved` |
-| `world: …` | `flaiwheel world merge 1`, `comment 1 "…"`, `resolve 1 c1`, `push-base <file> <content>` |
+| `world: …` | `flaiwheel world merge 1`, `comment 1 "…"`, `resolve 1 c1`, `ci 1 e2e failed`, `push-base <file> <content>` |
 | `edit: <path>` | the runner adds or changes a file in the home's checkout |
 | `advance: 4d` | the runner moves `FLAIWHEEL_NOW` forward |
 | `fault: <action>.after_effect` | the next tick dies right after that action's effect (exit 137) |
@@ -52,27 +52,27 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 
 ## Scenarios
 
-| # | Scenario | Shows | From the prototype |
-|---|---|---|---|
-| 1 | `story-happy` | issue to merged PR; worktree for `code`, copies for the rest; files to `$FLAIWHEEL_OUT` | `story-happy` |
-| 2 | `story-agent-asks-why` | an agent asks what an action waits for; nothing is written | replaces its early-PR refusal |
-| 3 | `story-review-rework` | a review's `findings.json` raises a blocking finding; rework; the next review's file resolves it | `story-review-rework` |
-| 4 | `story-rework-limit-escalation` | limit reached, owner rejects, abandoned | same |
-| 5 | `story-crash-recovery` | crash and retry; a tick dies after the push; one PR | same |
-| 6 | `story-forbidden-word` | a forbidden word fails `pr`, rework of `code`, clean PR | same |
-| 7 | `story-agent-cannot-forge` | refused commands, a refused `end ok` and a findings file the goal doesn't deliver: none writes anything | same |
-| 8 | `story-time-stop` | run killed at the time limit, escalation approved | same |
-| 9 | `story-uncommitted-files` | an agent's check ignores uncommitted files | replaces `story-dirty-worktree-check` |
-| 10 | `triage-batch` | two triage issues, each answered with `comment.md` from a copy at the base and posted as one issue comment; a non-matching issue ignored | `triage-batch` |
-| 11 | `story-base-moves-clean` | base moves: tests rerun, review and approval hold | new |
-| 12 | `story-base-moves-conflict` | conflict: `code` resolves it, review and approval go round again | new |
-| 13 | `story-comments` | a person's PR comment: one rework, then wait for them | new |
-| 14 | `story-spec-rejected` | rejection reworks `spec`, not counted | new |
-| 15 | `home-policy-migrations` | a home copies `story` and adds an approval asked on every story; people last; `policy copy`, `explain` | new |
-| 16 | `story-policy-pinned` | a home policy added mid-flight; `migrate` | new |
-| 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates | new |
-
-The prototype's `fanout-*` goldens have no counterpart: v1 has no fan-out.
+| # | Scenario | Shows |
+|---|---|---|
+| 1 | `story-happy` | issue to merged PR; worktree for `code`, copies for the rest; files to `$FLAIWHEEL_OUT` |
+| 2 | `story-agent-asks-why` | an agent asks what an action waits for; nothing is written |
+| 3 | `story-review-rework` | a review's `findings.json` raises a blocking finding; rework; the next review's file resolves it |
+| 4 | `story-rework-limit-escalation` | limit reached, owner rejects, abandoned |
+| 5 | `story-crash-recovery` | crash and retry; a tick dies after the push; one PR |
+| 6 | `story-forbidden-word` | a forbidden word fails `pr`, rework of `code`, clean PR |
+| 7 | `story-agent-cannot-forge` | refused commands, a refused `end ok` and a findings file the goal doesn't deliver: none writes anything |
+| 8 | `story-time-stop` | run killed at the time limit, escalation approved |
+| 9 | `story-uncommitted-files` | an agent's check ignores uncommitted files |
+| 10 | `triage-batch` | two triage issues, each answered with `comment.md` from a copy at the base and posted as one issue comment; a non-matching issue ignored |
+| 11 | `story-base-moves-clean` | base moves: tests rerun, review and approval hold |
+| 12 | `story-base-moves-conflict` | conflict: `code` resolves it, review and approval go round again |
+| 13 | `story-comments` | a person's PR comment: one rework, then wait for them |
+| 14 | `story-spec-rejected` | rejection reworks `spec`, not counted |
+| 15 | `home-policy-migrations` | a home copies `story` and adds an approval asked on every story; people last; `policy copy`, `explain` |
+| 16 | `story-policy-pinned` | a home policy added mid-flight; `migrate` |
+| 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates |
+| 18 | `story-base-moves-after-ready` | base moves under a ready PR: back to draft, catch up, retest, ready again |
+| 19 | `story-ci` | a home waits for CI before ready: a failed run reworks the code with its name in the brief, a push starts CI again, a red run under a ready PR takes it back to draft |
 
 ---
 
@@ -316,7 +316,7 @@ $ flaiwheel tick
 nothing to do
 ```
 
-Assertions: the escalation is written once across all ticks; no PR; the closing tick's stderr has the one cleanup note (closed without merging, SPEC §13) and the next tick prints it no more; `waiting.md` named the escalation, then is empty; F1 stays open (raised by r3, never resolved), and the second review's empty file wrote no ledger entry; `policy explain story` prints the copy's limits, `rework 1, time 60m, wait 3d`.
+Assertions: the escalation is written once across all ticks; no PR; the closing tick's stderr has the one cleanup note (closed without merging, SPEC §13) and the next tick prints it no more; `waiting.md` named the escalation, then is empty; F1 stays open (raised by r3, never resolved), and the second review's empty file wrote no `finding.*` entry; `policy explain story` prints the copy's limits, `rework 1, time 60m, wait 3d`.
 
 ---
 
@@ -376,7 +376,7 @@ Assertions: exactly one forge PR; the crash did not count as rework (rework 0 of
 
 `.flaiwheel/policies/story.yaml`, a copy of `story` whose `pr` line is:
 ```yaml
-  pr:             { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [INTERNAL-ONLY] } }
+  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [INTERNAL-ONLY] } }
 ```
 The first coder also commits `notes.txt` containing `INTERNAL-ONLY`; the second (`code` run 2) removes it and runs no check.
 
@@ -778,7 +778,7 @@ Assertions: status shows rework 0 of 2; the writer's brief carries the owner's n
 The home copies the built-in `story` with `flaiwheel policy copy`, then edits the copy: an approval asked on every story, written after `ready-approved`, and `ready` requiring it. The lines of `.flaiwheel/policies/story.yaml` that differ from the copy as written:
 ```yaml
   migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: "the owner reads the story's database migrations, if any, before the PR is marked ready" }
-  ready:              { act: mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
+  ready:              { act: $mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
 ```
 The scripts are the shared ones: the coder commits only `ok.txt`, no migration.
 
@@ -795,21 +795,21 @@ refused: .flaiwheel/policies/story.yaml exists
 $ flaiwheel policy explain story
 story (13 goals) from .flaiwheel/policies/story.yaml, a copy of built-in story
 
- #  goal                does                           requires                                                  redo-when             notes
- 1  spec                make spec.md by writer                                                                                         skills: flaiwheel-spec
- 2  spec-approved       ask $owner                     spec                                                      spec
- 3  code                make $code by coder            spec-approved                                             spec-approved         skills: flaiwheel-build
- 4  tests               run tests                      code                                                      $files                if-fails code
- 5  review              make $findings by reviewer     tests                                                     $change               if-fails code; skills: flaiwheel-review
- 6  description         make pr.md by writer           review                                                    $change               skills: flaiwheel-pr
- 7  pr                  act open-pr                    description                                               description, $branch  if-fails code
- 8  up-to-date          act update-branch              pr                                                        $main, $files         if-fails code
- 9  comments            wait-for pr-comments-resolved  pr                                                                              if-fails code
-10  ready-approved      ask $owner                     pr                                                        $change               people last: after tests, review, description
-11  migration-approved  ask $owner                     code                                                      $change               people last: after tests, review, description
+ #  goal                does                            requires                                                  redo-when             notes
+ 1  spec                make spec.md by writer                                                                                          skills: flaiwheel-spec
+ 2  spec-approved       ask $owner                      spec                                                      spec
+ 3  code                make $code by coder             spec-approved                                             spec-approved         skills: flaiwheel-build
+ 4  tests               run tests                       code                                                      $files                if-fails code
+ 5  review              make $findings by reviewer      tests                                                     $change               if-fails code; skills: flaiwheel-review
+ 6  description         make pr.md by writer            review                                                    $change               skills: flaiwheel-pr
+ 7  pr                  act $open-pr                    description                                               description, $branch  if-fails code
+ 8  up-to-date          act $update-branch              pr                                                        $main, $files         if-fails code
+ 9  comments            wait-for $pr-comments-resolved  pr                                                                              if-fails code
+10  ready-approved      ask $owner                      pr                                                        $change               people last: after tests, review, description
+11  migration-approved  ask $owner                      code                                                      $change               people last: after tests, review, description
                         the owner reads the story's database migrations, if any, before the PR is marked ready
-12  ready               act mark-ready                 ready-approved, up-to-date, comments, migration-approved
-13  merged              wait-for pr-merged             ready                                                                           wait 3d
+12  ready               act $mark-ready                 ready-approved, up-to-date, comments, migration-approved
+13  merged              wait-for $pr-merged             ready                                                                           wait 3d
 
 done: merged · limits: rework 2, time 60m, wait 3d
 wakes: tracker issue, base main, branch story/<issue>, forge PR comments, forge PR merged
@@ -891,7 +891,7 @@ Assertions:
 Mid-flight, the runner adds `.flaiwheel/policies/story.yaml`, a copy of `story` with a second review before `pr`; the lines that differ, `second-review` written after `review`:
 ```yaml
   second-review:  { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }
-  pr:             { act: open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }
+  pr:             { act: $open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }
 ```
 `agents.json` for `second-review`: run 1 writes `$FLAIWHEEL_OUT/findings.json` as `{"raised":[],"resolved":[]}` and ends ok.
 
@@ -947,7 +947,173 @@ issue-1:38 world observed pr-merged #1 · merged
 issue-1:39 runtime issue.closed merged
 ```
 
-Assertions: the approved escalation restarts the wait clock (another `advance: 2d` and tick would not escalate again); `waiting.md` lists the world wait for PR #1 under "waits on the world".
+Assertions: the approved escalation restarts the wait clock (another `advance: 2d` and tick would not escalate again); `waiting.md` lists the world wait for PR #1 under `# Waiting on the world`.
+
+---
+
+### 18. story-base-moves-after-ready
+
+The PR is marked ready, then someone pushes `other.txt` to main. The merge is clean (ruling R20).
+
+Steps: as story-happy up to `waiting merged for world` · `world: push-base other.txt "x"` · tick · `owner: status issue-1`
+
+```
+$ world: push-base other.txt
+
+$ flaiwheel tick
+issue-1:35 world observed base main C1
+issue-1:36 runtime action.requested mark-ready issue-1/ready/undo-1
+issue-1:37 runtime action.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft
+issue-1:38 runtime action.requested update-branch issue-1/up-to-date/2
+issue-1:39 runtime action.finished update-branch issue-1/up-to-date/2 ok · merged C1, branch at T2
+issue-1:40 world observed branch story/issue-1 · D1 T2
+issue-1:41 runtime evidence tests ok · tree T2
+issue-1:42 runtime action.requested open-pr issue-1/pr/2
+issue-1:43 runtime action.finished open-pr issue-1/pr/2 ok · PR #1 already at T2
+issue-1:44 runtime action.requested mark-ready issue-1/ready/2
+issue-1:45 runtime action.finished mark-ready issue-1/ready/2 ok · PR #1 ready
+issue-1:46 runtime waiting merged for world · PR #1
+
+$ flaiwheel status issue-1
+…
+  code            ✓ coder issue-1-r2 · D1 T2 (branch updated)
+  tests           ✓ tests at T2
+  review          ✓ reviewer issue-1-r3 · D1 · 0 open findings
+  description     ✓ writer issue-1-r4 · text H2
+  pr              ✓ PR #1 at T2
+  up-to-date      ✓ contains main C1
+  comments        ✓ 0 open
+  ready-approved  ✓ owner · diff D1
+  ready           ✓ PR #1 ready
+  merged          ⏸ waiting for the world · PR #1
+```
+
+`up-to-date` went stale when the base moved, so the undo goes first, alone in its step: the PR is a draft while flaiwheel merges the base in and the tests run at T2. `ready` has no evidence after the undo; once the goals it requires hold again it is taken anew (`ready/2`). `ready-approved` still holds: it is recorded at the diff, and a clean merge keeps the diff. `merged`'s wait before the undo closed with it, so it is asked anew.
+
+Assertions: no agent ran after the base moved; `ready-approved` was not asked again (one `waiting` for it, at D1); the PR went ready, draft, ready (`action.finished` for `ready`: `ready/1`, `undo-1`, `ready/2`); tests ran at T1 and T2.
+
+---
+
+### 19. story-ci
+
+The home waits for CI before the PR goes ready (ruling C7 in [ci-wait.md](wiki/decisions/ci-wait.md)): it copies the built-in `story` with `flaiwheel policy copy`, then adds the wait and makes `ready` require it. The lines of `.flaiwheel/policies/story.yaml` that differ from the copy as written:
+```yaml
+  ci:             { wait-for: $pr-ci-passed, requires: [pr], if-fails: code }
+  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }
+```
+`ci` is written after `comments`. CI here is the local forge's: `world: ci 1 e2e failed` records one result, named `e2e`, at PR #1's current head (SPEC §11); it has no URL and no log. The coder's reworks write `e2e.txt` only when their brief names `CI e2e failed`; `review` and `description` have three scripts each, the shared ones, the second `pr.md` different (H3).
+
+Steps: `owner: policy copy story` · `edit: .flaiwheel/policies/story.yaml` · as story-happy up to `waiting ci for world` · `world: ci 1 e2e failed` · tick ×3 · `owner: status issue-1` · `owner: approve issue-1 ready-approved` · `world: ci 1 e2e passed` · tick · `world: ci 1 e2e failed` · tick
+
+```
+$ flaiwheel policy copy story
+wrote .flaiwheel/policies/story.yaml (built-in story, flaiwheel …)
+
+…  as story-happy up to the PR body, with 13 goals pinned
+
+$ flaiwheel tick
+issue-1:21 runtime run.started issue-1-r4 description by writer (scripted, copy at T1)
+  | …
+issue-1:22 agent:issue-1-r4 run.ended ok
+issue-1:23 runtime evidence description ok · text H2 (issue-1-r4)
+issue-1:24 runtime action.requested open-pr issue-1/pr/1
+issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #1 (draft) at T1
+issue-1:26 world observed pr-comments #1 · 0 open
+issue-1:27 world observed pr-ci #1 · no CI yet at C1
+issue-1:28 runtime action.requested update-branch issue-1/up-to-date/1
+issue-1:29 runtime action.finished update-branch issue-1/up-to-date/1 ok · already contains C0
+issue-1:30 runtime waiting ci for world · no CI yet at C1
+issue-1:31 runtime waiting ready-approved for owner · diff D1
+
+$ world: ci 1 e2e failed
+
+$ flaiwheel tick
+issue-1:32 world observed pr-ci #1 · e2e failed at C1
+issue-1:33 runtime run.planned issue-1-r5 code from ci: failed (PR #1 at C1: e2e failed), rework 1 of 2
+issue-1:34 runtime run.started issue-1-r5 code by coder (scripted, worktree at T1)
+  | $ grep -q 'CI e2e failed' "$FLAIWHEEL_BRIEF" && printf '%s\n' 'e2e fixed' > e2e.txt
+  | commit "fix e2e"
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:35)
+  | [agent issue-1-r5 exited 0]
+issue-1:35 agent:issue-1-r5 run.ended ok
+issue-1:36 world observed branch story/issue-1 · D2 T2
+issue-1:37 runtime evidence code ok · D2 T2 (issue-1-r5)
+issue-1:38 runtime evidence tests ok · tree T2
+issue-1:39 runtime run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)
+
+$ flaiwheel tick
+issue-1:40 runtime run.started issue-1-r6 review by reviewer (scripted, copy at T2)
+  | …
+issue-1:41 agent:issue-1-r6 run.ended ok
+issue-1:42 runtime evidence review ok · diff D2, 0 open findings (issue-1-r6)
+issue-1:43 runtime run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)
+
+$ flaiwheel tick
+issue-1:44 runtime run.started issue-1-r7 description by writer (scripted, copy at T2)
+  | …
+issue-1:45 agent:issue-1-r7 run.ended ok
+issue-1:46 runtime evidence description ok · text H3 (issue-1-r7)
+issue-1:47 runtime action.requested open-pr issue-1/pr/2
+issue-1:48 runtime action.finished open-pr issue-1/pr/2 ok · pushed T2 to PR #1
+issue-1:49 world observed pr-ci #1 · no CI yet at C2
+issue-1:50 runtime action.requested update-branch issue-1/up-to-date/2
+issue-1:51 runtime action.finished update-branch issue-1/up-to-date/2 ok · already contains C0
+issue-1:52 runtime waiting ci for world · no CI yet at C2
+issue-1:53 runtime waiting ready-approved for owner · diff D2
+
+$ flaiwheel status issue-1
+story issue-1  "Add ok file"  rework 1 of 2
+
+  spec            ✓ writer issue-1-r1 · text H1
+  spec-approved   ✓ owner · spec H1
+  code            ✓ coder issue-1-r5 · D2 T2 · rework 1 of 2
+  tests           ✓ tests at T2
+  review          ✓ reviewer issue-1-r6 · D2 · 0 open findings
+  description     ✓ writer issue-1-r7 · text H3
+  pr              ✓ PR #1 (draft) at T2
+  up-to-date      ✓ contains main C0
+  comments        ✓ 0 open
+  ci              ⏸ waiting for the world · no CI yet at C2
+  ready-approved  ⏸ waiting for you · diff D2 -> flaiwheel approve issue-1 ready-approved
+  ready           ○ requires ready-approved, ci
+  merged          ○ requires ready
+
+$ flaiwheel approve issue-1 ready-approved
+approved ready-approved · diff D2 (issue-1:54)
+
+$ world: ci 1 e2e passed
+
+$ flaiwheel tick
+issue-1:55 world observed pr-ci #1 · 1 passed at C2
+issue-1:56 runtime action.requested mark-ready issue-1/ready/1
+issue-1:57 runtime action.finished mark-ready issue-1/ready/1 ok · PR #1 ready
+issue-1:58 world observed pr-merged #1 · open
+issue-1:59 runtime waiting merged for world · PR #1
+
+$ world: ci 1 e2e failed
+
+$ flaiwheel tick
+issue-1:60 world observed pr-ci #1 · e2e failed at C2
+issue-1:61 runtime action.requested mark-ready issue-1/ready/undo-1
+issue-1:62 runtime action.finished mark-ready issue-1/ready/undo-1 ok · PR #1 back to draft
+issue-1:63 runtime run.planned issue-1-r8 code from ci: failed (PR #1 at C2: e2e failed), rework 2 of 2
+issue-1:64 runtime run.started issue-1-r8 code by coder (scripted, worktree at T2)
+  | $ grep -q 'CI e2e failed' "$FLAIWHEEL_BRIEF" && printf '%s\n' 'e2e fixed again' > e2e.txt
+  | commit "fix e2e again"
+  | $ flaiwheel end ok
+  |   ended ok (issue-1:65)
+  | [agent issue-1-r8 exited 0]
+issue-1:65 agent:issue-1-r8 run.ended ok
+issue-1:66 world observed branch story/issue-1 · D3 T3
+issue-1:67 runtime evidence code ok · D3 T3 (issue-1-r8)
+issue-1:68 runtime evidence tests ok · tree T3
+issue-1:69 runtime run.planned issue-1-r9 review: due, stale (code changed: D2 → D3)
+```
+
+Up to the PR body the lines are story-happy's, with `13 goals pinned`. The PR is opened as a draft and no CI has reported at its head C1, so `ci` is pending (C4) and waited for beside `ready-approved`. The failed `e2e` sends the code back through `ci`'s `if-fails:`; `ci` stays failed at C1 until the push, but is blocked while `pr` is stale, so it is read again only after the second push and plans no second rework (one rework per failure). The push leaves the new head C2 with no results: `ci` is pending again (C2, C8). `ready-approved` is asked again at D2 (its `redo-when` is `$change`). Once `e2e` passed at C2 and the owner approved, `ready` is taken. `e2e` failing at C2 under the ready PR fails a goal `ready` requires, so the undo goes first, alone in its step (R20), then the rework; it is the second, `rework 2 of 2`.
+
+Assertions: three coder runs in all, both reworks planned `from ci` (runs spec, code, review, description, code, review, description, code); seven `run.planned` after the first failure's three ticks; the rework brief has `- CI e2e failed at C1 (details in rework.md)` under Rework (no log was read, so it points at the details, not a log tail), and its `inputs/rework.md` a section `## CI e2e failed on PR #1 at <head>` saying no log was read and the forge gave no URL; the reviewer's brief (`issue-1-r6`) lists it under `This diff is issue-1-r5's rework for:`; after `ready` is taken `waiting.md` lists `merged · PR #1` and no `ci`; `ready-approved` was asked twice (D1, D2); `action.finished` for `ready` twice (`ready/1`, `undo-1`); `issue-1-r8`'s brief and `rework.md` name `CI e2e failed` at C2; one PR, open and a draft again.
 
 ---
 
@@ -956,14 +1122,12 @@ Assertions: the approved escalation restarts the wait clock (another `advance: 2
 Where SPEC leaves a printed format or a test detail open, this file takes the simplest reading. Each needs the owner's check, and a bullet in NOTES.md once accepted. Formats SPEC states itself are in SPEC's own readings, not here.
 
 - **The setup defines `coder`, `reviewer` and `writer`** as scripted executors of their own rather than one `default`. `run.started` would print the same names with only `default` (SPEC §3 records the `by:` name); defining them keeps the fixture free of fallback.
-- **A model, when there is one, follows the harness** in `run.started` (`claude opus`); every golden run is scripted, so none prints one.
 - **`worktree at <tree>`** is the branch head's tree at launch (T0 before the first commit).
 - **The state prints as `<tmp>/state`** (the runner sets `FLAIWHEEL_STATE`); a check's log is `<tmp>/state/logs/<run>-<check>-<n>.log`.
-- **`explain`'s `does` column** is `make <what> by <executor as written>` (`$code`, `$findings` or the files, comma-separated), `run <check>`, `act <action>`, `wait-for <entry>`, `ask $owner`; `redo-when` prints the effective value, a left-out default included, and is empty for a goal never stale; skills go in the notes column as `skills: <names>`, notes separated by `; `. Every goal of a policy comes from its one file, so there is no `source` column: the header line names the file, and a copy names its built-in (`a copy of built-in story`); a built-in's header reads `story (12 goals), built-in`.
-- **A blocked goal reads `requires`** in `status` (`○ requires <goals that don't hold>`), in an approval's refusal (`blocked: requires pr`) and in `why`'s tree (`requires <goal>: <state>`).
-- **`status`'s goal column** is as wide as the longest goal name of the graph plus two spaces (16 for the built-in `story`, 20 with `migration-approved`); a goal's `description:` is the row under it, starting at the state column.
-- **`policy copy`** prints `wrote <path> (built-in <name>, flaiwheel <version>)`; a file already there is refused `refused: <path> exists`, exit 3.
+- **`explain`** (its columns are SPEC §11's): `make <what>` names `$code`, `$findings` or the files, comma-separated; `redo-when` is empty for a goal never stale. Every goal of a policy comes from its one file, so there is no `source` column: the header line names the file, and a copy names its built-in (`a copy of built-in story`); a built-in's header reads `story (12 goals), built-in`.
+- **An approval's refusal names a blocked goal's `requires`** as `status` and `why` do (SPEC §11): `refused: ready-approved is not waiting (blocked: requires pr)`.
+- **`status`'s goal column** is as wide as the longest goal name of the graph plus two spaces (16 for the built-in `story`, 20 with `migration-approved`).
 - **`migrate`'s summary** names added goals with `+` and changed ones with `<goal> changed`.
-- **`resolve` from an agent** is a command that is neither agent nor owner (SPEC §10.5): `refused: resolve is not an agent command`, exit 3.
 - **A file in `$FLAIWHEEL_OUT` that the goal doesn't name** is ignored silently: `end ok` prints nothing about it and the file stays in `runs/<run>/out/`.
 - **The `comment` action's receipt prints `ok · 1 comment`**, and a closed triage issue's reason is the goal `comment`, as every `done` goal's name is.
+- **A CI value in a line** (`pr-ci`, scenario 19) reads as its wait describes it: `observed pr-ci #<n> · <what> at <head>`, and `<what> at <head>` in `waiting` and `status`, `<what>` being the failed runs' names (`e2e failed`), else `no CI yet`, else the pending ones' names (`e2e pending`), else how many passed (`1 passed`).

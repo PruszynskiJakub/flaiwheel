@@ -47,7 +47,7 @@ describe("checks (SPEC §9)", () => {
     expect(out.detail.log).toBe(join(w.state, "logs", "issue-1-tests-1.log"));
     expect(existsSync(w.ctx.paths.checkout("issue-1", tree))).toBe(false);
     expect(readdirSync(join(w.state, "checkouts"))).toEqual([]);
-    expect(git(["worktree", "list", "--porcelain"], { cwd: w.repo })).not.toContain("checkouts");
+    expect(git(["worktree", "list", "--porcelain"], { cwd: w.repo })).not.toContain(join(w.state, "checkouts"));
     // the next log gets the next number
     expect(runCheck(w.ctx, req(tree)).detail.log).toBe(join(w.state, "logs", "issue-1-tests-2.log"));
     const ev = checkEvidence("tests", out);
@@ -244,7 +244,7 @@ describe("checks (SPEC §9)", () => {
     }
     expect(readdirSync(join(w.state, "logs")).sort()).toEqual(["issue-1-outer-1.log", "issue-1-tests-1.log"]);
     expect(readdirSync(join(w.state, "checkouts"))).toEqual([]);
-    expect(git(["worktree", "list", "--porcelain"], { cwd: w.repo })).not.toContain("checkouts");
+    expect(git(["worktree", "list", "--porcelain"], { cwd: w.repo })).not.toContain(join(w.state, "checkouts"));
   });
 
   test("the log is capped at 64 KB, keeping the tail", () => {

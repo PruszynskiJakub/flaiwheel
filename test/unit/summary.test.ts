@@ -123,6 +123,27 @@ describe("story-happy (GOLDENS 1)", () => {
     expect(j.add("issue.closed", "runtime", { reason: "merged" })).toBe("issue-1:14 runtime issue.closed merged");
   });
 
+  test("CI at the PR's head (GOLDENS 19): failed names, no CI yet, pending names, how many passed", () => {
+    const j = new J();
+    j.started(storyGraph(), "Add ok file");
+    const ci = (runs: { name: string; state: string }[]) => ({ head: "C1", runs });
+    expect(j.add("observed", "world", { name: "pr-ci", key: "1", value: ci([]) })).toBe("issue-1:2 world observed pr-ci #1 · no CI yet at C1");
+    expect(j.add("waiting", "runtime", { goal: "ci", who: "world", versions: { "pr-ci": JSON.stringify(ci([])) } })).toBe(
+      "issue-1:3 runtime waiting ci for world · no CI yet at C1",
+    );
+    expect(j.add("observed", "world", { name: "pr-ci", key: "1", value: ci([{ name: "e2e", state: "pending" }, { name: "lint", state: "passed" }]) })).toBe(
+      "issue-1:4 world observed pr-ci #1 · e2e pending at C1",
+    );
+    expect(
+      j.add("observed", "world", { name: "pr-ci", key: "1", value: ci([{ name: "e2e", state: "failed" }, { name: "unit", state: "failed" }, { name: "lint", state: "pending" }]) }),
+    ).toBe("issue-1:5 world observed pr-ci #1 · e2e, unit failed at C1");
+    expect(j.add("observed", "world", { name: "pr-ci", key: "1", value: ci([{ name: "e2e", state: "passed" }, { name: "lint", state: "passed" }]) })).toBe(
+      "issue-1:6 world observed pr-ci #1 · 2 passed at C1",
+    );
+    // a value of another shape prints as it is
+    expect(j.add("observed", "world", { name: "pr-ci", key: "1", value: "odd" })).toBe("issue-1:7 world observed pr-ci 1 · odd");
+  });
+
   test("findings, a failed review, rework runs, crash, stop", () => {
     const j = new J();
     j.started(storyGraph(), "Add ok file");

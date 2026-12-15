@@ -1,6 +1,6 @@
 # Goals and executors: an AI goal names its executor and what it delivers, from a home
 
-Status: decided by the owner; the keys are superseded by [goal-syntax.md](goal-syntax.md) (Q6's override, Q8's keys, Q11's key, H13's "customised by home policies"), the rulings' substance stands. The design is [SPEC.md](../../SPEC.md); main is behind it: [NOTES.md](../../../NOTES.md), "Code behind SPEC". The policy model: [goal-policies.md](goal-policies.md). How a run is told what to do and what it may touch: [runs-skills-briefs.md](runs-skills-briefs.md).
+Status: decided by the owner; the keys are superseded by [goal-syntax.md](goal-syntax.md) (Q6's override, Q8's keys, Q11's key, H13's "customised by home policies"), the rulings' substance stands. What is still open: [NOTES.md](../../../NOTES.md). The policy model: [goal-policies.md](goal-policies.md). How a run is told what to do and what it may touch: [runs-skills-briefs.md](runs-skills-briefs.md).
 
 ## Context
 
@@ -38,14 +38,14 @@ goals:
   tests:       { run: tests, requires: [code], if-fails: code }
   review:      { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
   description: { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
-  pr:          { act: open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+  pr:          { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
 ```
 
 ```yaml
 # .flaiwheel/repo.yaml
 executors:
   opus:    { harness: claude, model: opus }
-  gpt:     { harness: codex,  model: gpt-5 }
+  gpt:     { harness: codex,  model: gpt-5 }   # illustrative: v1's harnesses are scripted and claude
   default: opus
   coder:   [opus, gpt]
 ```

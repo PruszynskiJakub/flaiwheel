@@ -1081,7 +1081,7 @@ describe("done on own evidence (NOTES, kernel readings)", () => {
   });
 });
 
-describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
+describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
   /** A conflicting base move after ready was taken; the coder's rework merges the base. */
   function conflictAfterReady(): { s: Sim; from: number } {
     const s = atReadyCrossed();
@@ -1091,31 +1091,74 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     return { s, from };
   }
 
-  test("ready held, then up-to-date goes stale: no undo, the base is merged under the ready PR (R14)", () => {
+  test("ready held, then up-to-date goes stale: the undo, alone, before update-branch (R20)", () => {
     const { s } = conflictAfterReady();
     expect(s.state("ready")).toBe("holds");
     s.observe();
-    expect(s.states().get("ready")!).toMatchObject({ state: "blocked", blockedBy: ["up-to-date"] });
+    expect(s.state("up-to-date")).toBe("due");
     expect(s.step()).toEqual([
-      { kind: "take_action", goal: "up-to-date", action: "update-branch", key: "issue-1/up-to-date/2", params: {}, versions: { $main: "C2", $files: "T1" }, touchesWorktree: true },
+      { kind: "take_action", goal: "ready", action: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
     ]);
   });
 
-  test("a clean base move under a ready PR: merge, retest, ready holds again with no flip; merged is asked anew", () => {
+  test("a goal in the closure producing (a run live, not a rework) calls for the undo (R20)", () => {
+    const s = atReadyCrossed();
+    s.add("run.planned", "runtime", { run: "issue-1-r5", goal: "description", reason: "by hand", rework: false });
+    started(s, "issue-1-r5", "description");
+    expect(s.state("description")).toBe("producing");
+    expect(s.step()).toEqual([
+      { kind: "take_action", goal: "ready", action: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
+    ]);
+  });
+
+  test("no undo while every goal in the closure holds, tick after tick (comments has no on:)", () => {
+    const s = atReadyCrossed();
+    for (let i = 0; i < 3; i++) {
+      s.advance(DAY / 4);
+      expect(s.tick().some((l) => l.includes("/undo-"))).toBe(false);
+    }
+    expect(s.state("comments")).toBe("holds");
+    expect(s.pr!.ready).toBe(true);
+  });
+
+  test("no undo before ready is first taken: a base move under the draft PR", () => {
+    const s = atReadyApproved();
+    s.pushBase();
+    s.observe();
+    expect(s.state("up-to-date")).toBe("due");
+    expect(s.step().some((a) => a.kind === "take_action" && a.undo)).toBe(false);
+  });
+
+  test("one undo only: once undone, no second undo while the goals still don't hold", () => {
+    const s = atReadyCrossed();
+    s.pushBase();
+    s.observe();
+    s.exec(s.step()[0]!); // the undo
+    expect(s.pr!.ready).toBe(false);
+    s.observe();
+    expect(s.step()).toMatchObject([{ kind: "take_action", goal: "up-to-date", key: "issue-1/up-to-date/2" }]);
+  });
+
+  test("a clean base move under a ready PR: draft first, merge, retest, ready taken again with no question (R20)", () => {
     const s = atReadyCrossed();
     const from = s.log.length;
     const firstWait = s.entries.findLast((e) => e.kind === "waiting" && e.data.goal === "merged")!;
     s.pushBase();
     s.tick();
     expect(kinds(s.log.slice(from), "action.requested", "action.finished", "evidence", "waiting")).toEqual([
+      "action.requested issue-1/ready/undo-1",
+      "action.finished issue-1/ready/undo-1 ok",
       "action.requested issue-1/up-to-date/2",
       "action.finished issue-1/up-to-date/2 ok",
       'evidence tests ok {"$files":"T2"}',
       "action.requested issue-1/pr/2", // the head moved to the merge commit
       "action.finished issue-1/pr/2 ok",
-      "waiting merged for world", // asked anew once ready holds: it did not count while ready wasn't holding
+      "action.requested issue-1/ready/2", // ready-approved still holds: the diff did not change
+      "action.finished issue-1/ready/2 ok",
+      "waiting merged for world", // asked anew: the undo closed the wait before it
     ]);
-    expect(s.log.slice(from).some((l) => l.includes("/undo-") || l.includes("issue-1/ready/"))).toBe(false);
+    expect(s.log.slice(from).some((l) => l.includes("waiting ready-approved"))).toBe(false);
+    expect(s.entries.some((e) => e.kind === "run.planned" && e.seq > firstWait.seq)).toBe(false);
     expect(s.pr!.ready).toBe(true);
     expect(s.state("ready")).toBe("holds");
     const st = s.states().get("merged")!;
@@ -1142,7 +1185,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     expect(s.step()[0]).toMatchObject({ kind: "escalate", goal: "merged" });
   });
 
-  test("a policy whose ready has redo-when: code takes it again after a clean base move, still with no undo", () => {
+  test("a policy whose ready has redo-when: code: after a clean base move, the undo, then ready taken again", () => {
     const g = withGoals(story(), [{ name: "ready", kind: "action", target: "mark-ready", requires: ["ready-approved", "up-to-date", "comments", "code"], redoWhen: ["code"] }]);
     const s = atReadyApproved(g);
     s.approve("ready-approved");
@@ -1151,19 +1194,22 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     s.pushBase();
     s.tick();
     const actions = kinds(s.log.slice(from), "action.finished");
+    expect(actions[0]).toBe("action.finished issue-1/ready/undo-1 ok");
     expect(actions).toContain("action.finished issue-1/ready/2 ok");
-    expect(actions.some((l) => l.includes("/undo-"))).toBe(false);
+    expect(actions.filter((l) => l.includes("/undo-"))).toHaveLength(1);
     expect(s.state("ready")).toBe("holds");
   });
 
-  test("a conflicting base move: update-branch fails, then the undo, alone, before the rework is planned", () => {
+  test("a conflicting base move: the undo first, then update-branch fails, then the rework with no second undo", () => {
     const { s } = conflictAfterReady();
     s.observe();
-    s.exec(s.step()[0]!); // update-branch, failed
-    expect(s.state("up-to-date")).toBe("failed");
     expect(s.step()).toEqual([
       { kind: "take_action", goal: "ready", action: "mark-ready", key: "issue-1/ready/undo-1", params: {}, versions: {}, touchesWorktree: false, undo: true },
     ]);
+    s.exec(s.step()[0]!); // the undo
+    s.exec(s.step()[0]!); // update-branch, failed
+    expect(s.state("up-to-date")).toBe("failed");
+    expect(s.step()).toMatchObject([{ kind: "plan_run", goal: "code", from: "up-to-date" }]);
   });
 
   test("undo, the conflict's rework, approval again, ready taken again, merged closes (the live case)", () => {
@@ -1177,10 +1223,10 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     s.merge();
     s.tick();
     expect(kinds(s.log.slice(from), "action.requested", "action.finished", "waiting", "issue.closed", "run.planned")).toEqual([
-      "action.requested issue-1/up-to-date/2",
-      "action.finished issue-1/up-to-date/2 failed",
       "action.requested issue-1/ready/undo-1",
       "action.finished issue-1/ready/undo-1 ok",
+      "action.requested issue-1/up-to-date/2",
+      "action.finished issue-1/up-to-date/2 failed",
       "run.planned issue-1-r5 code from up-to-date: failed (merge conflict: ok.txt), rework 1 of 2",
       "run.planned issue-1-r6 review: due, stale (code changed: D1 → D2)",
       "run.planned issue-1-r7 description: due, stale (code changed: D1 → D2)",
@@ -1203,9 +1249,9 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     s.pushBase();
     s.tick();
     expect(kinds(s.log.slice(from), "action.finished", "evidence", "run.planned").slice(0, 4)).toEqual([
+      "action.finished issue-1/ready/undo-1 ok",
       "action.finished issue-1/up-to-date/2 ok",
       'evidence tests failed {"$files":"T2"}',
-      "action.finished issue-1/ready/undo-1 ok",
       "run.planned issue-1-r5 code from tests: failed (tests failed), rework 1 of 2",
     ]);
     expect(s.pr!.ready).toBe(false);
@@ -1263,7 +1309,6 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
   test("an undo requested and not finished is not asked again; its replay finishes it", () => {
     const { s } = conflictAfterReady();
     s.observe();
-    s.exec(s.step()[0]!); // update-branch, failed
     s.exec(s.step()[0]!); // the undo
     s.entries.pop(); // the crash: action.requested undo-1 without action.finished
     s.log.pop();
@@ -1271,7 +1316,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     expect(again.some((a) => a.kind === "take_action" && a.goal === "ready")).toBe(false);
     s.add("action.finished", "runtime", { action: "mark-ready", goal: "ready", key: "issue-1/ready/undo-1", ok: true, result: { summary: "PR #1 back to draft" }, replayed: true, versions: {} });
     expect(s.step().some((a) => a.kind === "take_action" && a.goal === "ready")).toBe(false);
-    expect(s.step()).toMatchObject([{ kind: "plan_run", goal: "code", from: "up-to-date" }]);
+    expect(s.step()).toMatchObject([{ kind: "take_action", goal: "up-to-date", key: "issue-1/up-to-date/2" }]);
   });
 
   test("an undo is taken even while an escalation is open", () => {
@@ -1281,10 +1326,7 @@ describe("§7.4 undo: back to draft (rulings R8, R14)", () => {
     expect(s.step()).toEqual([]);
     s.pushBase();
     s.observe();
-    expect(s.step()).toEqual([]); // only stale: nothing is taken while the escalation is open
-    s.comment("c1");
-    s.observe();
-    expect(names(s.step())).toEqual(["take_action ready"]);
+    expect(names(s.step())).toEqual(["take_action ready"]); // up-to-date stale calls for it (R20); update-branch waits for the escalation
   });
 
   test("a failed undo escalates once; approved, the undo is tried again", () => {

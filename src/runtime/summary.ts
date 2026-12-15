@@ -40,6 +40,23 @@ function openList(value: unknown): string[] | undefined {
   return Array.isArray(open) && open.every((x) => typeof x === "string") ? (open as string[]) : undefined;
 }
 
+/**
+ * A `pr-ci` value in words (ruling C2): the failed runs' names, else `no CI yet`, else the pending ones', else how many
+ * passed, then `at <head>`; undefined when it is not `{ head, runs }`.
+ */
+function ciText(value: unknown): string | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { head, runs } = value as { head?: unknown; runs?: unknown };
+  if (typeof head !== "string" || !Array.isArray(runs)) return undefined;
+  const named = (state: string) =>
+    runs.filter((r) => (r as { state?: unknown })?.state === state).map((r) => String((r as { name?: unknown }).name));
+  const failed = named("failed");
+  const pending = named("pending");
+  const what =
+    failed.length > 0 ? `${failed.join(", ")} failed` : runs.length === 0 ? "no CI yet" : pending.length > 0 ? `${pending.join(", ")} pending` : `${runs.length} passed`;
+  return `${what} at ${head}`;
+}
+
 /** How a `redo-when:` word's version reads: the code's `diff` and `tree`, the `base` sha, the branch `head`. */
 const VERSION_WORDS: Readonly<Record<string, string>> = { $change: "diff", $files: "tree", $main: "base", $branch: "head" };
 
@@ -70,6 +87,16 @@ export function versionsText(entries: readonly Entry[], graph: FlatGraph | undef
       parts.push(open ? (open.length > 0 ? `${open.join(", ")} open` : "0 open") : `${k} ${v}`);
       continue;
     }
+    if (k === "pr-ci") {
+      let ci: string | undefined;
+      try {
+        ci = ciText(JSON.parse(v));
+      } catch {
+        ci = undefined;
+      }
+      parts.push(ci ?? `${k} ${v}`);
+      continue;
+    }
     parts.push(`${k} ${v}`);
   }
   return parts.join(", ");
@@ -97,6 +124,11 @@ function observedText(e: EntryOf<"observed">): string {
     }
     case "pr-merged":
       return `pr-merged #${key} · ${String(value)}`;
+    case "pr-ci": {
+      const ci = ciText(value);
+      if (!ci) break;
+      return `pr-ci #${key} · ${ci}`;
+    }
   }
   return `${name} ${key} · ${typeof value === "string" ? value : JSON.stringify(value)}`;
 }

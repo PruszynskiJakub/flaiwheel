@@ -5,7 +5,7 @@ import { editedCopy, graphOf, load } from "../helpers/load.ts";
 const SECOND_REVIEW = editedCopy("story", {
   goals: {
     "second-review": "{ make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code }",
-    pr: "{ act: open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }",
+    pr: "{ act: $open-pr, requires: [description, second-review], redo-when: [description, $branch], if-fails: code }",
   },
 });
 
@@ -23,7 +23,7 @@ describe("policy migrate: how the pin differs (GOLDENS 16)", () => {
 
   test("a removed goal, and limits", () => {
     const text = editedCopy("story", {
-      goals: { comments: null, ready: "{ act: mark-ready, requires: [ready-approved, up-to-date] }" },
+      goals: { comments: null, ready: "{ act: $mark-ready, requires: [ready-approved, up-to-date] }" },
       limits: "{ rework: 1, time: 60m, wait: 3d }",
     });
     const next = graphOf(load({ policies: { "story.yaml": text } }), "story");
@@ -34,7 +34,7 @@ describe("policy migrate: how the pin differs (GOLDENS 16)", () => {
   });
 
   test("a goal whose requires: only loses a removed goal is changed: what the file says of a goal is its own", () => {
-    const text = editedCopy("story", { goals: { comments: null, ready: "{ act: mark-ready, requires: [ready-approved, up-to-date] }" } });
+    const text = editedCopy("story", { goals: { comments: null, ready: "{ act: $mark-ready, requires: [ready-approved, up-to-date] }" } });
     const next = graphOf(load({ policies: { "story.yaml": text } }), "story");
     expect(graphDiff(pinned, next)).toEqual(["- comments", "ready changed"]);
   });

@@ -171,7 +171,7 @@ describe("world on a github home", () => {
       forge: { merge: touch, comment: touch, resolve: touch },
       remote: { commitOnBase: touch },
     } as unknown as RepoContext;
-    for (const args of [["merge", "1"], ["comment", "1", "hi"], ["resolve", "1", "PRRT_x"], ["push-base", "a", "b"], []]) {
+    for (const args of [["merge", "1"], ["comment", "1", "hi"], ["resolve", "1", "PRRT_x"], ["ci", "1", "e2e", "failed"], ["push-base", "a", "b"], []]) {
       const r = worldCommand(ctx, args);
       expect(r.code).toBe(3);
       expect([...r.out, ...(r.err ?? [])]).toEqual([WORLD_ON_GITHUB]);

@@ -35,17 +35,19 @@ Left out on purpose; v1 code must not decide them by accident.
 - **D** Can an action refuse evidence an AI run vouched for, as opposed to evidence flaiwheel computed?
 - **I** Simplification issues: to triage, or straight to story?
 - **N** Can a policy mark a goal unwaivable?
-- **P** waits (`wait-for:` entries; were `observe` entries) defined in `repo.yaml` as a command, like a check, and whether they are fed by webhook or only polled.
+- **P** waits (`wait-for:` entries; were `observe` entries) defined in `repo.yaml` as a command, like a check. (Webhook or polled: polled, for CI at least, [ci-wait.md](ci-wait.md) C3.)
 - Owner entries `rerun` and `waive`: the owner makes a goal stale, or decides it holds at the current versions (a decision, not an AI run's word; lapses when the versions change).
 - Parallel goals within an issue. Goals that don't commit run in throwaway copies, so two could run at once; not promised until built.
 - Presence: a person sitting beside a run (`flaiwheel attend <issue>`, a thin path in the owner's own terminal, takeover at escalation). Background priority for always-on policies. Sending `waiting.md` to sinks.
 - Named approvers: a `people` block mapping names to forge identities.
 - Triage as a conversation: answering again when people reply on the issue. v1's `triage` answers a new issue once.
-- Fan-out: epics and slices. Built on main as an experiment, outside the contract until its rulings: [explorations/fanout.md](../explorations/fanout.md).
+- Fan-out: epics and slices. Built as an experiment on the code before the SPEC v1 rebuild and left out of it; open rulings in [explorations/fanout.md](../explorations/fanout.md).
 - Always-on policies (learning, simplification): [explorations/always-on-policies.md](../explorations/always-on-policies.md).
 - Overlays and `team.yaml`. A home changes a built-in by copying it (goal-syntax.md S12).
 - Handoff: `flaiwheel handoff` and a notes file the next run is seeded from. The next run gets `history.md` (each earlier run's end and `end --note`) and `rework.md`.
 - News: `flaiwheel news` and a `news:` line on agent replies.
 - Folder entries in `files:` (a variable number of files, such as `screenshots/`).
 - Stories that use or change other repos (client repos inside the home), with what comes with them: the forbid list's automatic terms, `visibility` (open or private) and a private repo's PR body.
+- Goals or policies that apply only under a condition (`if:`), and policies built from others (`extends`, `without`): [goal-syntax.md](goal-syntax.md).
+- flaiwheel merging a PR on GitHub, or reading its conversation comments ([rebuild-rulings.md](rebuild-rulings.md) R12).
 - GitLab tracker and forge adapters (GitHub came into v1 by R10–R12, [rebuild-rulings.md](rebuild-rulings.md)).

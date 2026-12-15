@@ -327,24 +327,24 @@ describe("crash and replay (GOLDENS 5)", () => {
 
 describe("time stop (GOLDENS 8)", () => {
   test("a run past the time limit is killed and stopped; the escalation approved, the goal is planned again", () => {
-    // 4 s, not GOLDENS 8's 2 s: the retried run must finish inside it on a loaded CI runner
+    // 8 s, not GOLDENS 8's 2 s: the retried run must finish inside it on a loaded CI runner (4 s did not, release 0.3.0)
     w = new CliWorld({
-      policies: { "story.yaml": editedCopy("story", { limits: "{ rework: 2, time: 4s, wait: 3d }" }) },
-      agents: { ...HAPPY, code: [[{ sleep: 10_000 }], CODE_RUN] },
+      policies: { "story.yaml": editedCopy("story", { limits: "{ rework: 2, time: 8s, wait: 3d }" }) },
+      agents: { ...HAPPY, code: [[{ sleep: 20_000 }], CODE_RUN] },
     });
     w.tick();
     w.ok(["approve", "issue-1", "spec-approved"]);
     const t0 = Date.now();
     const t = w.tick();
-    expect(Date.now() - t0).toBeLessThan(8000);
-    expect(t).toContain("  | sleep 10000 ms");
-    expect(t).toContain("  | killed at the run time limit (4000 ms)");
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    expect(t).toContain("  | sleep 20000 ms");
+    expect(t).toContain("  | killed at the run time limit (8000 ms)");
     expect(entryLines(t).slice(-3)).toEqual([
       "issue-1:12 runtime run.stopped issue-1-r2 time",
-      "issue-1:13 runtime escalated run issue-1-r2 stopped at the time limit (4 s)",
+      "issue-1:13 runtime escalated run issue-1-r2 stopped at the time limit (8 s)",
       "issue-1:14 runtime waiting escalation for owner",
     ]);
-    expect(w.waitingMd()).toContain("escalation: run issue-1-r2 stopped at the time limit (4 s)");
+    expect(w.waitingMd()).toContain("escalation: run issue-1-r2 stopped at the time limit (8 s)");
     expect(w.waitingMd()).not.toContain("spec-approved");
     expect(w.tick()).toEqual(["nothing to do"]);
     expect(w.ok(["approve", "issue-1", "escalation"])).toEqual(["approved escalation (issue-1:15)"]);

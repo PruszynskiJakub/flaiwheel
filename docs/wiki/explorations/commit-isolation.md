@@ -1,10 +1,10 @@
 # The code run and the shared `.git`
 
-Status: proposed, not built. Written in SPEC §2's words, after the goal-syntax ruling of 2026-12-13. It is what is left of a conversation of 2026-12-06 about always-on policies and "profiles", after [goals-and-executors.md](../decisions/goals-and-executors.md) settled the rest. Evidence: [../../evidence/git-isolation-probe/](../../evidence/git-isolation-probe/) (`run.sh`, `out.txt`, git 2.43).
+Status: proposed, not built. Written in [GLOSSARY.md](../../../GLOSSARY.md)'s words, after the goal-syntax ruling of 2026-12-13 and SPEC's retirement (docs-layout, 2026-12-15). It is what is left of a conversation of 2026-12-06 about always-on policies and "profiles", after [goals-and-executors.md](../decisions/goals-and-executors.md) settled the rest. Evidence: [../../evidence/git-isolation-probe/](../../evidence/git-isolation-probe/) (`run.sh`, `out.txt`, git 2.43).
 
 ## Question
 
-goals-and-executors moves every AI goal that doesn't make `$code` into a throwaway copy (Q4), because a git worktree shares refs, remote, config and hooks with the owner's clone. The `make: $code` run still works in the issue's worktree. SPEC §10.3 says only that the worktree "shares the home clone's remote; its guards are the deny list and the brief." What else does that run share, and does it matter?
+goals-and-executors moves every AI goal that doesn't make `$code` into a throwaway copy (Q4), because a git worktree shares refs, remote, config and hooks with the owner's clone. The `make: $code` run still works in the issue's worktree. The retired SPEC (§10.3) said only that the worktree "shares the home clone's remote; its guards are the deny list and the brief", and GLOSSARY's **worktree** says nothing about what it shares. What else does that run share, and does it matter?
 
 ## Short answer
 
@@ -46,7 +46,7 @@ home clone (owner's)        ← actions push from here, by sha; check checkouts 
 copies                      as today (Q4): fetched from the home clone
 ```
 
-1. **At the first code run:** `git init` the issue's repository, fetch the base commit by sha from the home clone, and create `story/<issue>` there. No remote, no alternates, `core.hooksPath` empty, as a copy (SPEC §10.1). Unlike a copy, it is kept across runs and rounds, because the branch lives in it.
+1. **At the first code run:** `git init` the issue's repository, fetch the base commit by sha from the home clone, and create `story/<issue>` there. No remote, no alternates, `core.hooksPath` empty, as a copy (GLOSSARY, **copy**; `src/runtime/workspace.ts`). Unlike a copy, it is kept across runs and rounds, because the branch lives in it.
 2. **After the run ends,** once `flaiwheel end` has killed the tree: flaiwheel fetches `story/<issue>` from the issue's repository into the home clone under a private ref (`refs/flaiwheel/<issue>`) and moves `story/<issue>` there. Git runs only in the home clone, so nothing the run wrote into its own `.git` is read as config. The code's versions (`$change`, `$files`, `$branch`) are taken there.
 3. **Actions** (`open-pr`, `update-branch`) work from the home clone. `update-branch` merges the base in a fresh checkout and is fetched back into the issue's repository before the next run.
 4. **Checks** run in a copy, not a worktree of the home clone. Their command is the home's, but it runs code the run wrote (its tests).
@@ -56,12 +56,12 @@ What it costs:
 - one repository per open issue instead of one worktree, plus a copy per check: disk, as in goals-and-executors' open item "Copies of a large repo";
 - a fetch per run.
 
-What it does not hold, as today (SPEC §10.4):
+What it does not hold, as today ([runs-skills-briefs.md](../decisions/runs-skills-briefs.md): a guard against mistakes, not a security boundary):
 - writes outside the repository (`~`, `/tmp`);
 - the network;
 - a run that adds a remote and pushes, where only the deny list stands in its way.
 
-The code run still runs as the user, with the user's credentials (§10.3, "AI steps run as the user").
+The code run still runs as the user, with the user's credentials and harness configuration ([runs-skills-briefs.md](../decisions/runs-skills-briefs.md) U1).
 
 **Alternative: detect, as norn does.** norn-next fingerprints `git config --local`, the common hooks dir and the refs before a run, compares them at its end, and refuses the run on a change (`packages/vcs-git/src/snapshot.ts`, `packages/runtime/src/detect.ts`). That is cheaper on disk. But the comparison must read the config files without letting git interpret them, or finding 5 repeats inside the check itself. And a check's command runs between the run's end and that comparison. Placement holds by construction, which is why Q4 chose it.
 
@@ -84,13 +84,13 @@ checks:
   scope: { run: distill-scope, requires: [code], if-fails: code }
 ```
 
-A distill that strays fails `scope` and is sent back to `code` with the log in `rework.md`, as any failed check is. What SPEC doesn't promise yet: a base the check can name. §9 gives a check a detached checkout of the branch head and `TMPDIR`, nothing else. The smallest addition is the base sha in the check's env (`$FLAIWHEEL_BASE`), plus the commits up to it in the checkout. Under §2 the checkout is a copy fetched by sha, so the base must be fetched into it as well, as a copy already does for a run.
+A distill that strays fails `scope` and is sent back to `code` with the log in `rework.md`, as any failed check is. What flaiwheel doesn't give yet: a base the check can name. A check gets a detached checkout of the branch head and its `TMPDIR`, nothing else (`test/integration/checks.test.ts`). The smallest addition is the base sha in the check's env (`$FLAIWHEEL_BASE`), plus the commits up to it in the checkout. Under §2 the checkout is a copy fetched by sha, so the base must be fetched into it as well, as a copy already does for a run.
 
 Its evidence is keyed by `$files` like every check. A base move that changes the merge base without changing the tree wouldn't redo it. For a scope check that is harmless: the files the branch changes are what it judges.
 
 ## 4. Calls for the owner
 
-1. **The code run in its own repository** (§2), or detection (norn's way), or the smaller step (no hooks on flaiwheel's own git calls), or accept and say in SPEC §10.3 that the worktree shares config, hooks and refs, not only the remote.
+1. **The code run in its own repository** (§2), or detection (norn's way), or the smaller step (no hooks on flaiwheel's own git calls), or accept it and record in goals-and-executors that the worktree shares config, hooks and refs, not only the remote.
 2. **Checks in a copy,** not a worktree of the home clone (§2 step 4).
 3. **Distill's limit as a home check** (§3), with the base sha in a check's env, or leave it to the review.
 

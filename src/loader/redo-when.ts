@@ -55,9 +55,10 @@ export function isRedoToken(x: string): x is RedoToken {
   return (REDO_TOKENS as readonly string[]).includes(x);
 }
 
-/** How a goal reads in a message and in `policy explain`: `make $code by coder`, `run tests`, `ask $owner`. */
+/** How a goal reads in a message and in `policy explain`, as written: `make $code by coder`, `run tests`, `act $open-pr`, `ask $owner`. */
 export function verbText(g: GoalShape): string {
   if (g.kind === "ai") return `make ${(g.make ?? []).join(", ")} by ${g.target}`;
+  if (g.kind === "action" || g.kind === "wait") return `${VERB_OF_KIND[g.kind]} $${g.target}`;
   return `${VERB_OF_KIND[g.kind]} ${g.target}`;
 }
 

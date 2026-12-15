@@ -23,11 +23,11 @@ The owner's actions were a spec rejection with a ruling, the spec approval, the 
 | Publish | runtime | the check passed on the integrated tree; PR #5 `story/is-7` → `main` |
 | Ready gate, merge | owner | approved; merged by hand as the client; the epic and all four slices closed |
 
-There were 15 agent runs. Claude Code reported about $13.50 in total. The integrated branch has 151 tests passing and builds. It's 17 files, about 1,030 lines, with merge commits per slice ([is-7.jsonl](is-7.jsonl) and one journal per slice).
+There were 15 agent runs. Claude Code reported about $13.50 in total. The integrated branch has 151 tests passing and builds. It's 17 files, about 1,030 lines, with merge commits per slice.
 
 ## Proof: the merged app
 
-[drive.ts](drive.ts) runs headless Chrome over CDP against a clean clone of `story/is-7`. It quick-adds eight tasks with `@labels`, opens a label view, searches, sets a filter query and reloads the page. There were no console errors.
+A headless Chrome script, driven over CDP, ran against a clean clone of `story/is-7`. It quick-adds eight tasks with `@labels`, opens a label view, searches, sets a filter query and reloads the page. There were no console errors.
 
 | Screen | Shows |
 |---|---|

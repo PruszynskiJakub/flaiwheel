@@ -1,5 +1,7 @@
 # flaiwheel prototype
 
+This folder is the frozen record of the first build (repo `../flaiwheel`; its code was not migrated, so the commands and paths below are that repo's): [SPEC.md](SPEC.md), [FANOUT.md](FANOUT.md), [NOTES.md](NOTES.md), and [live-run/](live-run/README.md), five live runs with real claude agents. The rest of this page is the prototype's own README.
+
 A working, offline prototype of [SPEC.md](SPEC.md): code runs the outer loop (which run comes next, with which role, brief and limits), agents run the inner loop, doors guard every exit, and a policy holds rules, gates and limits but never a route. Decisions taken where the spec leaves room are in [NOTES.md](NOTES.md).
 
 ## How to run
