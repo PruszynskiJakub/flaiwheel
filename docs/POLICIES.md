@@ -2,7 +2,7 @@
 
 A policy is a checklist flaiwheel keeps ticked for one issue. Each line of the checklist is a **goal**: a thing that must be true ("the tests pass", "the owner approved the spec", "the PR is open"). flaiwheel looks at the list, finds a goal that isn't ticked and whose prerequisites are, and does what makes it true. When something changes (new code, main moved), the goals that depended on it come unticked and are done again. When a `done` goal holds, the issue is closed.
 
-This page is the how-to. [SPEC §4–§5](SPEC.md#4-policies) is the exact contract; [GLOSSARY](../GLOSSARY.md) defines the words.
+This page is the how-to; the loader's tests (`test/unit/loader.test.ts`) are the exact contract, and [GLOSSARY](../GLOSSARY.md) defines the words.
 
 ## Where policies live
 

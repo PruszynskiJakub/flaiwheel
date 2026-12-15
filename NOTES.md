@@ -19,14 +19,6 @@ The readings the spec took are listed at the end of [SPEC.md](docs/SPEC.md) and 
 ### Files and journal
 
 - `repo.yaml`: only `owner` is required; `base` defaults to `main`, `remote` to `origin`, `tracker` to `{ kind: local, dir: issues }`, `forge` to `{ kind: local }`, `checks` to `{}` (the goldens' repo.yaml has only `owner` and `checks`).
-- A goal in a policy file names exactly one verb (`make`, `run`, `act`, `wait-for`, `ask`). A schema error; the loader still refuses a graph goal with none.
-- `ask:` accepts only `$owner` in v1 (named approvers are out of v1).
-- Action, wait and check names are checked by the schema only as kebab names; the loader checks them against the registry and `checks`.
-- `starts:` is a map with exactly one entry (`issue`); its params are checked by that module, not the file schema.
-- `redo-when:` and `make:` accept one value or a list; `requires:` only a list.
-- Durations are `<n>s|m|h|d` with n ≥ 1 and no leading zero.
-- The pinned flat graph (`issue.started.graph`, `policy.migrated.graph`) is `{ policy, starts, source, goals (graph order; each with its name, kind (`ai`, `check`, `action`, `wait`, `approval`), target, make? (AI goals), requires, redoWhen (effective, §5), ifFails?, with?, skills?, do?, description?), done, limits (ms) }`. It carries the policy's `starts` so the pin is the whole policy (§4.2); `source` is the file (`built-in <name>` or the home path).
-- Limits have no defaults: each of `rework`, `time`, `wait` may be absent after flattening, and an absent limit is not enforced.
 - `cause` on the envelope is the seq of an earlier entry of the same journal.
 - `run.started.model` is nullable (a scripted run has no model). `evidence.version` is a map of ids (`{ diff, tree }`, `{ text }`; empty for a check, whose version is the entry itself). The envelope's `v` is 1.
 - `decided reject` needs a note, like `run.ended stuck`.
@@ -36,18 +28,6 @@ The readings the spec took are listed at the end of [SPEC.md](docs/SPEC.md) and 
 - State paths refuse an issue that is not an issue id and a run that is not `<issue>-r<k>` before building a path. The journal's directory is fsynced when the journal file is first created.
 - Purity: every `.ts` under `src/kernel`, `src/loader` and `src/vocab` is pure unless its name ends in `.io.ts`. The test follows relative imports transitively, allows only the `zod` package, and allows `Bun.YAML` but no other `Bun.`, `process`, `globalThis`, `performance`, `crypto`, timers, `console`, `import.meta`, clock or randomness.
 - Test tiers are in AGENTS.md. §15's brief snapshots are in `test/e2e/brief.test.ts` because they are built through the CLI.
-
-### Loader
-
-- Which version each verb is recorded at, its default and its refusals: SPEC §5's rule table, nothing more.
-- Dangling: a goal outside the closure of the `done` goals over `requires`.
-- A home policy with a built-in's name replaces it whole, and the built-in it replaces is gone from the set, so the two never tie on precedence.
-- Precedence is checked at load: two starting policies whose `issue` params could match one issue (not unlabelled-vs-labels, not two different literal assignees; `$owner` may be anyone) with the same specificity (the number of labels) refuse the load.
-- Wait values: `pr-merged` is `open | merged | closed` (closed fails); `pr-comments-resolved` is `{ open: [comment ids] }`. Their `observed` names are `pr-merged` and `pr-comments`, as in the goldens.
-- The flat graph gains, on approvals, `peopleLast`: the check and AI goals whose effective `redo-when` shares a target with the approval (`$change` and `$files` count as one, the code), in graph order.
-- `explain`: SPEC §11's columns, each as wide as its longest cell plus two (GOLDENS 15 byte for byte in `test/unit/explain.test.ts`). The notes column shows `if-fails <goal>`, `people last: after …`, `wait <limit>` for a wait without `if-fails`, and `skills: …` (separated by `; `). Limits print as written (`60m`).
-- `policy check`, `policy match` and the load refusals' wording have no golden; their formats are ours (`src/loader/report.ts`, `src/loader/match.ts`), except SPEC §4.2's unknown-key message and §4.4's drift warning.
-- Built-in policy files live in `src/policies/builtin/`; `src/config/read.ts` is the only IO around the loader.
 
 ### Deciding (`src/kernel/`)
 
@@ -166,9 +146,6 @@ The readings the spec took are listed at the end of [SPEC.md](docs/SPEC.md) and 
 ## Spec questions
 
 - **Files SPEC §14's layout doesn't list:** `src/config/` (`read.ts`, the loader's only IO), `src/policies/builtin/`; `runtime/` beyond §14's phases (`repo.ts`, `authority.ts`, `owner.ts`, `agent.ts`, `status.ts`, `why.ts`, `migrate.ts`, `init.ts`, `world.ts`, `confine.ts`, …); `adapters/` `tracker.ts`, `forge.ts`, `harness.ts`, `journals.ts`, `registry.ts`, `remote.ts`, `remote-local.ts`, `run-hooks.ts`; `vocab/` `context.io.ts`, `check.ts`, `check.io.ts`, `approval.ts`, `types.ts`; `runtime/policy-copy.ts`; `util/` `clock.ts`, `proctree.ts`, `setup.ts`, `worktree.ts`, `text-diff.ts`. (`loader/redo-when.ts` is §14's "redo-when rules".) Kept. Open: list them, or read §14 as indicative.
-- **`if-fails:` target is an AI goal:** SPEC §4.2 step 4 refuses a target that "neither makes `$code` nor is named in the failing goal's `redo-when:`", so an approval or an action named there would pass. The loader also refuses any target that isn't an AI goal (`the goal that fixes a failure is an AI goal (make:)`), since a failure's rework plans a run. Open: SPEC §4.2 should say "an `if-fails:` target is an AI goal that makes `$code` or is named in the failing goal's `redo-when:`".
-- **`$files` at an empty diff:** `$files` is the observed branch tree even when the diff is empty (a base merge left nothing to deliver), so `update-branch` is recorded at it as before the new syntax; a check can't run there, since it requires a `make: $code` goal.
-- **`policy migrate` compares `requires:` and `redo-when:` as written:** a goal whose only edit is a `requires:` or `redo-when:` entry for an added or removed goal is `changed` (a flat policy has no per-goal source to name it through). Only the loader-derived people-last entries are dropped. GOLDENS 16's `pr changed` comes from its `requires:` on the added goal.
 
 
 ## Rulings

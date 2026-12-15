@@ -22,7 +22,7 @@ Seen through domain-driven design. These lenses are for reading; none of them is
 
 ## Policies: what must be true
 
-SPEC §4–§5 · `src/schema/`, `src/loader/`, `src/policies/builtin/`
+[POLICIES.md](docs/POLICIES.md) · `src/schema/`, `src/loader/`, `src/policies/builtin/`
 
 | Word | Means |
 |---|---|
@@ -33,7 +33,7 @@ SPEC §4–§5 · `src/schema/`, `src/loader/`, `src/policies/builtin/`
 | **goal** | One thing that must be true. Exactly one **verb** says how it is made true, and so its kind: an AI goal (`make:`), a check (`run:`), an action (`act:`), a wait (`wait-for:`) or an approval (`ask:`). |
 | **AI goal** | A goal a run makes true. `make:` says what it delivers (`$code`, `$findings`, file names); `by:` names its executor. |
 | **file goal** | An AI goal whose `make:` is file names only. Its version is the hash of its files. |
-| **sort** | A goal's kind, with AI goals split by what they make: `code`, `findings`, `files`, `check`, `action`, `wait`, `approval` (`GoalSort` in `src/vocab/types.ts`). Each verb's `redo-when:` rule names the sorts of goal it may name (SPEC §5). |
+| **sort** | A goal's kind, with AI goals split by what they make: `code`, `findings`, `files`, `check`, `action`, `wait`, `approval` (`GoalSort` in `src/vocab/types.ts`). Each verb's `redo-when:` rule names the sorts of goal it may name ([POLICIES.md](docs/POLICIES.md)). |
 | **check** | A command from `repo.yaml` `checks:`, run on a tree; and the goal that runs one (`run:`). |
 | **action** | A goal flaiwheel makes true by an outward effect (`act:`): push and open a PR, update the branch, mark the PR ready, comment on the issue. Keyed, with a receipt; it may declare an undo. |
 | **wait** | A goal the world makes true (`wait-for:`): flaiwheel watches a value (the PR merged, its comments resolved, its CI passed). |
@@ -61,7 +61,7 @@ SPEC §6–§7 · `src/kernel/` (pure), `src/journal/`
 | **entry** | One line of a journal: an envelope (`seq`, `at`, `author`, `cause`, …) and a kind with its data (SPEC §6). |
 | **author** | Who wrote an entry: `runtime`, `world`, `owner` or `agent:<run>`. Set by the entry point, never by an argument. |
 | **evidence** | What says a goal held or failed, at which versions: an `evidence` entry (AI goals, checks), an `action.finished` (actions), a `decided` (approvals), the latest observed value (waits). |
-| **version** | The fingerprint of what something made: the code's; a **text**'s (one sha256 over a file goal's files); a **decision** (its evidence or `decided` entry); an action's receipt; a wait's observed value; and the base sha. Each goal has its own (SPEC §5). |
+| **version** | The fingerprint of what something made: the code's; a **text**'s (one sha256 over a file goal's files); a **decision** (its evidence or `decided` entry); an action's receipt; a wait's observed value; and the base sha. Each goal has its own. |
 | **the code** | The issue's branch as flaiwheel last read it, whoever moved it: its diff id (`$change`), its tree (`$files`) and its head commit (`$branch`). |
 | **diff id** | The patch id of the branch's diff against its merge-base with the base, without context lines: a clean merge of the base keeps it, a conflict resolution changes it. |
 | **stale** | Evidence whose versions are no longer the current ones; its goal is due again. |
