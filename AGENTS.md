@@ -1,4 +1,4 @@
-# flaiwheel-experiment
+# flaiwheel
 
 flaiwheel v1: a Bun/TypeScript CLI that carries a tracker issue through a policy to a merged pull request. What it does is pinned by its tests and the scenarios in `test/golden/scenarios/` (on paper in `docs/GOLDENS.md`); why, by the decisions in `docs/wiki/decisions/`.
 
