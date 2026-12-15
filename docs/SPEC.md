@@ -95,104 +95,11 @@ Retired 2026-12-15 ([docs-layout.md](wiki/decisions/docs-layout.md)). The vocabu
 
 ## 6. Journal
 
-One append-only file per issue: `journals/<issue>.jsonl`.
-
-```ts
-{ v: 1, seq, id: `${issue}:${seq}`, at, issue,
-  author: "runtime" | "world" | "owner" | `agent:${run}`,
-  run?, cause?, kind, data, note? }
-```
-
-Append rules: an `O_EXCL` lock file (50 retries, 20 ms apart, then fail; a left-behind lock is never removed automatically); check the expected head seq (`JournalConflict` on mismatch: re-read and decide again); write one line; fsync; release. Every line is validated on write and on read; strict schemas, unknown keys invalid; seq contiguous and equal to the line number. The writer stamps the envelope; the author comes from the entry point (§10.4), never from arguments.
-
-### Kinds
-
-| Kind | Author | Data |
-|---|---|---|
-| `observed` | world | `{ name, key, value }` — written only when the value changes; `issue`'s value is `{ labels, assignee }`, or `{ listed: false }` once the issue left the tracker's list (§12) |
-| `issue.started` | runtime | `{ policy, graph, number, title, owner }` (`graph`: the flattened graph) |
-| `issue.closed` | runtime | `{ reason }` (a `done` goal name, `abandoned` or `withdrawn`) |
-| `policy.migrated` | owner | `{ graph }` |
-| `run.planned` | runtime | `{ run, goal, reason, rework, from? }` (`goal`: the goal the run works on; `from`: the goal whose failure sent it, when another) |
-| `run.started` | runtime | `{ run, goal, executor, harness, model, workspace: worktree \| copy, cwd, versions, setup? }` (`executor`: the AI goal's `by:` name; `harness`, `model`: the definition that ran, after aliases, `default` and fallback, §3; `setup`: `{ ok, log, reason? }` when the home names a setup, `reason` when it failed: `exit <n>`, `timed out after <ms> ms` or `left <n> changed paths`) |
-| `run.crashed` | runtime | `{ run }` |
-| `run.stopped` | runtime | `{ run, reason: "time" \| "closed" }` (`closed`: the issue closed while the run was live, §12) |
-| `run.cost` | runtime | `{ run, tokens }` (information only) |
-| `action.requested` | runtime | `{ action, goal, key, params }` (`key`: `<issue>/<goal>/<n>` each time the action is taken, `<issue>/<goal>/undo-<n>` for an undo, §8; the key alone tells them apart) |
-| `action.finished` | runtime | `{ action, goal, key, ok, result, replayed, versions }` (`key` as in its `action.requested`) |
-| `evidence` | runtime | `{ goal, ok, versions, version, detail, run? }` (`run`: the agent run that vouched for it; absent for a check) |
-| `waiting` | runtime | `{ goal, who: owner \| world, versions }` — the owner is asked (an approval, or `goal: escalation`), or the world is awaited (a wait pending) |
-| `escalated` | runtime | `{ reason, goal? }` |
-| `finding.raised` | agent | `{ fid, blocking, title, diff }` — from a delivered `findings.json` |
-| `finding.resolved` | agent | `{ fid, diff }` — from a delivered `findings.json` |
-| `question.asked` | agent | `{ question }` |
-| `run.ended` | agent | `{ status: ok \| waiting \| stuck, files? }` (`stuck` needs a note; `files`: each delivered file's sha256, on `ok`) |
-| `decided` | owner | `{ goal, verdict: approve \| reject, versions }` (`goal` may be `escalation`) |
-| `answered` | owner | `{ text }`; it answers the newest question still open when it was written |
-
-`finding.raised` and `finding.resolved` are written by `flaiwheel end ok` from the run, after the file passed its checks and before `run.ended`, so they are vouched for by the run. They are valid only for a run whose goal makes `$findings`; no agent command writes them.
-
-**What counts as evidence for a goal:** `evidence` entries (AI goals and checks), `action.finished` (actions: the times it was taken since its last undo that went through; an undo's `action.finished` is never evidence, §7.4), `decided` (approvals), its latest `observed` value (waits).
-
-Every evidence carries `versions`: for each target of its effective `redo-when:` (§5), the version it was made at, keyed by the target as written (`$change`, `$files`, `$main`, `$branch`, or the goal's name); `update-branch` records them after its effect (§5). Runs record provenance: `run.started` has the executor, harness and model; agent evidence names its run.
+Retired 2026-12-15 ([docs-layout.md](wiki/decisions/docs-layout.md)). Appending, the lock, the head check and reading a corrupt journal are pinned by `test/integration/journal.test.ts`; every entry kind, its author, its data and the envelope by `test/unit/schema-entries.test.ts`; what counts as evidence for each kind of goal by `test/unit/kernel-step.test.ts`. The kinds are `src/schema/entries.ts`.
 
 ## 7. Deciding what happens next
 
-This part is pure: no IO, no clock, no environment. It lives in `src/kernel/`. Inputs: the journal entries and the pinned graph. Time enters only as `at` on entries and a `now` argument. It never reads an executor or a harness: it reads goals, and the actions', waits' and delivered files' pure declarations.
-
-### 7.1 Goal states
-
-Derived on every call, for each goal:
-
-| State | When |
-|---|---|
-| **blocked** | a goal it requires doesn't hold. |
-| **due** | not blocked, and no evidence at the current versions. For an approval: also every check and AI goal that shares a `redo-when:` target with it holds (people last; `$change` and `$files` both count as the code). |
-| **producing** | a run is planned or live for it, an action (or its undo) is requested and not finished, or a wait is open (`waiting` written and not answered by a `decided` or a new value, and no goal it requires, directly or through others, undone since, §7.4; for a world wait, also none of them with newer evidence since: it was produced again, so it had stopped holding, and the wait is asked anew once it holds, its clock from then). |
-| **failed** | its latest evidence at the current versions is a failure. |
-| **holds** | its evidence at the current versions is ok, and every goal it requires holds (a `done` goal closes the issue on its own evidence, §7.3). |
-
-### 7.2 Failure and rework
-
-- A failed goal with `if-fails:` plans one run of the goal it names, with the failure in its brief's Rework list and in full in its inputs (§10.2). **Each failure evidence plans at most one rework run.** When that run ends, the failed goal is due again: checks and actions run again; a wait stays producing until its value changes.
-- A failed goal without `if-fails:` escalates.
-- A rejected approval is a failure whose rework is the goal that makes what its `redo-when:` names: for `$change`, the `make: $code` goal it requires; for a goal name, that goal (`spec-approved` rejected → `spec`); with several targets, the first as written. It doesn't count against the rework limit.
-- **Rework count:** runs planned with `rework: true` since the last approved escalation.
-
-### 7.3 One step
-
-`step(entries, graph, now) → moves`. Returns only what isn't already in the journal, so calling it twice without executing returns the same list.
-
-1. If a `done` goal holds: `close <goal>`. Here a `done` goal holds when its own evidence at its current versions is ok, even if a goal it requires no longer holds: merging the PR moves the base, which makes `up-to-date` stale, and the issue still closes. Else, if the issue left the tracker's list (its latest `observed issue` is `{ listed: false }`, §12): `close withdrawn`, whatever else is open (a run, a wait, an escalation). A done goal comes first, so a merge whose `Closes #<n>.` took the issue off the list closes by the done goal.
-2. Fixed behaviour (§7.4), if any applies: return its moves only.
-3. Every due goal that isn't an AI goal, in graph order: a check → `run_check`; an action → `take_action` (one per step; an action that touches the worktree waits while a run is live); an approval → `ask` (writes `waiting { who: owner }`); a wait whose value is pending → `wait` (writes `waiting { who: world }`).
-4. If no run is planned or live: the first goal in graph order that is a due AI goal, or failed with `if-fails:` and no rework yet for that failure → `plan_run` (of the due goal, or of the goal its `if-fails:` names).
-
-Moves: `close`, `escalate`, `ask`, `wait`, `run_check`, `take_action`, `plan_run`, `record_evidence` (for a run that ended).
-
-### 7.4 Fixed behaviour
-
-Written in no policy:
-
-| Event | Effect |
-|---|---|
-| a run ended `ok` | `record_evidence` for its goal: `$code` → the branch's diff and tree (nothing committed: failed, `nothing committed`); file names → their hash from `run.ended.files` (several files: the runtime's combined hash, §5); `$findings` → ok if no open blocking finding at its diff |
-| a run ended `stuck`, or `run.stopped` at the time limit | escalate |
-| a run crashed | plan the same goal again; the second crash in a row for one goal escalates |
-| a run ended `waiting` after `question.asked` | wait for `answered`, then plan the same goal again |
-| the rework limit is reached | escalate instead of planning the rework |
-| a wait is open longer than `limits.wait`, counted from its `waiting` entry or the last approved escalation, whichever is later | escalate |
-| a failed goal has no `if-fails:` | escalate |
-| escalation approved | rework count and wait clocks reset; states are derived again |
-| escalation rejected | `close abandoned` |
-| an action whose module declares an undo no longer holds, the last time it was taken went through and was not undone, and a goal it requires, directly or through others, **does not hold** (due, stale included; producing; blocked; or failed), or a rework run is planned or live for one of them | `take_action` its undo, alone in the step, keyed `<issue>/<goal>/undo-<n>`, journaled and replayed like any action (§8); also while an escalation is open. The goal then has no evidence: once it is due again it is taken again, under the next `<n>` |
-| an undo failed while its goal still doesn't hold | escalate (`<goal>: <the undo's effect> failed (<result>)`); approved, the undo is tried again |
-
-An escalation writes `escalated { reason }` and `waiting { goal: escalation }`. While one is open, nothing else is planned or taken for that issue, except an undo: it takes an effect back, it doesn't go on.
-
-**Undo.** `mark-ready`'s undo returns the PR to draft. Any goal `ready` requires, directly or through others, that stops holding calls for it: one went stale (`up-to-date` after the base moved), is producing (the tests running again at the merged tree), or failed (a conflict at `update-branch`, red tests, an open PR comment failing `comments`, a rejected approval), or is being reworked. So "ready" means verified at what the branch holds now: the world can't merge a PR flaiwheel hasn't caught up and retested, nor a conflicting or broken one (which `merged`, a `done` goal judged on its own evidence, would then close the issue on). The undo goes alone in its step, before the catch-up: after a merge on main every other ready PR goes to draft, then `update-branch`, the tests at the merged tree, `ready` taken again, `mark-ready`. Between a merge and the next tick the other PRs still show ready (a limit, accepted). Before `ready` is first taken there is nothing to undo, and each time it is taken owes one undo. `ready-approved` is asked again only when the diff changed: a clean catch-up keeps it, so the PR is marked ready again with no question; a conflict the coder reworks changes it. An action taken again while its effect stands finds it done (`mark-ready` on a PR already ready, §8). Waits behind a goal that stopped holding close with it: after an undo, `merged`'s `waiting` before it no longer counts, and `merged` is blocked until `ready` holds again, then waits anew (its wait clock from then); a world wait also closes when a goal it stands on was produced again (§7.1). An undo never counts against the rework limit; it plans no run.
-
-**Findings.** Open blocking findings are those raised and not resolved on this issue, by any goal that makes `$findings`. Only such a goal resolves them, through its own `findings.json` at its diff; a file another goal writes is never read. So a review at a new diff starts from the open list, which the brief points at (`findings.md`, §10.2).
+Retired 2026-12-15 ([docs-layout.md](wiki/decisions/docs-layout.md)). Goal states, failure and rework, one step, withdrawn, fixed behaviour, findings and the undo are pinned by `test/unit/kernel-step.test.ts` (one `describe` per part), the lifecycles by `test/unit/kernel-phases.test.ts` and `test/unit/kernel-explicit-states.test.ts`, the GOLDENS' journals entry by entry by `test/unit/kernel-goldens.test.ts`, and back to draft through the CLI by `test/e2e/unready.test.ts`. Why: [goal-syntax.md](wiki/decisions/goal-syntax.md) S9, [goal-policies.md](wiki/decisions/goal-policies.md), [rebuild-rulings.md](wiki/decisions/rebuild-rulings.md) R1, R5, R8, R18, R20.
 
 ## 8. Actions
 

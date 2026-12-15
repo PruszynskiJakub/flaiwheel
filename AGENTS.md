@@ -13,6 +13,7 @@ The SPEC is ahead of the code. The gaps are listed in `NOTES.md`, "Code behind S
 - `docs/SPEC.md` wins over code. A spec ambiguity: take the simplest reading and write one bullet in `NOTES.md`. A spec mistake: don't silently diverge; write it in `NOTES.md` under "Spec questions".
 - Use only the words in `GLOSSARY.md`. Never bring in a name from the prototype: GLOSSARY's "Words not to use" maps old names to today's. A new word or a new meaning is an owner ruling and lands in GLOSSARY first.
 - `src/kernel/`, `src/loader/` and the pure halves of `src/vocab/` do no IO. A test scans imports.
+- `src/kernel/` reads a run's, an issue's, a question's and an escalation's lifecycle only through `src/kernel/history.ts`, and names no action: what an action does is its `src/vocab/` module's.
 - A new vocabulary entry is a file in `src/vocab/` plus a registry line. A change in `src/kernel/` for one is a grammar change: stop and write it in `NOTES.md`.
 - The prototype at `../flaiwheel-old` (`src/`, `test/`) may be read for technique (git spawning, locking, the golden runner). Never copy its names or its policy model.
 - `bun run test:local` (unit, integration, typecheck; about 2 min) passes before every commit. `bun run test:e2e` (`test/e2e` and `test/golden`; several minutes) passes before a merge to main.
