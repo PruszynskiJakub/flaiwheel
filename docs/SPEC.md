@@ -103,53 +103,11 @@ Retired 2026-12-15 ([docs-layout.md](wiki/decisions/docs-layout.md)). Goal state
 
 ## 8. Actions
 
-Each time an action is taken, flaiwheel writes `action.requested` before the effect and `action.finished` after. Keys are `<issue>/<goal>/<n>`, n counting the times that goal's action was taken. An undo (§7.4) is written the same way under `<issue>/<goal>/undo-<n>`, n counting undos for that goal. An `action.requested` without `action.finished` is replayed on the next tick: the action first checks whether its effect happened (for an undo: whether it was taken back), and if so records `action.finished { replayed: true }`.
-
-| Action | Effect | Replay finds | Touches worktree |
-|---|---|---|---|
-| `open-pr` | forbid scan (§8.1); push the branch head commit to `story/<issue>` (never force); open a draft PR if none, else push and set its body. The body is the first file of the file goal its `redo-when:` names (`pr.md`), then `---`, `Closes #<n>.` and a line naming the issue; without that text, the footer alone. Its receipt names the pushed commit's tree. | a PR for the issue with the body it would set, and the remote branch at the head commit | no |
-| `update-branch` | fetch base; merge it into the branch; push. Already contains base: ok, no change. Conflict: abort the merge, fail with the conflicting files (`merge conflict: <files>`). The branch has local commits the remote lacks (not yet pushed by `open-pr`): fail with `story/<issue> has commits open-pr has not pushed`, nothing merged, since pushing the merge would carry them past the forbid scan (§8.1). | the branch contains the base sha | yes |
-| `mark-ready` | mark the PR ready. Already ready: ok, no change (no forge write; the PR is read first). Undo (§7.4): return the PR to draft. | the PR is ready; undo: the PR is a draft | no |
-| `comment` | post the first file of the file goal its `redo-when:` names (`comment.md`) as one comment on the issue | a comment on the issue with that text | no |
-
-An action that fails writes `action.finished { ok: false, result }`; the result is in the rework brief's Rework list and its `rework.md`.
-
-What an action does is the same on every forge and tracker; §8.2 says how each is done on GitHub.
-
-### 8.1 Forbidden words
-
-`open-pr` takes `with: { forbid: [terms] }`. It scans each changed file's path and added lines in the diff, plus the PR title and body, case-insensitively. A hit fails the action with `forbidden word "<term>" in <file>`, once per term and file.
-
-### 8.2 On GitHub
-
-With a github forge or tracker (§3), each effect is one `gh` call against `repo`, and the action keys a replay needs live on GitHub, so nothing about the PR is kept in the state:
-
-| Action | On GitHub |
-|---|---|
-| `open-pr` | the push is the plain git push to the remote; then `gh pr create --draft --head story/<issue> --base <base>` if the issue has no PR, else `gh pr edit --body`. The issue's PR is, among those whose head branch is `story/<issue>`, the newest not closed, else the newest (as on the local forge). |
-| `mark-ready` | `gh pr ready <n>`, only for a PR that is a draft (one read first; a PR already ready gets no call); undo: `gh pr ready <n> --undo` |
-| `comment` (github tracker) | `gh issue comment <n>` with the text; replay reads the issue's comments for it |
-| `update-branch` | git only, as on any remote |
-
-**Marker.** The PR body ends with a hidden line that carries what the local forge keeps in its file: the issue and the action keys that acted on the PR, `<!-- flaiwheel: issue=issue-12 keys=issue-12/pr/1,issue-12/ready/1 -->`. Every body flaiwheel sets keeps it, and a key is added by rewriting it. The body an action compares, scans (§8.1) and replays against is the text without the marker.
-
-**PR comments.** A PR comment, the kind `pr-comments-resolved` waits on and a rework quotes (§10.2), is an unresolved **review thread**: its id is the thread's node id (`PRRT_…`), its text and author its first comment's; GitHub's Resolve button resolves it. It also carries where it was made: the thread's file (`path`), its line (else its original line), whether it is `outdated` (the code changed since), and its later comments as replies (author and text), so a rework sees the conversation. An outdated thread, and a bot's, is still open until resolved. Conversation comments are not read. A comment id is opaque and forge-made: `c<n>` on the local forge, the node id on GitHub; local comments have no position.
-
-**Reads.** The github forge reads a tick's PRs in one GraphQL query: on its first read it asks, with one alias per branch (25 branches a query), for the PRs of `story/<issue>` of every issue open in the state, with their review threads. Reads are cached for the tick and its own writes update the cache, so a tick's PR reads cost one `gh` call, not one per open PR.
-
-**CI.** What `pr-ci-passed` waits on is the head commit's `statusCheckRollup`, read in the same query: each check run and each commit status, by name. A check run concluded `SUCCESS`, `NEUTRAL` or `SKIPPED` passed; one not `COMPLETED` is pending; any other conclusion failed. A status `SUCCESS` passed, `PENDING` or `EXPECTED` is pending, `FAILURE` or `ERROR` failed. Every run counts, required or not. No run is pending (right after a push GitHub has not registered them yet), so CI must run on draft PRs. The first tick a GitHub Actions job is seen failed, its failed log is read once (`gh run view --job <job-id> --log-failed`) and kept in the state for the rework (§10.2). That command refuses while the job's workflow run is still going, the usual case when the first job fails, so the forge then reads the finished job's whole log (`gh api repos/<repo>/actions/jobs/<job-id>/logs`); the rework quotes its last 100 lines either way.
-
-**Merging** is the world's, which on GitHub is a person on GitHub: flaiwheel never merges, and `pr-merged` reads the PR's state (`open`, `merged`, `closed`). The `world` commands are refused on a home whose forge is github (§11).
+Retired 2026-12-15 ([docs-layout.md](wiki/decisions/docs-layout.md)). Each action's effect, replay, key and receipt over real git is pinned by `test/integration/actions.test.ts` and `test/integration/comment-action.test.ts`; the forbidden words by `test/unit/forbid.test.ts`; GitHub (the `gh` calls, the marker, review threads as PR comments, batched reads, CI from `statusCheckRollup` and its failed log) by `test/integration/forge-github.test.ts`, `test/integration/tracker-github.test.ts`, `test/integration/gh.test.ts` and `test/e2e/github-home.test.ts`, over the fake gh; the local tracker, forge and remote by `test/integration/adapters.test.ts`; what each wait reads by `test/integration/world-reads.test.ts`. What is assumed of the real GitHub and not yet confirmed live: NOTES.md. Why: [rebuild-rulings.md](wiki/decisions/rebuild-rulings.md) R8–R12, R14, R15, [ci-wait.md](wiki/decisions/ci-wait.md), [pr-body.md](wiki/decisions/pr-body.md), [goal-policies.md](wiki/decisions/goal-policies.md) W.
 
 ## 9. Checks
 
-A check runs `checks[name]` with `sh -c` in a fresh detached checkout of the commit at the branch head, never in a run's worktree or copy. It times out after 10 minutes and writes a log, capped at 64 KB (the tail is kept). It records `evidence { goal, ok: passed, versions: { $files: <tree> }, detail: { log } }`: like every evidence, its versions are keyed by its `redo-when:` targets (§6), here `$files`, the code's tree.
-
-A check's env has `TMPDIR`, `TMP` and `TEMP` set to its own temp folder inside its `checkouts/<issue>-<tree7>/` container, made before setup and the command and removed with its checkout.
-
-With a `setup:` (§3), setup runs in the check's checkout just before the command, with the check's env, into the same log; the command still gets its whole 10 minutes. When setup fails the command doesn't run: `evidence { ok: false }`, `detail` has `setup: false`, and the log ends `setup failed (<reason>); <check> not run` (`exit <n>` for a nonzero exit). The `if-fails:` edge routes it as any failed check; its `rework.md` cause reads `check <name> at <tree>: setup failed`. N checks give N failed evidences.
-
-An agent can run a check during its run (`flaiwheel check tests`). The same evidence is recorded; if it is at the current tree, the policy doesn't run it again. Uncommitted files are not checked; the reply names how many were ignored. A check runs once per command; a conflict only redoes the append.
+Retired 2026-12-15 ([docs-layout.md](wiki/decisions/docs-layout.md)). Pinned by `test/integration/checks.test.ts` (the fresh checkout, the time limit, the log cap, its TMPDIR, setup before the command) and `test/integration/agent-check.test.ts` (an agent's check, once per command). Why: [setup.md](wiki/decisions/setup.md).
 
 ## 10. Runs
 
