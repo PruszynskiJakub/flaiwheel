@@ -17,6 +17,7 @@ The SPEC is ahead of the code. The gaps are listed in `NOTES.md`, "Code behind S
 - A new vocabulary entry is a file in `src/vocab/` plus a registry line. A change in `src/kernel/` for one is a grammar change: stop and write it in `NOTES.md`.
 - The prototype at `../flaiwheel-old` (`src/`, `test/`) may be read for technique (git spawning, locking, the golden runner). Never copy its names or its policy model.
 - `bun run test:local` (unit, integration, typecheck; about 2 min) passes before every commit. `bun run test:e2e` (`test/e2e` and `test/golden`; several minutes) passes before a merge to main.
+- A closure retried on a `JournalConflict` (`withRetry`) does no long IO: reads and one append. A check, a setup or a copy runs once, outside it, and only its append is retried.
 - Where a test goes: no IO → `test/unit`. Real IO on one component (git, journal, an action, the tracker or forge) → `test/integration`. Drives the CLI or a whole tick (`test/helpers/cli-world.ts`) → `test/e2e`. A GOLDENS.md scenario → `test/golden`.
 
 ## Orientation

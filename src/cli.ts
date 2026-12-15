@@ -35,6 +35,8 @@ owner:  init [--github <owner/name>] | tick | watch [--interval <ms>] [--max-tic
 agent:  brief | status | why <goal> | check <name> | question <question> | end ok|waiting|stuck [--note <text>]
 world:  world merge <pr> | comment <pr> <text> | resolve <pr> <comment> | ci <pr> <name> pending|passed|failed
         push-base <file> <content> (local forge only)
+
+exit:   0 ok, 1 error, 2 usage, 3 refused (nothing written)
 `;
 
 function emit(fd: 1 | 2, lines: string[]): void {
@@ -121,10 +123,11 @@ function jsonResult(value: unknown): CommandResult {
   return { code: 0, out: [JSON.stringify(value)], json: true };
 }
 
-/** `watch`: a tick every `--interval` ms (default 5000), `--max-ticks` times (default: until killed). */
+const WATCH_INTERVAL_MS = 5000;
+
 async function watch(p: Parsed, env: Env, cwd: string): Promise<CommandResult> {
   if (p.positional.length > 0) return failed(USAGE.trimEnd(), 2);
-  const interval = Number(str(p, "interval") ?? 5000);
+  const interval = Number(str(p, "interval") ?? WATCH_INTERVAL_MS);
   const maxTicks = str(p, "max-ticks") === undefined ? Infinity : Number(str(p, "max-ticks"));
   if (!Number.isInteger(interval) || interval < 0) return failed("--interval needs a whole number of ms", 2);
   if (maxTicks !== Infinity && (!Number.isInteger(maxTicks) || maxTicks < 1)) return failed("--max-ticks needs a whole number ≥ 1", 2);

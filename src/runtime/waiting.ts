@@ -11,7 +11,7 @@ import type { IssueListing } from "../vocab/starts/issue.io.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { versionsText } from "./summary.ts";
 
-interface Item {
+export interface Item {
   at: number;
   seq: number;
   text: string;
@@ -67,10 +67,14 @@ export function renderWaiting(rt: Runtime, skipped: IssueListing[]): string {
     owner.push(...items.owner);
     world.push(...items.world);
   }
+  return waitingText(owner, world, skipped);
+}
+
+export function waitingText(owner: readonly Item[], world: readonly Item[], skipped: readonly IssueListing[]): string {
   const newest = (a: Item, b: Item) => b.at - a.at || b.seq - a.seq;
   const out: string[] = [];
-  if (owner.length > 0) out.push("# Waiting for you", "", ...owner.sort(newest).map((i) => `- ${i.text}`), "");
-  if (world.length > 0) out.push("# Waiting on the world", "", ...world.sort(newest).map((i) => `- ${i.text}`), "");
+  if (owner.length > 0) out.push("# Waiting for you", "", ...[...owner].sort(newest).map((i) => `- ${i.text}`), "");
+  if (world.length > 0) out.push("# Waiting on the world", "", ...[...world].sort(newest).map((i) => `- ${i.text}`), "");
   const bad = skipped.filter((l): l is Extract<IssueListing, { ok: false }> => !l.ok);
   if (bad.length > 0) out.push("# Skipped issues (malformed)", "", ...bad.map((l) => `- issue #${l.number} (${l.file}): ${l.error}`), "");
   return out.join("\n");
