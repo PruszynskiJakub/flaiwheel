@@ -1,6 +1,6 @@
 # Goal syntax: one verb per goal, `requires:` for order, `redo-when:` for staleness
 
-Status: decided by the owner, 2026-12-12/13. Taken into [SPEC.md](../../SPEC.md) §1, §2, §4–§8, §10–§15, [GLOSSARY.md](../../GLOSSARY.md) and [GOLDENS.md](../../GOLDENS.md). Where main is behind it: [NOTES.md](../../../NOTES.md), "Code behind SPEC". It overturns parts of [goal-policies.md](goal-policies.md) (A, F, L, X, and the wording of B, C, M, W) and [goals-and-executors.md](goals-and-executors.md) (Q8's keys, Q6's override, Q11's key, H13's "customised by home policies").
+Status: decided by the owner, 2026-12-12/13. Taken into [SPEC.md](../../SPEC.md) §1, §2, §4–§8, §10–§15, [GLOSSARY.md](../../../GLOSSARY.md) and [GOLDENS.md](../../GOLDENS.md). Where main is behind it: [NOTES.md](../../../NOTES.md), "Code behind SPEC". It overturns parts of [goal-policies.md](goal-policies.md) (A, F, L, X, and the wording of B, C, M, W) and [goals-and-executors.md](goals-and-executors.md) (Q8's keys, Q6's override, Q11's key, H13's "customised by home policies").
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 Everything known about flaiwheel lives in this repo. Read in this order.
 
-New here? Start with [../GLOSSARY.md](../GLOSSARY.md): every SPEC §2 word in plain language, the five kinds of goal (AI goal, check, action, wait, approval) among them. To write a policy, read [../POLICIES.md](../POLICIES.md): the grammar, each `$` word, the `redo-when` rules and recipes.
+New here? Start with [GLOSSARY.md](../../GLOSSARY.md): every word flaiwheel uses, defined once, the model behind them, and the old names not to use. To write a policy, read [../POLICIES.md](../POLICIES.md): the grammar, each `$` word, the `redo-when` rules and recipes.
 
 ## The contract
 
@@ -12,6 +12,7 @@ New here? Start with [../GLOSSARY.md](../GLOSSARY.md): every SPEC §2 word in pl
 
 ## Decisions
 
+- [decisions/docs-layout.md](decisions/docs-layout.md): (2026-12-15) where each kind of knowledge lives: words in GLOSSARY, why in ADRs, behaviour in scenarios and tests, how in self-describing code, orientation in root and nested AGENTS.md; SPEC and GOLDENS retired section by section. Not yet carried out.
 - [decisions/goal-syntax.md](decisions/goal-syntax.md): the goal syntax (2026-12-13): one verb per goal (`make:` + `by:`, `run:`, `act:`, `wait-for:`, `ask:`), `requires:` for order and `redo-when:` for staleness with each verb's rule, `if-fails:`, `description:`; no `if:`, `extends` or `without`; built-ins flat, changed by `flaiwheel policy copy`; the words action, wait, approval; journal v2.
 - [decisions/goal-policies.md](decisions/goal-policies.md): the goal-policy model and its rulings (versions, pinning, people last, forbidden words; `extends`, customising a built-in and off goals superseded by goal-syntax.md), and the one list of what is not in v1.
 - [decisions/goals-and-executors.md](decisions/goals-and-executors.md): `by:` names an executor; an AI goal delivers code, findings or files (now written `make:`, goal-syntax.md); goals that don't commit run in a throwaway copy; a failure sends a named goal back (now `if-fails:`); triage answers with a comment; the home, `.flaiwheel/` and state outside every repo.

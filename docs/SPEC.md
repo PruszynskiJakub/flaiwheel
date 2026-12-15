@@ -2,7 +2,7 @@
 
 Status: draft, 2026-12-07; goal syntax of 2026-12-13 ([goal-syntax.md](wiki/decisions/goal-syntax.md)); CI of 2026-12-14 ([ci-wait.md](wiki/decisions/ci-wait.md)). Ahead of the code: see NOTES.md, Code behind SPEC.
 
-flaiwheel takes an issue through a policy: a graph of goals, each of which must become true. An AI goal is done by a run under the executor the goal names, in the issue's worktree when it commits and in a throwaway copy when it doesn't, and hands back delivered files; flaiwheel does the rest. Everything that happens is written to the issue's journal, kept in the state, outside the home. [GLOSSARY.md](GLOSSARY.md) explains these words in plain language; §2 defines them exactly.
+flaiwheel takes an issue through a policy: a graph of goals, each of which must become true. An AI goal is done by a run under the executor the goal names, in the issue's worktree when it commits and in a throwaway copy when it doesn't, and hands back delivered files; flaiwheel does the rest. Everything that happens is written to the issue's journal, kept in the state, outside the home. [GLOSSARY.md](../GLOSSARY.md) defines these words (§2).
 
 This is the contract v1 is built against. When code and this file disagree, this file wins. The rulings and their reasons are in [decisions/](wiki/decisions/). This file says only what to build. If something here is ambiguous, pick the simplest reading, write it down in `NOTES.md`, and carry on. The readings this spec took are listed at the end.
 
@@ -26,48 +26,13 @@ flaiwheel moves a piece of work from a tracker issue to a merged pull request. A
 - a release as the npm package `@pruszynskijakub/flaiwheel` on GitHub Packages (§14);
 - `init`, `policy explain`, `policy check`, `policy match`, `policy migrate`, `policy copy`.
 
-**Not in v1:** fan-out (epics and slices); goals or policies that apply only under a condition (`if:`); policies built from other policies (`extends`, `without`); always-on policies (learning, simplification); additions that apply to every policy at once; notes a run leaves for the next run of its goal; news of the journal on agent replies; folder entries in `make:` (a number of files not known in advance); stories that read or change repos other than the home (with an automatic forbid list and private repos); `rerun` and `waive`; executor `presence`, `background` and `notify`; named approvers; triage as a conversation (answering again on new issue comments); GitLab adapters; flaiwheel merging a PR on GitHub, or reading its conversation comments; the calls left open in [goal-policies.md](wiki/decisions/goal-policies.md) (D, I, N, P). Code must not decide these by accident.
+**Not in v1:** fan-out (epics and slices); goals or policies that apply only under a condition (`if:`); policies built from other policies (`extends`, `without`); always-on policies (learning, simplification); additions that apply to every policy at once; notes a run leaves for the next run of its goal; news of the journal on agent replies; folder entries in `make:` (a number of files not known in advance); issues that read or change repos other than the home (with an automatic forbid list and private repos); `rerun` and `waive`; executor `presence`, `background` and `notify`; named approvers; triage as a conversation (answering again on new issue comments); GitLab adapters; flaiwheel merging a PR on GitHub, or reading its conversation comments; the calls left open in [goal-policies.md](wiki/decisions/goal-policies.md) (D, I, N, P). Code must not decide these by accident.
 
 **Open:** the disk cost of a copy per run (measure on a live run).
 
 ## 2. Words
 
-One name per thing. Code, CLI, journal and docs use these and no others.
-
-| Word | Means |
-|---|---|
-| **home** | the repo `flaiwheel init` ran in. It holds `.flaiwheel/`, and stories change it. |
-| **state** | the local folder of journals, worktrees, copies and runs, outside every repo (§13). |
-| **issue** | one piece of work from the tracker, carried by flaiwheel through a policy. Id: `issue-<n>`. |
-| **policy** | what must be true for a kind of work: a named graph of goals. |
-| **goal** | one thing that must be true. Made true in exactly one way, which its verb names: an AI goal (`make:`), a check (`run:`), an action (`act:`), a wait (`wait-for:`) or an approval (`ask:`). |
-| **AI goal** | a goal a run makes true: `make:` says what it hands back (`$code`, `$findings`, file names), `by:` its executor. |
-| **executor** | who runs an AI goal: a harness and a model, or an ordered list of other executors. Named by `by:`. |
-| **run** | one agent session for one goal. Id: `<issue>-r<k>`. |
-| **worktree** | the issue's own checkout on branch `story/<issue>`, where a `make: $code` goal's run commits. |
-| **copy** | a throwaway repository a run works in when its goal doesn't make `$code`: the issue's head (or the base), its own refs, no remote, no hooks, no path back to any clone of the owner's. |
-| **delivered file** | a file an AI goal makes, named by its `make:` (`$findings` is `findings.json`, or a file name), written to `$FLAIWHEEL_OUT`. Per run, never overwritten. |
-| **finding** | one item a `make: $findings` goal raised (`F<n>`, blocking or a note), open until such a goal resolves it. |
-| **journal** | the append-only record of one issue (§6). Every decision is read from it. |
-| **version** | the fingerprint of what a goal made: the code's diff id, tree id or head commit, the base sha, a text's hash, a decision's entry, an action's receipt, an observed value. A goal's `redo-when:` names the versions it is redone on (§5). |
-| **evidence** | a journal entry that says a goal held or failed, at which versions. |
-| **stale** | evidence whose versions are no longer the current ones. |
-| **check** | a command from `repo.yaml` `checks:`, run on a tree; and a goal that runs one (`run:`). |
-| **setup** | a command from `repo.yaml` `setup:`, run in every tree flaiwheel prepares before anything runs in it. |
-| **action** | a goal flaiwheel makes true by an outward effect (`act:`): push, open a PR, mark it ready, comment on an issue. Keyed, with a receipt. An action may declare an undo that takes its effect back once a goal it requires stops holding (§7.4). |
-| **receipt** | what an action leaves to show its effect happened: the pushed commit, the PR, the comment. |
-| **wait** | a goal the world makes true (`wait-for:`): flaiwheel watches a value, a PR merged, its comments resolved or its CI passed. |
-| **approval** | a goal the owner makes true (`ask: $owner`), with `flaiwheel approve`. |
-| **rework** | the goal planned when another fails: `if-fails: code`. |
-| **skill** | how an agent does its work: a Claude Code skill, named by a goal's `skills:` as a hint in the brief and loaded by the harness. A skill never changes where a run works or what it delivers. |
-| **brief** | what a run is told when it starts: a short map built by code from the journal, naming the input files the run reads and the files it delivers (§10.2). |
-| **owner** | the one person who approves, answers and decides escalations (`$owner` in a policy). |
-| **escalation** | the owner is asked whether to go on, after a limit or a stuck run. |
-| **tick** | one pass of the runtime over every open issue. |
-| **tracker** | where issues live: a folder of JSON files in the home (`local`) or a GitHub repository (`github`), set by `repo.yaml` `tracker:` (§3). |
-| **forge** | where PRs live: the state (`local`) or a GitHub repository (`github`), set by `repo.yaml` `forge:` (§3, §8.2). |
-| **remote** | the plain git remote the issue's branch is pushed to (`repo.yaml` `remote:`). |
-| **withdrawn** | how an issue closes when it leaves the tracker's list while its journal is open: closed or unassigned from the owner on GitHub, its file gone on the local tracker (§12). A closed journal never starts again. |
+Every word flaiwheel uses is defined once, in [GLOSSARY.md](../GLOSSARY.md). One name per thing: code, CLI, journal and docs use those and no others.
 
 ## 3. Files in the home
 
@@ -242,10 +207,10 @@ Built-ins stay in flaiwheel. A home changes one by copying it and editing the co
 
 `<version>` is the package's version and the hash the first 12 hex digits of the sha256 of the built-in file's bytes. It prints `wrote <path> (built-in <name>, flaiwheel <version>)`. It refuses (exit 3, nothing written) when the file exists (`refused: <path> exists`) or the name is no built-in (`refused: <name> is not a built-in policy (built-ins: hotfix, story, triage)`); an `--as` name that isn't a kebab name is a usage error (exit 2).
 
-A home policy with a built-in's name replaces it whole, for every issue that starts after it exists (pinned issues keep their graph, §4.2). For example, an approval asked on every story, after the review and the PR body (people last, §7.1), and one rework round: the copy's changed lines are
+A home policy with a built-in's name replaces it whole, for every issue that starts after it exists (pinned issues keep their graph, §4.2). For example, an approval asked on every issue `story` starts, after the review and the PR body (people last, §7.1), and one rework round: the copy's changed lines are
 
 ```yaml
-  migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: "the owner reads the story's database migrations, if any, before the PR is marked ready" }
+  migration-approved: { ask: $owner, requires: [code], redo-when: $change, description: "the owner reads the issue's database migrations, if any, before the PR is marked ready" }
   ready:              { act: $mark-ready, requires: [ready-approved, up-to-date, comments, migration-approved] }
 limits: { rework: 1, time: 60m, wait: 3d }
 ```
@@ -700,7 +665,7 @@ pr is an action: flaiwheel opens it once these hold. Your part: commit, then `fl
 2. **Reconcile.** Replay unfinished actions. A live run whose process is gone without `run.ended`: `run.crashed`. A live run past `time`: stop it, `run.stopped`. A copy whose run is over is removed.
 3. **Settle.** For each open issue: look at the world again (the branch: its diff, tree and head commit; every wait that isn't blocked; `observed` only on change), `step`, execute, and repeat until `step` returns nothing (at most 20 rounds). A `close` with a run still live stops the run first, as at the time limit: `run.stopped { reason: closed }`, its process tree killed, its copy removed; then `issue.closed`.
 4. **Launch.** For each issue with a planned run and none live: pick the executor (§10.3; none available: `cannot launch`, the run stays planned), prepare its workspace (the worktree for `make: $code`, else a copy at the head or the base), run the home's setup in it (§3; synchronously, not counted in the run's `time`; a failure is recorded on `run.started` and the run launches anyway, never `cannot launch`), empty its `out/`, write its input files and the brief (§10.2; a brief over 8 KB: `cannot launch`, nothing written to the journal, the run stays planned) and (claude) the hook settings, `run.started`, start the harness. Setup runs once per launch; a conflict at `run.started` only redoes the append while the same run is still planned at the same versions. After a synchronous harness returns, settle that issue again. A run planned during step 3 launches in this same tick; a run planned in the settle after a launch waits for the next tick (at most one launch per issue per tick).
-5. **Cleanup.** For each closed issue with a worktree, a story branch or a kept note left: cleanup on close (§13), under the issue's lock. It appends nothing; its notes go to stderr.
+5. **Cleanup.** For each closed issue with a worktree, a `story/<issue>` branch or a kept note left: cleanup on close (§13), under the issue's lock. It appends nothing; its notes go to stderr.
 6. **Waiting list.** Rewrite `waiting.md` in the state: every open `waiting` for the owner, open question and escalation, newest first, each with the command that answers it; then the waits on the world.
 
 A tick with nothing new appends nothing and prints `nothing to do`. It prints one line per entry appended, with a scripted agent's output indented between them. A line is `<issue>:<seq> <author> <kind> <summary>` (`action.requested <action> <key>`, `action.finished <action> <key> ok|failed · <receipt or result>`); the run summaries:

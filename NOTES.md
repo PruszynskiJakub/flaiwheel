@@ -170,8 +170,9 @@ The readings the spec took are listed at the end of [SPEC.md](docs/SPEC.md) and 
 - **`$files` at an empty diff:** `$files` is the observed branch tree even when the diff is empty (a base merge left nothing to deliver), so `update-branch` is recorded at it as before the new syntax; a check can't run there, since it requires a `make: $code` goal.
 - **`policy migrate` compares `requires:` and `redo-when:` as written:** a goal whose only edit is a `requires:` or `redo-when:` entry for an added or removed goal is `changed` (a flat policy has no per-goal source to name it through). Only the loader-derived people-last entries are dropped. GOLDENS 16's `pr changed` comes from its `requires:` on the added goal.
 
+
 ## Rulings
 
 Settled rulings live in their ADRs, listed in [docs/wiki/index.md](docs/wiki/index.md). Below: rulings not yet in an ADR.
 
-None open.
+- **Owner, 2026-12-15, on words** (GLOSSARY): "issue", never "story", for a piece of work; `story` names only the built-in and the branch prefix (taken into GLOSSARY, README, SPEC). The `redo-when:` word for the base sha is `$base`, not `$main` (not landed: SPEC, POLICIES, GOLDENS, GLOSSARY, `src/`, `test/` still say `$main`; a pinned graph in an open journal names `$main`, and S13 says no migration, so it lands with a release note like 0.3.1's). `GoalSort` is named **sort** in GLOSSARY.

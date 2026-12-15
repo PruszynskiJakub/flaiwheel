@@ -1,9 +1,9 @@
 # flaiwheel
 
-flaiwheel turns issues into stories: it reads the issues of a repo (the home), runs coding agents on the goals
+flaiwheel carries issues to merged pull requests: it reads the issues of a repo (the home), runs coding agents on the goals
 of the matching policy, asks the owner where a policy says so (approve a spec, answer a question), and delivers
-the result as a pull request. The exact behaviour is in [docs/SPEC.md](docs/SPEC.md); the words are explained in
-[docs/GLOSSARY.md](docs/GLOSSARY.md); how to write or change a policy, every keyword and `$` word with examples, is
+the result as a pull request. The exact behaviour is in [docs/SPEC.md](docs/SPEC.md); the words are defined in
+[GLOSSARY.md](GLOSSARY.md); how to write or change a policy, every keyword and `$` word with examples, is
 [docs/POLICIES.md](docs/POLICIES.md).
 
 ## Install
