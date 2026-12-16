@@ -38,6 +38,7 @@ Open proposals, not in v1, except where marked closed.
 - [explorations/plugin-architecture.md](explorations/plugin-architecture.md): a closed core with open edges as packages, compared with the pi coding agent's extensions.
 - [explorations/policy-selection.md](explorations/policy-selection.md): how an issue picks its policy; closed by [decisions/policy-labels.md](decisions/policy-labels.md) (a label names it). Its old cases: `bun docs/wiki/explorations/sim/match.mjs`.
 - [explorations/always-on-policies.md](explorations/always-on-policies.md): learning and simplification policies (written before the goal syntax).
+- [explorations/commit-isolation.md](explorations/commit-isolation.md): the `make: $code` run's worktree and a check's checkout share config, hooks and refs with the home clone, not only its remote; proposes one repository per issue, fetched from, checks in a copy, and distill's file limit as a home check.
 
 ## Evidence
 

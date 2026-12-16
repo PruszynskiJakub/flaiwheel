@@ -18,7 +18,7 @@ All 23 goldens match their paper with no tolerated line. Open:
 
 ## Questions
 
-None open.
+- **The code run's worktree shares config, hooks and refs with the home clone** ([commit-isolation.md](docs/wiki/explorations/commit-isolation.md); probe `docs/evidence/git-isolation-probe/`). goals-and-executors Q4 put every run that doesn't make `$code` in a copy because a worktree shares refs, remote, config and hooks; the `make: $code` run and a check's command (`withCheckout`, a `git worktree add --detach`) still work in worktrees of the home clone. A run (or a test it wrote, run by a check) can set config (`core.fsmonitor`, a clean filter) that runs inside flaiwheel's own `git status`/`git diff`, plant a hook that runs at an action's push from the home clone and in the owner's own git sessions, and move other issues' `story/*` branches; husky's `npm install` sets `core.hooksPath` by accident. `NO_HOOKS` covers only the check checkout's creation. Open: one repository per issue, fetched from, and checks in a copy; norn-style detection; no hooks on every flaiwheel git call; or accept and record it in goals-and-executors.
 
 
 ## Rulings
