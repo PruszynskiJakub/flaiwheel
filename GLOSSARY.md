@@ -2,7 +2,7 @@
 
 flaiwheel's words, each defined once, here. Code, CLI output, the journal, briefs, skills and docs use these and no others: a name that isn't here isn't flaiwheel's. This file says what each thing is; the tests and scenarios say how it behaves, the [decisions](docs/wiki/decisions/) why. A new word, or a new meaning for an old one, is an owner ruling and lands here first.
 
-flaiwheel carries an **issue** through a **policy**: a graph of **goals**, each of which must become true. An **AI goal** is made true by a **run** under the **executor** it names: in the issue's **worktree** when it makes code, else in a throwaway **copy**, and it hands back **delivered files**. flaiwheel makes a **check** true by running a command, an **action** by an outward effect; the world makes a **wait** true and the **owner** an **approval**. Everything that happens is an entry in the issue's **journal**, kept in the **state**, outside the **home**, and every decision is read from it.
+flaiwheel carries an **issue** through a **policy**, one at a time: a graph of **goals**, each of which must become true. An **AI goal** is made true by a **run** under the **executor** it names: in the issue's **worktree** when it makes code, else in a throwaway **copy**, and it hands back **delivered files**. flaiwheel makes a **check** true by running a command, an **action** by an outward effect; the world makes a **wait** true and the **owner** an **approval**. Everything that happens is an entry in the issue's **journal**, kept in the **state**, outside the **home**, and every decision is read from it.
 
 ## The model
 
@@ -26,7 +26,7 @@ Seen through domain-driven design. These lenses are for reading; none of them is
 
 | Word | Means |
 |---|---|
-| **policy** | What must be true for a kind of work: a named graph of goals, with `starts`, `done` and `limits`. One complete file; none is built from another. |
+| **policy** | What must be true for a kind of work: a named graph of goals, with `done` and `limits`. One complete file; none is built from another. An issue's **policy label** names the one it runs. |
 | **built-in** | A policy shipped in flaiwheel: `story`, `hotfix`, `triage`. A home never edits one; it copies it. |
 | **home policy** | A policy in the home's `.flaiwheel/policies/`. One with a built-in's name replaces that built-in whole. `flaiwheel policy copy` writes one from a built-in, under a header line holding the built-in's hash. |
 | **drift** | A built-in that changed since a home policy was copied from it. `policy check` warns with a diff and changes nothing. |
@@ -39,15 +39,14 @@ Seen through domain-driven design. These lenses are for reading; none of them is
 | **wait** | A goal the world makes true (`wait-for:`): flaiwheel watches a value (the PR merged, its comments resolved, its CI passed). |
 | **approval** | A goal the owner makes true with `flaiwheel approve` (`ask: $owner`), or fails with `flaiwheel reject`. |
 | **`$` word** | A word of flaiwheel's in a policy value (`$code`, `$open-pr`, `$change`, `$owner`, …). A bare word is the home's: a file, goal, check, executor or login. [POLICIES.md](docs/POLICIES.md) lists them. |
-| **vocabulary entry** | The module behind one `starts` kind, action, wait or thing an AI goal makes: a file in `src/vocab/` and a registry line, with a fixed interface. Adding one changes neither the decider nor the runtime core. |
+| **vocabulary entry** | The module behind one action, wait or thing an AI goal makes: a file in `src/vocab/` and a registry line, with a fixed interface. Adding one changes neither the decider nor the runtime core. |
 | **requires** | The goals that must hold before a goal can be due. Order only. |
 | **redo-when** | What a goal is redone on: the versions its evidence records (`$change`, `$files`, `$main`, `$branch`, goal names). Each verb allows only some; most have a default. |
 | **if-fails** | The AI goal a failure plans a rework of. Without it, a failure escalates. |
-| **done goal** | A goal in `done:`. When one holds on its own evidence, the issue closes with its name as the reason. |
-| **starts** | What an issue must match for a policy to start it: `{ issue: { labels, assignee } }` or `{ issue: { unlabelled: true } }`. **Precedence:** of several matches, the one with more labels wins; a tie is a load refusal. |
-| **limits** | `rework` (rework runs per issue), `time` (per run), `wait` (per wait for the owner or the world). Reaching one escalates. |
+| **done goal** | A goal in `done:`. When one holds on its own evidence, the policy is **finished**: the issue stays open and idle. |
+| **limits** | `rework` (rework runs per issue), `time` (per run), `wait` (per wait for the owner or the world). Reaching one escalates. The counts and wait clocks start again after an approved escalation, a swap or a return from idle. |
 | **graph** | A policy as loaded: flat, each goal with its effective `redo-when:`. **Graph order** is a topological order over `requires:`, ties in the order the goals are written. |
-| **pin** | The whole graph an issue started under, recorded in `issue.started`. The issue runs under it until it closes; `policy migrate` pins the current graph. |
+| **pin** | The whole graph an issue runs under, recorded in `issue.started`. A swap pins the new policy's graph, and `policy migrate` the current files' graph of the same policy; evidence carries over by goal name. |
 | **load refusal** | A policy the loader won't take, naming the file, the goal and what to change. There are no load warnings. |
 
 ## Deciding: the issue and its journal
@@ -56,7 +55,11 @@ Seen through domain-driven design. These lenses are for reading; none of them is
 
 | Word | Means |
 |---|---|
-| **issue** | One piece of work from the tracker, carried through one policy from start to close. Id `issue-<n>`, `<n>` the tracker's number. |
+| **issue** | One piece of work from the tracker, carried through one policy at a time from start to close. Id `issue-<n>`, `<n>` the tracker's number. |
+| **visible** | An open issue labelled `flaiwheel`: on the tracker's list. It **runs** when it is also assigned to the owner and has exactly one policy label; else it is idle. |
+| **policy label** | `policy:<name>` on an issue: the policy it runs. A name that is no policy, or two policy labels, leave it idle and on the waiting list. |
+| **swap** | A person changing an issue's policy label, at any time: a live run stops, the new policy's graph is pinned, and an open escalation is answered by it. Only a person swaps; flaiwheel never writes labels. |
+| **idle** | An open, visible issue that runs nothing: unassigned, without one policy label that names a policy, or with its policy finished. Nothing escalates. A swap, or the missing label or assignment back, makes it run. |
 | **journal** | The append-only record of one issue, `journals/<issue>.jsonl`. Every decision is read from it. |
 | **entry** | One line of a journal: an envelope (`seq`, `at`, `author`, `cause`, …) and a kind with its data. |
 | **author** | Who wrote an entry: `runtime`, `world`, `owner` or `agent:<run>`. Set by the entry point, never by an argument. |
@@ -71,11 +74,11 @@ Seen through domain-driven design. These lenses are for reading; none of them is
 | **fixed behaviour** | What `step` does that no policy writes: record an ended run's evidence, retry a crash, escalate at a limit, take an undo. |
 | **people last** | An approval is due only once every check and AI goal sharing a `redo-when:` target with it holds, so the owner is asked about finished work. |
 | **rework** | A run planned because a goal failed: of the goal its `if-fails:` names, or, for a rejected approval, of the goal that made what it approves. One per failure; `limits.rework` counts them, a rejection's excepted. |
-| **escalation** | The owner is asked whether to go on: at a limit, after a stuck run, a second crash in a row, or a failure nothing reworks. Approved: counts and wait clocks reset. Rejected: the issue closes `abandoned`. While one is open, nothing goes on but undos. |
+| **escalation** | The owner is asked whether to go on: at a limit, after a stuck run, a second crash in a row, or a failure nothing reworks. Approved, or answered by a swap: counts and wait clocks reset. Rejected: the issue closes `abandoned`. While one is open, nothing goes on but undos. |
 | **finding** | One item a `make: $findings` goal raised (`F<n>`, blocking or a note), open until such a goal resolves it. An open blocking finding fails the goal. |
 | **question** | What a run asks the owner (`flaiwheel question`, then `flaiwheel end waiting`). `flaiwheel answer` answers the newest open one, and the goal is planned again. |
-| **close** | How an issue ends, once: by a done goal (its name is the reason), `abandoned` (an escalation rejected) or `withdrawn`. A closed journal never starts again. |
-| **withdrawn** | The close of an issue that left the tracker's list while open: closed or unassigned from the owner on GitHub, its file gone on the local tracker. A live run stops; the PR and branch are left alone. |
+| **close** | How an issue ends, once: by leaving the tracker's list (the reason is the done goal that holds, else `withdrawn`), or `abandoned` (an escalation rejected). A closed journal never starts again. |
+| **withdrawn** | The close of an issue that left the tracker's list with no done goal holding: closed or its `flaiwheel` label removed on GitHub, its file gone or its label removed on the local tracker. A live run stops; the PR and branch are left alone. |
 
 ## Runs: AI work
 
@@ -129,8 +132,9 @@ The github tracker and forge (`src/adapters/*-github.ts`) translate; nothing pas
 
 | GitHub | flaiwheel |
 |---|---|
-| an open issue assigned to the owner | an issue on the tracker's list |
-| an issue closed or unassigned from the owner | an issue that left the list: **withdrawn** |
+| an open issue labelled `flaiwheel` | a **visible** issue, on the tracker's list |
+| a label `policy:<name>` | a **policy label** |
+| an issue closed, or its `flaiwheel` label removed | an issue that left the list: closed, **withdrawn** if no done goal holds |
 | an unresolved review thread | a **PR comment** |
 | a conversation comment | nothing: never read |
 | a check run or commit status in `statusCheckRollup` | a **CI run** |
@@ -148,7 +152,7 @@ The github tracker and forge (`src/adapters/*-github.ts`) translate; nothing pas
 | **authority** | Who may write what: agent commands only from a live run, owner commands only from outside one, nothing from a check, `runtime` and `world` entries only by the runtime. A guard against mistakes, not a security boundary. |
 | **tick** | One pass of the runtime over every open issue, in phases: **observe** the tracker and the world; **reconcile** (replay actions, catch crashed and overdue runs); **settle** (step and execute until nothing is left); **launch** planned runs; **cleanup**; rewrite the waiting list. `watch` ticks in a loop. |
 | **cleanup** | After an issue closes, the removal of its worktree and local branch once its PR merged; both kept, with a note printed once, when that would lose work or the issue closed unmerged. |
-| **waiting list** | `waiting.md` in the state: what waits for the owner (approvals, questions, escalations), newest first, each with the command that answers it; then what waits on the world. |
+| **waiting list** | `waiting.md` in the state: what waits for the owner (approvals, questions, escalations, a policy label to fix), newest first, each with the command that answers it; then what waits on the world. |
 | **world commands** | `flaiwheel world …`: play the world on the local forge (merge, comment, resolve, CI, a push to the base). Refused on a github forge. |
 
 ## One word, two meanings
@@ -184,6 +188,7 @@ Older names, from the prototype (`../flaiwheel-old`, `docs/prototype/`) or from 
 | `commits: true`, `findings: true`, `files:` | `make: $code`, `make: $findings`, `make: <file names>` |
 | `extends`, `without`, `pr-delivery` | a whole policy, from `policy copy` |
 | `if:`, off, skipped | nothing: gone (goal-syntax S10) |
+| `starts:`, `unlabelled`, precedence | the policy label |
 | `flaiwheel ask` (an agent's) | `flaiwheel question` |
 | action, for what `step` returns | move |
 | role, planner, implementer | executor, and the goal's name |
