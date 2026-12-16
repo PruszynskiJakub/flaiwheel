@@ -18,7 +18,7 @@ import { runAlive, runTokens } from "../adapters/harness-claude.ts";
 import { GhError } from "../adapters/gh.ts";
 import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
-import { matchPolicy } from "../loader/index.ts";
+import { matchPolicy, type ListedIssue } from "../loader/index.ts";
 import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, step, UNLISTED, type Move } from "../kernel/index.ts";
 import { compareIssues, type FlatGraph } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/check.io.ts";
@@ -26,7 +26,6 @@ import { readDelivered, textHash } from "../vocab/delivered/index.io.ts";
 import { WAITS } from "../vocab/waits/index.ts";
 import { WAIT_READERS } from "../vocab/waits/index.io.ts";
 import { issueNumberOf } from "../vocab/context.io.ts";
-import { readIssue, listIssues, type IssueListing } from "../vocab/starts/issue.io.ts";
 import { gitRaw } from "../util/git.ts";
 import { writeFileAtomic } from "../util/fs.ts";
 import { killTree } from "../util/proctree.ts";
@@ -36,7 +35,7 @@ import { branchHead, evidenceHead, stopEndedRunsGently } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
 import { cleanupClosed } from "./cleanup.ts";
 import { issueContext, knownIssues, type Runtime } from "./repo.ts";
-import { readBase, readBranchAt, lastObserved, recordObservation } from "./world-reads.ts";
+import { listIssues, readBase, readBranchAt, readIssue, lastObserved, recordObservation, type IssueListing } from "./world-reads.ts";
 import { pidAlive, takeIssueLock } from "./issue-lock.ts";
 import { dropCopy } from "./workspace.ts";
 import { entryLine, type SummaryContext } from "./summary.ts";
@@ -223,9 +222,9 @@ export class Tick {
       if (!l.ok) continue;
       const issue = `issue-${l.issue.number}`;
       listed.add(issue);
-      if (known.has(issue)) {
-        const ctx = this.issue(issue);
-        if (!ctx || !this.isOpen(ctx)) continue;
+      const ctx = this.issue(issue);
+      if (!ctx) continue;
+      if (this.isOpen(ctx)) {
         this.reachable(ctx, () =>
           this.retrying(ctx, () => {
             recordObservation(ctx, readIssue(ctx));
@@ -235,21 +234,22 @@ export class Tick {
         this.out.flush(ctx);
         continue;
       }
+      if (issuePhase(readHistory(ctx.journal.entries)) !== "new") continue;
       if (!this.rt.load.ok) {
         if (!loadNoted) this.out.note(`policies refused, no issue started: ${this.rt.load.refusals.map((r) => r.message).join("; ")}`);
         loadNoted = true;
         continue;
       }
       const m = matchPolicy(this.rt.load, l.issue, this.rt.config.owner);
-      const graph = m.winner ? this.rt.load.policies.find((p) => p.name === m.winner)?.graph : undefined;
-      if (!graph) continue;
-      const ctx = this.issue(issue);
-      if (!ctx || ctx.journal.entries.length > 0) continue;
-      this.start(ctx, graph, l.issue);
-      this.retrying(ctx, () => this.observeBase(ctx));
+      const graph = "runs" in m ? this.rt.load.policies.find((p) => p.name === m.runs)?.graph : undefined;
+      this.retrying(ctx, () => {
+        this.observeListed(ctx, l.issue);
+        if (graph) this.start(ctx, graph, l.issue);
+      });
+      if (graph) this.retrying(ctx, () => this.observeBase(ctx));
       this.out.flush(ctx);
     }
-    // a known open issue missing from a whole list left it (closed or unassigned on GitHub, its file gone): observed
+    // a known open issue missing from a whole list left it (closed or its `flaiwheel` label removed, its file gone): observed
     // `{ listed: false }`, and the kernel closes it `withdrawn` in the settle. Missing from a list that isn't whole
     // (or malformed), it still watches its base
     for (const issue of known) {
@@ -325,11 +325,12 @@ export class Tick {
     return issuePhase(readHistory(ctx.journal.entries)) === "open";
   }
 
-  private start(ctx: IssueContext, graph: FlatGraph, issue: { number: number; title: string; labels: string[]; assignee: string | null }): void {
-    ctx.journal.append("world", {
-      kind: "observed",
-      data: { name: OBSERVED.issue, key: String(issue.number), value: { labels: issue.labels, assignee: issue.assignee } },
-    });
+  /** A visible issue that runs nothing yet: its `observed issue`, as the list gave it, when it changed. */
+  private observeListed(ctx: IssueContext, issue: ListedIssue): void {
+    recordObservation(ctx, { name: OBSERVED.issue, key: String(issue.number), value: { labels: issue.labels, assignee: issue.assignee } });
+  }
+
+  private start(ctx: IssueContext, graph: FlatGraph, issue: ListedIssue): void {
     ctx.journal.append("runtime", {
       kind: "issue.started",
       data: { policy: graph.policy, graph, number: issue.number, title: issue.title, owner: this.rt.config.owner },

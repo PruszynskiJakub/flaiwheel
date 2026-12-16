@@ -8,7 +8,6 @@ import {
   CHECK_REDO,
   DELIVERED,
   isUndoKey,
-  STARTS,
   undoKey,
   WAIT_REDO,
   WAITS,
@@ -16,18 +15,16 @@ import {
 import { ACTION_EFFECTS } from "../../src/vocab/actions/index.io.ts";
 import { graphOf, load } from "../helpers/load.ts";
 
-const issue = (labels: string[], assignee: string | null = "you") => ({ number: 1, title: "t", labels, assignee });
 
 describe("registries", () => {
   test("hold exactly the v1 entries (SPEC §5)", () => {
-    expect(Object.keys(STARTS)).toEqual(["issue"]);
     expect(Object.keys(ACTIONS)).toEqual(["open-pr", "update-branch", "mark-ready", "comment"]);
     expect(Object.keys(WAITS)).toEqual(["pr-merged", "pr-comments-resolved", "pr-ci-passed"]);
     expect(Object.keys(DELIVERED)).toEqual(["$code", "$findings", "files"]);
   });
 
   test("each entry's name is its registry key", () => {
-    for (const reg of [STARTS, ACTIONS, WAITS] as Record<string, { name: string }>[]) {
+    for (const reg of [ACTIONS, WAITS] as Record<string, { name: string }>[]) {
       for (const [k, m] of Object.entries(reg)) expect(m.name).toBe(k);
     }
     for (const [k, m] of Object.entries(DELIVERED)) expect(m.key as string).toBe(k);
@@ -148,42 +145,5 @@ describe("wait entries (SPEC §5)", () => {
     expect(o.describe("1", v(["e2e", "passed"], ["lint", "passed"]))).toBe("PR #1 at 0123456789ab: 2 passed");
     expect(o.state({ head, runs: [{ name: "e2e", state: "failed", url: "https://ci/1", log: "/state/ci/issue-1/x.log" }] })).toBe("failed");
     expect(() => o.state({ head, runs: [{ name: "e2e", state: "green" }] })).toThrow();
-  });
-});
-
-describe("starts: issue (SPEC §4.1, §5)", () => {
-  const t = STARTS.issue!;
-  test("matches labels and the owner as assignee; unlabelled matches an issue with no labels", () => {
-    expect(t.matches({ labels: ["flaiwheel"], assignee: "$owner" }, issue(["flaiwheel"]), "you")).toBe(true);
-    expect(t.explainMatch({ labels: ["flaiwheel"], assignee: "$owner" }, issue(["flaiwheel"], "someone-else"), "you")).toEqual({
-      matched: false,
-      reason: "assignee is someone-else, not you",
-    });
-    expect(t.explainMatch({ labels: ["flaiwheel", "hotfix"] }, issue(["flaiwheel"]), "you").reason).toBe("missing label hotfix");
-    expect(t.explainMatch({ labels: ["flaiwheel", "hotfix", "quick"] }, issue(["flaiwheel"]), "you").reason).toBe("missing labels hotfix, quick");
-    expect(t.matches({ unlabelled: true }, issue([]), "you")).toBe(true);
-    expect(t.matches({ unlabelled: true }, issue(["flaiwheel"]), "you")).toBe(false);
-    expect(t.matches({ unlabelled: true }, issue([], null), "you")).toBe(true);
-  });
-
-  test("issue id, specificity, overlap, params", () => {
-    expect(t.issueId(issue([]))).toBe("issue-1");
-    expect(t.specificity({ labels: ["a", "b"] })).toBe(2);
-    expect(t.specificity({ unlabelled: true })).toBe(0);
-    expect(t.overlaps({ unlabelled: true }, { labels: ["a"] })).toBe(false);
-    expect(t.overlaps({ labels: ["a"] }, { labels: ["b"] })).toBe(true);
-    expect(t.overlaps({ labels: ["a"], assignee: "x" }, { labels: ["b"], assignee: "y" })).toBe(false);
-    expect(t.overlaps({ labels: ["a"], assignee: "$owner" }, { labels: ["b"], assignee: "y" })).toBe(true);
-    expect(t.params.safeParse({ unlabelled: true, labels: ["a"] }).success).toBe(false);
-    expect(t.params.safeParse({ label: ["a"] }).success).toBe(false);
-    expect(t.params.safeParse({ except: ["a"] }).success).toBe(false);
-    expect(t.describe({ labels: ["flaiwheel", "hotfix"], assignee: "$owner" })).toBe("labels flaiwheel, hotfix, assignee $owner");
-    expect(t.describe({ unlabelled: true })).toBe("unlabelled");
-    expect(t.overlapExample({ labels: ["flaiwheel", "hotfix"], assignee: "$owner" }, { labels: ["flaiwheel", "quick"], assignee: "$owner" })).toBe(
-      "an issue labelled flaiwheel, hotfix, quick assigned to $owner",
-    );
-    expect(t.overlapExample({ labels: ["a"], assignee: "$owner" }, { labels: ["b"], assignee: "x" })).toBe("an issue labelled a, b assigned to x");
-    expect(t.overlapExample({ unlabelled: true }, { unlabelled: true })).toBe("an unlabelled issue");
-    expect(t.overlapExample({}, { assignee: "x" })).toBe("any issue assigned to x");
   });
 });

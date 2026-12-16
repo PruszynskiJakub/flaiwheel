@@ -23,8 +23,6 @@ export interface PolicyEdit {
   goals?: Record<string, string | null>;
   /** A new `limits:` value, e.g. `{ rework: 1, time: 60m, wait: 3d }`. */
   limits?: string;
-  /** A new `starts:` value. */
-  starts?: string;
   /** A new `policy:` name. */
   policy?: string;
 }
@@ -45,7 +43,6 @@ export function editedCopy(name: string, edit: PolicyEdit = {}): string {
     }
     if (line.startsWith("done:")) for (const [g, body] of pending) if (body !== null) out.push(goalLine(g, body));
     if (line.startsWith("limits:") && edit.limits !== undefined) out.push(`limits: ${edit.limits}`);
-    else if (line.startsWith("starts:") && edit.starts !== undefined) out.push(`starts: ${edit.starts}`);
     else if (line.startsWith("policy:") && edit.policy !== undefined) out.push(`policy: ${edit.policy}`);
     else out.push(line);
   }

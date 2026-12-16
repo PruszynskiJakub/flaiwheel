@@ -43,9 +43,8 @@ describe("policy migrate: how the pin differs (GOLDENS 16)", () => {
     expect(graphDiff(JSON.parse(JSON.stringify(pinned)), graphOf(load(), "story"))).toEqual([]);
   });
 
-  test("starts, goal order and the source file alone also differ, so migrate writes", () => {
+  test("goal order and the source file alone also differ, so migrate writes", () => {
     const next = graphOf(load(), "story");
-    expect(graphDiff(pinned, { ...next, starts: { issue: { labels: ["other"] } } } as typeof next)).toEqual(["starts changed"]);
     expect(graphDiff(pinned, { ...next, goals: [...next.goals].reverse() })).toEqual(["order changed"]);
     expect(graphDiff(pinned, { ...next, source: ".flaiwheel/policies/story.yaml" })).toEqual(["sources changed"]);
   });

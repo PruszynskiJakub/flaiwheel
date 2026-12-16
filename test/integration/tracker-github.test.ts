@@ -24,10 +24,10 @@ beforeEach(() => {
     issues: [
       fakeIssue(1, { title: "Mine", body: "Do it.", assignees: ["bob", "you"], labels: ["flaiwheel", "bug"], comments: [{ author: "bob", body: "hi" }] }),
       fakeIssue(2, { title: "Not mine", assignees: ["bob"] }),
-      fakeIssue(3, { title: "Closed", assignees: ["you"], state: "CLOSED" }),
-      fakeIssue(4, { title: "Nobody's" }),
-      fakeIssue(5, { title: "A PR", assignees: ["you"], pullRequest: true }),
-      fakeIssue(6, { title: "Also mine", assignees: ["you"] }),
+      fakeIssue(3, { title: "Closed", labels: ["flaiwheel"], assignees: ["you"], state: "CLOSED" }),
+      fakeIssue(4, { title: "Nobody's", labels: ["flaiwheel"] }),
+      fakeIssue(5, { title: "A PR", labels: ["flaiwheel"], assignees: ["you"], pullRequest: true }),
+      fakeIssue(6, { title: "Also mine", labels: ["flaiwheel", "policy:story"], assignees: ["you"] }),
     ],
   });
   t = new GithubTracker("you/home", makeGh(fake.env), "you");
@@ -36,31 +36,31 @@ afterEach(() => fake.cleanup());
 
 const ghCalls = (sub: string) => fake.calls().filter((c) => c.args.slice(0, 2).join(" ") === sub);
 
-describe("github tracker: list (R11)", () => {
-  test("only open issues assigned to the owner, by number; PRs, closed, unassigned and others' issues left out", () => {
+describe("github tracker: list", () => {
+  test("only the visible issues, by number, whoever they are assigned to; PRs, closed and unlabelled issues left out", () => {
     const list = t.list();
-    expect(list.map((r) => (r.ok ? r.issue.number : -1))).toEqual([1, 6]);
+    expect(list.map((r) => (r.ok ? r.issue.number : -1))).toEqual([1, 4, 6]);
     expect(list[0]).toEqual({
       ok: true,
       issue: { number: 1, title: "Mine", body: "Do it.", labels: ["flaiwheel", "bug"], assignee: "you", comments: [{ author: "bob", text: "hi" }] },
     });
     const call = ghCalls("issue list")[0]!.args;
-    expect(call).toEqual(["issue", "list", "--repo", "you/home", "--assignee", "you", "--state", "open", "--limit", "1000", "--json", "number,title,body,labels,assignees,comments,url"]);
+    expect(call).toEqual(["issue", "list", "--repo", "you/home", "--label", "flaiwheel", "--state", "open", "--limit", "1000", "--json", "number,title,body,labels,assignees,comments,url"]);
   });
 
   test("more than gh's default 30 issues are all listed", () => {
     fake.update((s) => {
-      s.issues = Array.from({ length: 45 }, (_, i) => fakeIssue(i + 1, { assignees: ["you"] }));
+      s.issues = Array.from({ length: 45 }, (_, i) => fakeIssue(i + 1, { labels: ["flaiwheel"], assignees: ["you"] }));
     });
     expect(t.list()).toHaveLength(45);
   });
 
   test("a malformed issue is an error value naming where it is, and the rest are read", () => {
     fake.update((s) => {
-      s.issues.push(fakeIssue(7, { title: "", assignees: ["you"] }), fakeIssue(8, { title: "Bad label", labels: [""], assignees: ["you"] }));
+      s.issues.push(fakeIssue(7, { title: "", labels: ["flaiwheel"], assignees: ["you"] }), fakeIssue(8, { title: "Bad label", labels: ["flaiwheel", ""], assignees: ["you"] }));
     });
     const list = t.list();
-    expect(list.map((r) => (r.ok ? `ok ${r.issue.number}` : `bad ${r.number} ${r.file}`))).toEqual(["ok 1", "ok 6", "bad 7 you/home#7", "bad 8 you/home#8"]);
+    expect(list.map((r) => (r.ok ? `ok ${r.issue.number}` : `bad ${r.number} ${r.file}`))).toEqual(["ok 1", "ok 4", "ok 6", "bad 7 you/home#7", "bad 8 you/home#8"]);
     for (const r of list) if (!r.ok) expect(r.error).not.toBe("");
   });
 
@@ -85,14 +85,15 @@ describe("github tracker: list (R11)", () => {
   });
 });
 
-describe("github tracker: a whole list (R18: an issue that left the list)", () => {
-  test("a successful list is whole: an issue closed or unassigned since is missing from it", () => {
+describe("github tracker: a whole list (an issue that left the list)", () => {
+  test("a successful list is whole: an issue closed or unlabelled since is missing from it", () => {
     expect(t.whole()).toBe(false); // before any list
     t.list();
     expect(t.whole()).toBe(true);
     fake.update((s) => {
       s.issues.find((i) => i.number === 1)!.state = "CLOSED";
-      s.issues.find((i) => i.number === 6)!.assignees = ["bob"];
+      s.issues.find((i) => i.number === 4)!.labels = [];
+      s.issues.find((i) => i.number === 6)!.labels = ["policy:story"];
     });
     const next = new GithubTracker("you/home", makeGh(fake.env), "you");
     expect(next.list()).toEqual([]);
@@ -107,7 +108,7 @@ describe("github tracker: a whole list (R18: an issue that left the list)", () =
 
   test("a list at the limit may be cut short: not whole", () => {
     fake.update((s) => {
-      s.issues = Array.from({ length: 1000 }, (_, i) => fakeIssue(i + 1, { assignees: ["you"] }));
+      s.issues = Array.from({ length: 1000 }, (_, i) => fakeIssue(i + 1, { labels: ["flaiwheel"], assignees: ["you"] }));
     });
     expect(t.list()).toHaveLength(1000);
     expect(t.whole()).toBe(false);
@@ -133,11 +134,11 @@ describe("github tracker: read and get", () => {
     expect(t.get(1).assignee).toBe("you");
   });
 
-  test("a known issue unassigned on GitHub reads with its new assignee (observe sees the change)", () => {
+  test("a known issue unassigned on GitHub stays on the list, with its new assignee (observe sees the change)", () => {
     expect(t.get(6).assignee).toBe("you");
     fake.update((s) => (s.issues.find((i) => i.number === 6)!.assignees = []));
     const next = new GithubTracker("you/home", makeGh(fake.env), "you");
-    expect(next.list().map((r) => (r.ok ? r.issue.number : 0))).toEqual([1]);
+    expect(next.list().map((r) => (r.ok ? r.issue.number : 0))).toEqual([1, 4, 6]);
     expect(next.get(6).assignee).toBeNull();
   });
 
@@ -204,7 +205,7 @@ describe("github tracker: comment (SPEC §8.2)", () => {
   test("the registry builds it from repo.yaml with the site's env", () => {
     const built = trackerOf({ repo: "/nowhere", state: "/nowhere", env: fake.env }, { tracker: { kind: "github", repo: "you/home" }, owner: "you" });
     expect(built).toBeInstanceOf(GithubTracker);
-    expect(built.list().map((r) => (r.ok ? r.issue.number : 0))).toEqual([1, 6]);
+    expect(built.list().map((r) => (r.ok ? r.issue.number : 0))).toEqual([1, 4, 6]);
   });
 
   test("the comment action end to end: posts comment.md once, and the replay finds it on GitHub", async () => {

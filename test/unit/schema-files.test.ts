@@ -122,7 +122,6 @@ const BUILT_INS = ["story", "hotfix", "triage"];
 /** A small valid flat graph. */
 const GRAPH = {
   policy: "triage",
-  starts: { issue: { unlabelled: true } },
   source: "built-in triage",
   goals: [
     { name: "answer", kind: "ai", target: "writer", make: ["comment.md"], requires: [], redoWhen: [] },
@@ -139,11 +138,11 @@ describe("policy files (§4.1)", () => {
       if (!r.success) throw new Error(r.error.message);
     });
   }
-  test("every policy-level word is accepted; starts, goals and done are required", () => {
-    const base = { policy: "p", starts: { issue: { labels: ["x"] } }, goals: { x: { run: "lint" } }, done: ["x"] };
+  test("every policy-level word is accepted; goals and done are required", () => {
+    const base = { policy: "p", goals: { x: { run: "lint" } }, done: ["x"] };
     const r = PolicyFile.safeParse({ ...base, limits: { rework: 0, time: "10m", wait: "1d" } });
     if (!r.success) throw new Error(r.error.message);
-    for (const k of ["starts", "goals", "done"] as const) {
+    for (const k of ["goals", "done"] as const) {
       const { [k]: _gone, ...rest } = base;
       expect(PolicyFile.safeParse(rest).success).toBe(false);
     }
@@ -165,8 +164,8 @@ describe("policy files (§4.1)", () => {
     expect(PolicyGoal.safeParse({ "wait-for": "pr-merged", requires: ["ready"] }).success).toBe(true);
   });
   test("unknown words are invalid at both levels", () => {
-    for (const extra of ["extends", "without", "if", "inherit", "overlays"]) {
-      expect(PolicyFile.safeParse({ policy: "p", starts: { issue: {} }, goals: {}, done: ["x"], [extra]: 1 }).success).toBe(false);
+    for (const extra of ["extends", "without", "if", "inherit", "overlays", "starts"]) {
+      expect(PolicyFile.safeParse({ policy: "p", goals: {}, done: ["x"], [extra]: 1 }).success).toBe(false);
     }
     for (const extra of ["on", "needs", "rework", "if", "commits", "findings", "files", "gate", "after"]) {
       expect(PolicyGoal.safeParse({ make: "$code", by: "coder", [extra]: 1 }).success).toBe(false);
@@ -201,13 +200,9 @@ describe("policy files (§4.1)", () => {
     for (const make of ["pr.md", ["$code", "x.md"], [], ["a/b"]]) expect(PolicyGoal.safeParse({ make }).success).toBe(true);
     for (const make of [3, {}, [3]]) expect(PolicyGoal.safeParse({ make }).success).toBe(false);
   });
-  test("starts names the issue entry only; names are kebab", () => {
-    const f = (over: Record<string, unknown>) => PolicyFile.safeParse({ policy: "p", starts: { issue: {} }, goals: { x: { run: "t" } }, done: ["x"], ...over }).success;
+  test("names are kebab", () => {
+    const f = (over: Record<string, unknown>) => PolicyFile.safeParse({ policy: "p", goals: { x: { run: "t" } }, done: ["x"], ...over }).success;
     expect(f({})).toBe(true);
-    expect(f({ starts: {} })).toBe(false);
-    expect(f({ starts: { issue: {}, pr: {} } })).toBe(false);
-    expect(f({ starts: { pr: {} } })).toBe(false);
-    expect(f({ starts: { issue: { anything: 1 } } })).toBe(true);
     expect(f({ policy: "P_1" })).toBe(false);
     expect(f({ goals: { Code: { run: "t" } } })).toBe(false);
     expect(f({ done: [] })).toBe(false);
@@ -242,12 +237,11 @@ describe("the pinned flat graph (§4.2)", () => {
   test("bad graphs", () => {
     const ok = (over: Record<string, unknown>) => FlatGraph.safeParse({ ...GRAPH, ...over }).success;
     const goal = GRAPH.goals[0]!;
-    expect(ok({ starts: undefined })).toBe(false);
+    expect(ok({ starts: { issue: {} } })).toBe(false);
     expect(ok({ source: undefined })).toBe(false);
     expect(ok({ extends: [] })).toBe(false);
     expect(ok({ goals: [] })).toBe(false);
     expect(ok({ done: [] })).toBe(false);
-    expect(ok({ starts: { pr: {} } })).toBe(false);
     expect(ok({ limits: { time: "30m" } })).toBe(false);
     expect(ok({ goals: [{ ...goal, kind: "door" }] })).toBe(false);
     expect(ok({ goals: [{ ...goal, keyword: "by" }] })).toBe(false);

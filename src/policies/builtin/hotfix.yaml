@@ -1,5 +1,4 @@
 policy: hotfix
-starts: { issue: { labels: [flaiwheel, hotfix], assignee: $owner } }
 goals:
   code:           { make: $code, by: coder, skills: [flaiwheel-build] }
   tests:          { run: tests, requires: [code], if-fails: code }

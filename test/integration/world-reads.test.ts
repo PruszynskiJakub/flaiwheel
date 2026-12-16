@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, setDefaultTimeout } from "bun:test";
-import { readBase, readBranch, recordObservation } from "../../src/runtime/world-reads.ts";
+import { listIssues, readBase, readBranch, readIssue, recordObservation } from "../../src/runtime/world-reads.ts";
 import { worldCommand } from "../../src/runtime/world.ts";
 import { WAIT_READERS } from "../../src/vocab/waits/index.io.ts";
 import { WAITS } from "../../src/vocab/index.ts";
-import { readIssue, listIssues } from "../../src/vocab/starts/issue.io.ts";
 import { ACTION_EFFECTS } from "../../src/vocab/actions/index.io.ts";
 import { ACTIONS } from "../../src/vocab/index.ts";
 import { git, revParse } from "../../src/util/git.ts";
@@ -31,21 +30,23 @@ test("every action has an effect and every wait a reader", () => {
 
 describe("issue", () => {
   test("labels and assignee, keyed by the issue number; a missing or malformed issue reports nothing", () => {
-    expect(readIssue(w.ctx)).toEqual({ name: "issue", key: "1", value: { labels: ["flaiwheel"], assignee: "you" } });
-    w.tracker.addLabel(1, "hotfix");
-    expect(readIssue(w.ctx)!.value).toEqual({ labels: ["flaiwheel", "hotfix"], assignee: "you" });
+    expect(readIssue(w.ctx)).toEqual({ name: "issue", key: "1", value: { labels: ["flaiwheel", "policy:story"], assignee: "you" } });
+    w.tracker.addLabel(1, "bug");
+    expect(readIssue(w.ctx)!.value).toEqual({ labels: ["flaiwheel", "policy:story", "bug"], assignee: "you" });
     writeFileSync(w.tracker.path(1), "{");
     expect(readIssue(w.ctx)).toBeUndefined();
   });
 
-  test("listing for intake: the issues, and malformed issues as errors", () => {
-    w.tracker.write(2, { title: "Make it purple" });
+  test("listing for intake: the visible issues, and malformed issues as errors", () => {
+    w.tracker.write(2, { title: "Make it purple", labels: ["flaiwheel"] });
     writeFileSync(join(w.tracker.dir, "3.json"), "[]");
+    w.tracker.write(4, { title: "Not flaiwheel's", labels: ["policy:story"], assignee: "you" });
     const { listings: l, whole } = listIssues(w.ctx);
     expect(whole).toBe(true);
-    expect(l[0]).toEqual({ ok: true, issue: { number: 1, title: "Add ok file", body: "Please add ok.txt.", labels: ["flaiwheel"], assignee: "you" } });
-    expect(l[1]).toMatchObject({ ok: true, issue: { number: 2, labels: [], assignee: null } });
+    expect(l[0]).toEqual({ ok: true, issue: { number: 1, title: "Add ok file", body: "Please add ok.txt.", labels: ["flaiwheel", "policy:story"], assignee: "you" } });
+    expect(l[1]).toMatchObject({ ok: true, issue: { number: 2, labels: ["flaiwheel"], assignee: null } });
     expect(l[2]).toMatchObject({ ok: false, number: 3 });
+    expect(l).toHaveLength(3);
   });
 
   test("a whole list: the folder read is whole (a malformed file is in it); no folder is not (R18)", () => {

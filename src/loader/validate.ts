@@ -3,7 +3,6 @@ import type { ExecutorEntry } from "../schema/index.ts";
 import { formatZodError, MAKE_CODE, MAKE_FINDINGS, REDO_TOKENS } from "../schema/index.ts";
 import { ACTIONS as ACTIONS } from "../vocab/actions/index.ts";
 import { WAITS as WAITS } from "../vocab/waits/index.ts";
-import { STARTS } from "../vocab/starts/index.ts";
 import { checkExecutors } from "./executors.ts";
 import { graphOrder } from "./order.ts";
 import { effectiveRedoWhen, isRedoToken, redoRuleOf, sortOf, sortText, verbText } from "./redo-when.ts";
@@ -29,16 +28,6 @@ export function validateWork(work: Work, ctx: ValidateContext): { refusals: Refu
     refusals.push({ code, policy: P, file: work.file, message: `${P} (${work.file}): ${what}` });
   const refuse = (code: Refusal["code"], g: WorkGoal, what: string) =>
     refusals.push({ code, policy: P, goal: g.name, file: work.file, message: `${P}: goal ${g.name} (${work.file}): ${what}` });
-
-  // starts
-  for (const [name, params] of Object.entries(work.starts)) {
-    const s = STARTS[name];
-    if (!s) refusePolicy("starts", `starts names unknown entry ${name}`);
-    else {
-      const r = s.params.safeParse(params);
-      if (!r.success) refusePolicy("starts", `starts.${name}: ${formatZodError(r.error)}`);
-    }
-  }
 
   // done
   if (work.done.length === 0) refusePolicy("done", "done names no goal");

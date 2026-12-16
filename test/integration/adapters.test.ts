@@ -21,10 +21,11 @@ describe("local tracker (SPEC §3)", () => {
   beforeEach(() => (tmp = makeTmp()));
   afterEach(() => tmp.cleanup());
 
-  test("issues as files: write, read, list by number; malformed ones are listed as errors", () => {
+  test("issues as files: write, read; the visible ones listed by number, malformed ones as errors", () => {
     const t = new LocalTracker(join(tmp.dir, "issues"));
     expect(t.list()).toEqual([]);
-    t.write(2, { title: "Make it purple", labels: [] });
+    t.write(2, { title: "Make it purple", labels: ["flaiwheel"] });
+    t.write(5, { title: "Not flaiwheel's", labels: ["policy:story"], assignee: "you" });
     t.write(1, { title: "Add ok file", body: "Please.", labels: ["flaiwheel"], assignee: "you" });
     writeFileSync(join(tmp.dir, "issues", "3.json"), "{ nope");
     writeFileSync(join(tmp.dir, "issues", "4.json"), JSON.stringify({ title: "x", colour: "red" }));
@@ -32,7 +33,8 @@ describe("local tracker (SPEC §3)", () => {
     const all = t.list();
     expect(all.map((r) => (r.ok ? r.issue.number : r.number))).toEqual([1, 2, 3, 4]);
     expect(all[0]).toEqual({ ok: true, issue: { number: 1, title: "Add ok file", body: "Please.", labels: ["flaiwheel"], assignee: "you", comments: [] } });
-    expect(all[1]).toEqual({ ok: true, issue: { number: 2, title: "Make it purple", body: "", labels: [], assignee: null, comments: [] } });
+    expect(all[1]).toEqual({ ok: true, issue: { number: 2, title: "Make it purple", body: "", labels: ["flaiwheel"], assignee: null, comments: [] } });
+    expect(t.read(5)).toMatchObject({ ok: true, issue: { number: 5 } });
     expect(all[2]).toMatchObject({ ok: false, number: 3, error: "not JSON" });
     expect(all[3]).toMatchObject({ ok: false, number: 4 });
     expect(t.read(9)).toBeUndefined();
@@ -240,7 +242,7 @@ describe("local adapters through the interfaces (src/adapters/registry.ts)", () 
     expect(t.read(1)).toEqual({ ok: true, issue: w.tracker.get(1) });
     expect(t.read(2)).toBeUndefined();
     t.comment(1, "Noted.", "flaiwheel");
-    expect(w.tracker.get(1)).toMatchObject({ labels: ["flaiwheel"], comments: [{ author: "flaiwheel", text: "Noted." }] });
+    expect(w.tracker.get(1)).toMatchObject({ labels: ["flaiwheel", "policy:actions"], comments: [{ author: "flaiwheel", text: "Noted." }] });
     expect(t.get(1)).toEqual(w.tracker.get(1));
     expect(() => t.get(9)).toThrow("no issue #9");
   });

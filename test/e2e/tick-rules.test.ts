@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
+import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { takeIssueLock } from "../../src/runtime/issue-lock.ts";
 import { statePaths } from "../../src/util/fs.ts";
 import { git } from "../../src/util/git.ts";
@@ -318,8 +319,8 @@ describe("the tick (SPEC §12)", () => {
   test("waiting.md lists what waits for the owner newest first", () => {
     w = new CliWorld({
       issues: {
-        1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you" },
-        2: { title: "Add another file", labels: ["flaiwheel"], assignee: "you" },
+        1: { title: "Add ok file", labels: ["flaiwheel", "policy:story"], assignee: "you" },
+        2: { title: "Add another file", labels: ["flaiwheel", "policy:story"], assignee: "you" },
       },
       agents: { spec: [SPEC_RUN, SPEC_RUN] },
     });
@@ -327,6 +328,42 @@ describe("the tick (SPEC §12)", () => {
     const owner = w.waitingMd().split("\n").filter((l) => l.startsWith("- "));
     expect(owner.map((l) => l.split(" ").slice(1, 3).join(" "))).toEqual(["issue-2 spec-approved", "issue-1 spec-approved"]);
   }, 60_000);
+
+  test("the policy label picks the policy; a visible issue that can't run is observed and not started", () => {
+    w = new CliWorld({
+      issues: {
+        1: { title: "Add ok file", labels: ["flaiwheel", "policy:hotfix"], assignee: "you" },
+        2: { title: "Someone else's", labels: ["flaiwheel", "policy:story"], assignee: "bob" },
+        3: { title: "Two", labels: ["flaiwheel", "policy:story", "policy:hotfix"], assignee: "you" },
+        4: { title: "Not flaiwheel's", labels: ["policy:story"], assignee: "you" },
+      },
+      agents: HAPPY,
+    });
+    const first = entryLines(w.tick()).filter((l) => / (observed issue|issue\.started) /.test(l));
+    expect(first).toEqual([
+      "issue-1:1 world observed issue #1 (labels flaiwheel, policy:hotfix, assignee you)",
+      'issue-1:2 runtime issue.started hotfix "Add ok file" (issue #1, 10 goals pinned)',
+      "issue-2:1 world observed issue #2 (labels flaiwheel, policy:story, assignee bob)",
+      "issue-3:1 world observed issue #3 (labels flaiwheel, policy:story, policy:hotfix, assignee you)",
+    ]);
+    expect(w.kinds("issue-2")).toEqual(["observed"]);
+    expect(w.kinds("issue-3")).toEqual(["observed"]);
+    expect(w.kinds("issue-4")).toEqual([]);
+    expect(w.ok(["policy", "match", "2"]).at(-1)).toBe("idle (not assigned to you)");
+    expect(w.ok(["policy", "match", "3"]).at(-1)).toBe("idle (two policy labels: policy:story, policy:hotfix)");
+    expect(w.ok(["policy", "match", "4"]).at(-1)).toBe("not visible: no flaiwheel label");
+
+    // one policy label left: it starts, its observed entry first
+    const tracker = new LocalTracker(join(w.repo, "issues"));
+    const { number: _, ...three } = tracker.get(3);
+    tracker.write(3, { ...three, labels: ["flaiwheel", "policy:triage"] });
+    const second = entryLines(w.tick()).filter((l) => l.startsWith("issue-3:"));
+    expect(second.slice(0, 2)).toEqual([
+      "issue-3:2 world observed issue #3 (labels flaiwheel, policy:triage, assignee you)",
+      'issue-3:3 runtime issue.started triage "Two" (issue #3, 2 goals pinned)',
+    ]);
+    expect(w.kinds("issue-2")).toEqual(["observed"]);
+  }, 90_000);
 
   test("refused policies are said every tick, yet a tick with nothing new says nothing to do", () => {
     w = new CliWorld({ policies: { "story.yaml": editedCopy("story", { goals: { nope: "{ run: lint }" } }) } });
@@ -338,7 +375,7 @@ describe("the tick (SPEC §12)", () => {
 
   test("a long multi-byte issue: the body is in inputs/issue.md, whole; the brief carries none of it", () => {
     const body = "é".repeat(6000); // 12 000 bytes, 6000 characters
-    w = new CliWorld({ issues: { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body } }, agents: HAPPY });
+    w = new CliWorld({ issues: { 1: { title: "Add ok file", labels: ["flaiwheel", "policy:story"], assignee: "you", body } }, agents: HAPPY });
     w.tick();
     const brief = readFileSync(join(w.state, "runs", "issue-1-r1", "brief.md"));
     expect(brief.length).toBeLessThanOrEqual(4096);

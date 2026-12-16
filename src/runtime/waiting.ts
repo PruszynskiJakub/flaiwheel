@@ -7,7 +7,7 @@ import { goalStates, issuePhase, openEscalation, openFindings, openQuestions, re
 import { readJournal } from "../journal/index.ts";
 import type { Entry } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
-import type { IssueListing } from "../vocab/starts/issue.io.ts";
+import type { IssueListing } from "./world-reads.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { versionsText } from "./summary.ts";
 

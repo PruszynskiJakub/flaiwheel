@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { effectiveRedoWhen, matchPolicy, renderCheck, renderMatch } from "../../src/loader/index.ts";
+import { effectiveRedoWhen, lookupPolicy, matchPolicy, renderCheck, renderMatch } from "../../src/loader/index.ts";
 import { FlatGraph, validateEntry } from "../../src/schema/index.ts";
 import { builtinText, codes, editedCopy, goalNames, graphOf, HOME_STORY_MIGRATIONS, load, REPO } from "../helpers/load.ts";
 
@@ -7,7 +7,7 @@ const STORY_ORDER = ["spec", "spec-approved", "code", "tests", "review", "descri
 const HOTFIX_ORDER = STORY_ORDER.slice(2);
 
 /** A home policy: `goals` lines (each `  name: {...}`), done [last]. */
-const solo = (goals: string, extra = "") => `policy: p\nstarts: { issue: { labels: [p] } }\ngoals:\n${goals}\ndone: [last]\n${extra}`;
+const solo = (goals: string, extra = "") => `policy: p\ngoals:\n${goals}\ndone: [last]\n${extra}`;
 
 function only(policies: Record<string, string>, repo?: string) {
   return load({ builtins: false, policies, ...(repo !== undefined ? { repo } : {}) });
@@ -59,11 +59,10 @@ describe("built-ins (SPEC §4.3)", () => {
     expect(by("merged")).toEqual({ name: "merged", kind: "wait", target: "pr-merged", requires: ["ready"], redoWhen: [] });
   });
 
-  test("hotfix: code requires nothing and has no redo-when; its own starts and limits", () => {
+  test("hotfix: code requires nothing and has no redo-when; its own limits", () => {
     const h = graphOf(load(), "hotfix");
     expect(h.goals[0]).toEqual({ name: "code", kind: "ai", target: "coder", make: ["$code"], requires: [], redoWhen: [], skills: ["flaiwheel-build"] });
     expect(h.limits).toEqual({ rework: 1, time: 1_800_000, wait: 259_200_000 });
-    expect(h.starts).toEqual({ issue: { labels: ["flaiwheel", "hotfix"], assignee: "$owner" } });
   });
 
   test("story and hotfix keep their shared goals identical", () => {
@@ -91,14 +90,12 @@ describe("built-ins (SPEC §4.3)", () => {
       { name: "comment", kind: "action", target: "comment", requires: ["answer"], redoWhen: ["answer"] },
     ]);
     expect(t.limits).toEqual({ rework: 0, time: 1_800_000 });
-    expect(t.starts).toEqual({ issue: { unlabelled: true } });
   });
 
   test("the flat graph validates and pins in issue.started", () => {
     const g = graphOf(load(), "story");
     expect(FlatGraph.parse(g)).toEqual(g);
     expect(g.limits).toEqual({ rework: 2, time: 3_600_000, wait: 259_200_000 });
-    expect(g.starts).toEqual({ issue: { labels: ["flaiwheel"], assignee: "$owner" } });
     expect(g.source).toBe("built-in story");
     const entry = {
       v: 1, seq: 1, id: "issue-1:1", at: "2026-12-04T00:00:00.000Z", issue: "issue-1", author: "runtime",
@@ -130,7 +127,7 @@ describe("a home policy (SPEC §4.2 step 1)", () => {
   });
 
   test("a copy that drops goals is the whole policy: nothing is inherited", () => {
-    const r = load({ policies: { "triage.yaml": "policy: triage\nstarts: { issue: { unlabelled: true } }\ngoals:\n  answer: { make: reply.md, by: writer }\ndone: [answer]\n" } });
+    const r = load({ policies: { "triage.yaml": "policy: triage\ngoals:\n  answer: { make: reply.md, by: writer }\ndone: [answer]\n" } });
     expect(r.refusals).toEqual([]);
     expect(goalNames(r, "triage")).toEqual(["answer"]);
     expect(graphOf(r, "triage").limits).toEqual({});
@@ -152,10 +149,15 @@ describe("a home policy (SPEC §4.2 step 1)", () => {
     expect(r.refusals[0]!.message).toBe("story: defined twice in the home (.flaiwheel/policies/a.yaml, .flaiwheel/policies/b.yaml)");
   });
 
-  test("starts, goals and done are required; a policy is complete", () => {
-    expect(codes(only({ "p.yaml": "policy: p\ngoals:\n  last: { run: tests }\ndone: [last]\n" }))).toEqual(["parse"]);
-    expect(codes(only({ "p.yaml": "policy: p\nstarts: { issue: { labels: [p] } }\ndone: [last]\n" }))).toEqual(["parse"]);
-    expect(codes(only({ "p.yaml": "policy: p\nstarts: { issue: { labels: [p] } }\ngoals:\n  last: { run: tests }\n" }))).toEqual(["parse"]);
+  test("goals and done are required; a policy is complete", () => {
+    expect(codes(only({ "p.yaml": "policy: p\ndone: [last]\n" }))).toEqual(["parse"]);
+    expect(codes(only({ "p.yaml": "policy: p\ngoals:\n  last: { run: tests }\n" }))).toEqual(["parse"]);
+  });
+
+  test("a file that still has starts: is refused, saying to label the issue", () => {
+    const r = only({ "p.yaml": "policy: p\nstarts: { issue: { labels: [p] } }\ngoals:\n  last: { run: tests }\ndone: [last]\n" });
+    expect(codes(r)).toEqual(["starts"]);
+    expect(r.refusals[0]!.message).toBe(".flaiwheel/policies/p.yaml: starts: is gone; label the issue policy:<name>");
   });
 });
 
@@ -164,7 +166,7 @@ describe("unknown keys are refused in flaiwheel's words", () => {
     const r = only({ "p.yaml": solo("  last: { wait-for: $pr-merged, color: red }") + "extends: story\n" });
     expect(codes(r)).toEqual(["unknown-key", "unknown-key"]);
     expect(r.refusals.map((x) => x.message)).toEqual([
-      ".flaiwheel/policies/p.yaml: the policy has unknown key extends (allowed: policy, starts, goals, done, limits)",
+      ".flaiwheel/policies/p.yaml: the policy has unknown key extends (allowed: policy, goals, done, limits)",
       ".flaiwheel/policies/p.yaml: goal last has unknown key color (allowed: make, run, act, wait-for, ask, by, requires, redo-when, if-fails, description, do, skills, with)",
     ]);
   });
@@ -427,18 +429,6 @@ describe("structure (SPEC §4.2 step 4)", () => {
     expect(codes(r)).toEqual(["unknown-goal", "unknown-goal", "unknown-goal"]);
   });
 
-  test("bad starts params; $owner as assignee", () => {
-    expect(codes(only({ "p.yaml": solo("  last: { wait-for: $pr-merged }").replace("labels: [p]", "nope: 1") }))).toEqual(["starts"]);
-    expect(only({ "p.yaml": solo("  last: { wait-for: $pr-merged }").replace("labels: [p]", "labels: [p], assignee: $owner") }).refusals).toEqual([]);
-    for (const [assignee, message] of [
-      ["$foo", "assignee takes $owner or a login; no other $ word"],
-    ] as const) {
-      const r = only({ "p.yaml": solo("  last: { wait-for: $pr-merged }").replace("labels: [p]", `labels: [p], assignee: "${assignee}"`) });
-      expect(codes(r)).toEqual(["starts"]);
-      expect(r.refusals[0]!.message).toContain(message);
-    }
-  });
-
   test("a file that doesn't parse; repo.yaml refused", () => {
     expect(codes(only({ "p.yaml": "policy: [" }))).toEqual(["parse"]);
     const r = load({ repo: "checks: {}\n" });
@@ -485,45 +475,52 @@ describe("people last (SPEC §7.1)", () => {
   });
 });
 
-describe("precedence (SPEC §4.2)", () => {
+describe("the policy label", () => {
   const issue = (labels: string[], assignee: string | null = "you") => ({ number: 1, title: "Add ok file", labels, assignee });
+  const POLICIES = ["story", "hotfix", "triage"];
 
-  test("hotfix beats story; unlabelled is triage; the wrong assignee matches nothing", () => {
-    const r = load();
-    expect(matchPolicy(r, issue(["flaiwheel", "hotfix"]), "you").winner).toBe("hotfix");
-    expect(matchPolicy(r, issue(["flaiwheel"]), "you").winner).toBe("story");
-    expect(matchPolicy(r, issue([]), "you").winner).toBe("triage");
-    expect(matchPolicy(r, issue(["flaiwheel"], "someone-else"), "you").winner).toBeNull();
+  test("an issue assigned to the owner with one policy label runs that policy", () => {
+    expect(lookupPolicy(issue(["flaiwheel", "policy:hotfix"]), "you", POLICIES)).toEqual({ runs: "hotfix" });
+    expect(lookupPolicy(issue(["bug", "policy:triage", "flaiwheel"]), "you", POLICIES)).toEqual({ runs: "triage" });
   });
 
-  test("a home copy of story starts on the same issues as the built-in did", () => {
-    const r = load({ policies: { "story.yaml": HOME_STORY_MIGRATIONS } });
-    expect(matchPolicy(r, issue(["flaiwheel"]), "you").winner).toBe("story");
+  test("else it is idle, and says why", () => {
+    expect(lookupPolicy(issue(["flaiwheel", "policy:story"], "someone-else"), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
+    expect(lookupPolicy(issue(["flaiwheel", "policy:story"], null), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
+    expect(lookupPolicy(issue(["flaiwheel"]), "you", POLICIES)).toEqual({ idle: "no policy label" });
+    expect(lookupPolicy(issue(["flaiwheel", "policy:story", "policy:hotfix"]), "you", POLICIES)).toEqual({ idle: "two policy labels: policy:story, policy:hotfix" });
+    expect(lookupPolicy(issue(["flaiwheel", "policy:stroy"]), "you", POLICIES)).toEqual({ idle: "policy:stroy: no such policy" });
+  });
+
+  test("a refused policy is no policy; a home policy of its own name is one", () => {
+    const refused = load({ policies: { "story.yaml": "policy: story\nflavour: x\n" } });
+    expect(matchPolicy(refused, issue(["flaiwheel", "policy:hotfix"]), "you")).toEqual({ runs: "hotfix" });
+    const release = load({ policies: { "release.yaml": editedCopy("hotfix", { policy: "release" }) } });
+    expect(matchPolicy(release, issue(["flaiwheel", "policy:release"]), "you")).toEqual({ runs: "release" });
   });
 
   test("match report", () => {
     const r = load();
-    const text = renderMatch(matchPolicy(r, issue(["flaiwheel", "hotfix"]), "you"), issue(["flaiwheel", "hotfix"]));
-    const lines = text.split("\n");
-    expect(lines[0]).toBe('issue #1 "Add ok file" (labels flaiwheel, hotfix, assignee you)');
-    expect(lines.filter((l) => l.startsWith("  ")).map((l) => l.trim().split(/\s+/).slice(0, 2).join(" "))).toEqual(["story ✓", "hotfix ✓", "triage ✗"]);
-    expect(lines.at(-1)).toBe("-> hotfix (most specific; beats story)");
+    const show = (labels: string[], assignee: string | null = "you") => renderMatch(matchPolicy(r, issue(labels, assignee), "you"), issue(labels, assignee)).split("\n");
+    expect(show(["flaiwheel", "policy:hotfix"])).toEqual(['issue #1 "Add ok file" (labels flaiwheel, policy:hotfix, assignee you)', "", "-> hotfix"]);
+    expect(show(["flaiwheel", "policy:story"], null).at(-1)).toBe("idle (not assigned to you)");
+    expect(show(["policy:story"]).at(-1)).toBe("not visible: no flaiwheel label");
+  });
+});
+
+describe("one goal name in two policies", () => {
+  test("a different verb or make: output is a warning, not a refusal", () => {
+    const r = load({ policies: { "docs.yaml": "policy: docs\ngoals:\n  review: { make: notes.md, by: writer }\n  answer: { make: $code, by: coder }\ndone: [review, answer]\n" } });
+    expect(r.refusals).toEqual([]);
+    expect(r.warnings.map((w) => w.message)).toEqual([
+      "goal review is an AI goal that makes $findings in story and a goal that makes files in docs: a swap between them carries its evidence over by name",
+      "goal answer is a goal that makes files in triage and an AI goal that makes $code in docs: a swap between them carries its evidence over by name",
+    ]);
+    expect(r.warnings.every((w) => w.code === "goal-differs")).toBe(true);
   });
 
-  test("a tie is a load error that says what to change: a copy --as keeps its built-in's starts", () => {
-    const r = load({ policies: { "story2.yaml": editedCopy("story", { policy: "story2" }) } });
-    expect(codes(r)).toEqual(["precedence"]);
-    expect(r.refusals[0]!.message).toBe(
-      "story and story2 can start on the same issue with the same specificity (labels flaiwheel, assignee $owner vs labels flaiwheel, assignee $owner): an issue labelled flaiwheel assigned to $owner matches both; change one's starts",
-    );
-    const fixed = load({ policies: { "story2.yaml": editedCopy("story", { policy: "story2", starts: "{ issue: { labels: [flaiwheel, docs, extra], assignee: $owner } }" }) } });
-    expect(fixed.refusals).toEqual([]);
-  });
-
-  test("different labels of one count still tie, and the refusal names an issue that matches both", () => {
-    const r = load({ policies: { "quickfix.yaml": editedCopy("hotfix", { policy: "quickfix", starts: "{ issue: { labels: [flaiwheel, quickfix], assignee: $owner } }" }) } });
-    expect(codes(r)).toEqual(["precedence"]);
-    expect(r.refusals[0]!.message).toContain(": an issue labelled flaiwheel, hotfix, quickfix assigned to $owner matches both; change one's starts");
+  test("the built-ins share their names with one meaning each", () => {
+    expect(load().warnings).toEqual([]);
   });
 });
 
@@ -531,10 +528,10 @@ describe("policy check report", () => {
   test("lists policies, refusals and warnings", () => {
     const ok = renderCheck(load());
     expect(ok.split("\n")[0]).toBe("policy check: 3 policies, 0 refusals, 0 warnings");
-    expect(ok).toContain("story   12 goals · starts issue (labels flaiwheel, assignee $owner)  (built-in story)");
+    expect(ok).toContain("story   12 goals · label policy:story  (built-in story)");
     expect(ok.split("\n").at(-1)).toBe("ok");
     const bad = renderCheck(load({ policies: { "story.yaml": "policy: story\nflavour: x\n" } }));
-    expect(bad).toContain("refused:\n  [unknown-key] .flaiwheel/policies/story.yaml: the policy has unknown key flavour (allowed: policy, starts, goals, done, limits)");
+    expect(bad).toContain("refused:\n  [unknown-key] .flaiwheel/policies/story.yaml: the policy has unknown key flavour (allowed: policy, goals, done, limits)");
     expect(bad.split("\n").at(-1)).toBe("refused: fix the files above");
   });
 

@@ -1,5 +1,5 @@
 /** The loader's working form of a policy while it is checked (SPEC §4.2). Pure. */
-import type { GoalKind, Json, MakeItem, Starts } from "../schema/index.ts";
+import type { GoalKind, Json, MakeItem } from "../schema/index.ts";
 import type { LimitsText } from "./types.ts";
 
 export interface WorkGoal {
@@ -26,7 +26,6 @@ export interface Work {
   goals: Map<string, WorkGoal>;
   done: string[];
   limits: LimitsText;
-  starts: Starts;
 }
 
 /** The goals a goal requires, directly or through others (not itself unless there is a cycle). */

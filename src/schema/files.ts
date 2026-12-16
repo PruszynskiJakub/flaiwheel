@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Duration, Json, Name } from "./common.ts";
-import { OWNER, Starts, VERBS, type Verb } from "./graph.ts";
+import { OWNER, VERBS, type Verb } from "./graph.ts";
 
 // .flaiwheel/repo.yaml (SPEC §3)
 
@@ -118,7 +118,6 @@ export type PolicyGoal = z.infer<typeof PolicyGoal>;
 /** A policy file (SPEC §4.1): one complete, flat policy. */
 export const PolicyFile = z.strictObject({
   policy: Name,
-  starts: Starts,
   goals: z.record(Name, PolicyGoal),
   done: z.array(Name).min(1),
   limits: Limits.optional(),

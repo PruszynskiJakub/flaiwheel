@@ -1,54 +1,52 @@
-/** `policy match` (SPEC §4.2 precedence): which policy's `starts` wins for an issue, and why. Pure. */
-import type { StartsIssue } from "../vocab/types.ts";
-import { STARTS } from "../vocab/starts/index.ts";
+/**
+ * Which policy a visible issue runs: its one policy label, when it is assigned to the owner and the label names a
+ * policy; else it is idle, with why. `policy match` prints it. Pure.
+ */
+import { POLICY_LABEL_PREFIX, VISIBLE_LABEL } from "../schema/index.ts";
 import type { LoadResult } from "./types.ts";
 
-export interface MatchLine {
-  policy: string;
-  matched: boolean;
-  reason: string;
-  specificity: number;
+/** What the lookup sees of a tracker issue. */
+export interface ListedIssue {
+  number: number;
+  title: string;
+  labels: string[];
+  assignee: string | null;
 }
 
-export interface MatchResult {
-  /** The winning policy, or null when none matches or the top ones tie. */
-  winner: string | null;
-  lines: MatchLine[];
-  /** Set when two or more policies match with the same top specificity. */
-  tie?: string[];
+export type PolicyLookup = { runs: string } | { idle: string };
+
+/** The issue's policy labels, in the order the tracker gives its labels. */
+export function policyLabels(labels: readonly string[]): string[] {
+  return labels.filter((l) => l.startsWith(POLICY_LABEL_PREFIX));
 }
 
-export function matchPolicy(result: LoadResult, issue: StartsIssue, owner: string): MatchResult {
-  const lines: MatchLine[] = [];
-  for (const p of result.policies) {
-    if (p.refused || !p.graph) continue;
-    const [name, params] = Object.entries(p.graph.starts)[0]! as [string, Record<string, unknown>];
-    const s = STARTS[name];
-    if (!s) continue;
-    const m = s.explainMatch(params, issue, owner);
-    lines.push({ policy: p.name, matched: m.matched, reason: m.reason, specificity: s.specificity(params) });
-  }
-  const hits = lines.filter((l) => l.matched).sort((a, b) => b.specificity - a.specificity);
-  if (hits.length === 0) return { winner: null, lines };
-  const top = hits.filter((h) => h.specificity === hits[0]!.specificity);
-  if (top.length > 1) return { winner: null, lines, tie: top.map((t) => t.policy) };
-  return { winner: hits[0]!.policy, lines };
+/** `policies`: the names of the policies loaded with a graph. */
+export function lookupPolicy(issue: Pick<ListedIssue, "labels" | "assignee">, owner: string, policies: readonly string[]): PolicyLookup {
+  if (issue.assignee !== owner) return { idle: `not assigned to ${owner}` };
+  const labels = policyLabels(issue.labels);
+  if (labels.length === 0) return { idle: "no policy label" };
+  if (labels.length > 1) return { idle: `two policy labels: ${labels.join(", ")}` };
+  const name = labels[0]!.slice(POLICY_LABEL_PREFIX.length);
+  if (!policies.includes(name)) return { idle: `${labels[0]}: no such policy` };
+  return { runs: name };
 }
 
-export function renderMatch(r: MatchResult, issue: StartsIssue): string {
+/** The policies a lookup may name: those loaded with a graph. */
+export function runnablePolicies(result: LoadResult): string[] {
+  return result.policies.filter((p) => !p.refused && p.graph).map((p) => p.name);
+}
+
+export function matchPolicy(result: LoadResult, issue: ListedIssue, owner: string): PolicyLookup {
+  return lookupPolicy(issue, owner, runnablePolicies(result));
+}
+
+export function renderMatch(r: PolicyLookup, issue: ListedIssue): string {
   const labels = issue.labels.length > 0 ? `labels ${issue.labels.join(", ")}` : "no labels";
-  const out = [`issue #${issue.number} "${issue.title}" (${labels}, assignee ${issue.assignee ?? "nobody"})`, ""];
-  const w = Math.max(0, ...r.lines.map((l) => l.policy.length)) + 2;
-  for (const l of r.lines) {
-    const spec = l.matched ? ` (specificity ${l.specificity})` : "";
-    out.push(`  ${l.policy.padEnd(w)}${l.matched ? "✓" : "✗"} ${l.reason}${spec}`);
-  }
-  out.push("");
-  if (r.tie) out.push(`no winner: ${r.tie.join(" and ")} tie (a load error)`);
-  else if (r.winner === null) out.push("no policy matches: the issue is ignored");
-  else {
-    const others = r.lines.filter((l) => l.matched && l.policy !== r.winner);
-    out.push(`-> ${r.winner}${others.length > 0 ? ` (most specific; beats ${others.map((o) => o.policy).join(", ")})` : ""}`);
-  }
-  return out.join("\n");
+  const head = `issue #${issue.number} "${issue.title}" (${labels}, assignee ${issue.assignee ?? "nobody"})`;
+  const verdict = !issue.labels.includes(VISIBLE_LABEL)
+    ? `not visible: no ${VISIBLE_LABEL} label`
+    : "runs" in r
+      ? `-> ${r.runs}`
+      : `idle (${r.idle})`;
+  return [head, "", verdict].join("\n");
 }

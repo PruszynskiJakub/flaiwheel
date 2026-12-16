@@ -40,11 +40,13 @@ export type RefusalCode =
   | "dangling"
   | "no-executor"
   | "unknown-executor"
-  | "executor-loop"
-  | "precedence";
+  | "executor-loop";
 
-/** `builtin-changed`: a home copy of a built-in whose built-in changed since (computed by the IO side, SPEC §11). */
-export type WarningCode = "builtin-changed";
+/**
+ * `builtin-changed`: a home copy of a built-in whose built-in changed since (computed by the IO side). `goal-differs`:
+ * two policies use one goal name for goals of a different sort.
+ */
+export type WarningCode = "builtin-changed" | "goal-differs";
 
 export interface Problem<C extends string = string> {
   code: C;

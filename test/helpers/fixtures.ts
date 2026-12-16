@@ -3,7 +3,6 @@ import type { Author, EntryKind, FlatGraph } from "../../src/schema/index.ts";
 /** The built-in triage policy, flattened (SPEC §4.3). */
 export const GRAPH: FlatGraph = {
   policy: "triage",
-  starts: { issue: { unlabelled: true } },
   source: "built-in triage",
   goals: [
     { name: "answer", kind: "ai", target: "writer", make: ["comment.md"], requires: [], redoWhen: [] },

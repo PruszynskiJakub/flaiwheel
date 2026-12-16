@@ -1,9 +1,8 @@
-# Releasing flaiwheel (docs/wiki/release.md). An issue assigned to the owner with the labels flaiwheel, release and
-# version: the writer drafts the release notes and the version; the owner approves them; the writer bumps
+# Releasing flaiwheel (docs/wiki/release.md). An issue assigned to the owner and labelled flaiwheel and
+# policy:release: the writer drafts the release notes and the version; the owner approves them; the writer bumps
 # package.json and CHANGELOG.md; the tests run; the PR opens with the notes as its body. Merging is the owner's, on
 # GitHub. The merge changes package.json's version on main, and the release workflow then tests, publishes and tags.
 policy: release
-starts: { issue: { labels: [flaiwheel, release, version], assignee: $owner } }
 goals:
   notes:
     make: release.md

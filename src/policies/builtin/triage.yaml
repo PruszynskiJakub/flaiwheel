@@ -1,5 +1,4 @@
 policy: triage
-starts: { issue: { unlabelled: true } }
 goals:
   answer:  { make: comment.md, by: writer }
   comment: { act: $comment, requires: [answer], redo-when: answer }

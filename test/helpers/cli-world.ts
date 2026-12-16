@@ -88,7 +88,7 @@ export class CliWorld {
     git(["commit", "-q", "-m", "C0"], { cwd: this.repo });
     git(["push", "-q", "origin", "main"], { cwd: this.repo });
     const tracker = new LocalTracker(join(this.repo, "issues"));
-    const issues = o.issues ?? { 1: { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body: "Please add ok.txt." } };
+    const issues = o.issues ?? { 1: { title: "Add ok file", labels: ["flaiwheel", "policy:story"], assignee: "you", body: "Please add ok.txt." } };
     for (const [n, i] of Object.entries(issues)) tracker.write(Number(n), { body: "", ...i });
     writeFileSync(this.agentsFile, JSON.stringify({ description: PR_BODY, ...o.agents }, null, 2));
     const base = git(["rev-parse", "HEAD"], { cwd: this.repo }).trim();

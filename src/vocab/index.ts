@@ -3,7 +3,6 @@
  * and `redo-when:` rules. src/vocab is pure unless a file ends in `.io.ts`.
  */
 export * from "./types.ts";
-export { STARTS } from "./starts/index.ts";
 export { ACTIONS, actionKey, undoKey, isUndoKey, describeForbidden, forbidTerms, scanForbidden } from "./actions/index.ts";
 export { COMMENT_AUTHOR } from "./actions/comment.ts";
 export { WAITS, WAIT_REDO } from "./waits/index.ts";

@@ -4,7 +4,6 @@
  */
 import { MAKE_CODE } from "../schema/index.ts";
 import { WAITS as WAITS } from "../vocab/waits/index.ts";
-import { STARTS } from "../vocab/starts/index.ts";
 import { getPolicy } from "./load.ts";
 import { verbText } from "./redo-when.ts";
 import type { LoadResult } from "./types.ts";
@@ -73,8 +72,7 @@ export function explainPolicy(result: LoadResult, name: string, opts: ExplainOpt
   ].filter((x) => x !== "");
   out.push(`done: ${g.done.join(", ")} · limits: ${limits.join(", ") || "none"}`);
 
-  const wakes: string[] = [];
-  for (const s of Object.keys(g.starts)) wakes.push(STARTS[s]?.wake ?? s);
+  const wakes: string[] = ["tracker issue"];
   if (g.goals.some((x) => x.redoWhen.includes("$main"))) wakes.push(`base ${opts.base ?? "main"}`);
   if (g.goals.some((x) => x.make?.includes(MAKE_CODE))) wakes.push("branch story/<issue>");
   for (const x of g.goals) {

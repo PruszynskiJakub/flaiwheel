@@ -274,7 +274,6 @@ describe("golden 8: story-time-stop", () => {
 describe("golden 10: triage", () => {
   test("answer, then the comment action posts it; closed comment", () => {
     const s = new Sim(triageGraph());
-    s.labels = [];
     s.start();
     expect(s.tick()).toEqual([
       "3 run.planned issue-1-r1 answer: due, never produced",
@@ -292,7 +291,6 @@ describe("golden 10: triage", () => {
 
   test("triage has rework 0 and no rework: a failed comment escalates", () => {
     const s = new Sim(triageGraph());
-    s.labels = [];
     s.failAction.comment = "the tracker said no";
     s.start();
     expect(s.tick().slice(-3)).toEqual([

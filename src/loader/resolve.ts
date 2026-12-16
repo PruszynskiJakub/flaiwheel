@@ -68,5 +68,5 @@ export function goalFromFile(name: string, g: PolicyGoal, label: string, policy:
 export function workOf(f: PolicyFile, label: string, refusals: Refusal[]): Work {
   const goals = new Map<string, WorkGoal>();
   for (const [gname, g] of Object.entries(f.goals)) goals.set(gname, goalFromFile(gname, g, label, f.policy, refusals));
-  return { name: f.policy, file: label, goals, done: [...f.done], limits: { ...(f.limits ?? {}) }, starts: f.starts };
+  return { name: f.policy, file: label, goals, done: [...f.done], limits: { ...(f.limits ?? {}) } };
 }

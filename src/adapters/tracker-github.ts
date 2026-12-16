@@ -2,12 +2,12 @@
  * The github tracker (SPEC §3, §8.2, rulings R10, R11): the issues of one GitHub repository, through `gh` as the
  * user's own login.
  *
- * - `list` is the open issues assigned to the owner (repo.yaml `owner`, their GitHub login), never a PR: an issue
- *   nobody gave flaiwheel is never observed. A malformed entry is a `TrackerRead` error, never fatal. `whole` says
- *   whether that list can be trusted to show an issue gone (closed or unassigned): a failed call, a list at the limit
- *   or an entry with no number can't.
- * - `read` and `get` read any issue by number, closed or assigned elsewhere too, as it is now (so a known issue that
- *   was unassigned is observed with its new assignee); a number that is no issue, or is a PR, reads as none.
+ * - `list` is the visible issues: open and labelled `flaiwheel`, never a PR; an issue without the label is never
+ *   observed. A malformed entry is a `TrackerRead` error, never fatal. `whole` says whether that list can be trusted
+ *   to show an issue gone (closed or its label removed): a failed call, a list at the limit or an entry with no
+ *   number can't.
+ * - `read` and `get` read any issue by number, closed or not visible too, as it is now; a number that is no issue,
+ *   or is a PR, reads as none.
  * - `assignee` is the owner's login when the owner is among the assignees, else the first assignee, else null.
  * - `comment` posts through `gh issue comment --body-file -`; GitHub records the comment as the gh login, so the
  *   comment returned names that login, not the `author` asked for.
@@ -16,14 +16,14 @@
  * the instance's own comment drops them. A failed gh call throws its `GhError`.
  */
 import { z } from "zod";
-import { formatZodError } from "../schema/index.ts";
+import { formatZodError, VISIBLE_LABEL } from "../schema/index.ts";
 import { GhError, type Gh } from "./gh.ts";
 import { TrackerIssueFile, type IssueComment, type Tracker, type TrackerIssue, type TrackerRead } from "./tracker.ts";
 
 /** The fields asked of gh, for `issue list` and `issue view` alike. */
 const FIELDS = "number,title,body,labels,assignees,comments,url";
 
-/** Open issues assigned to the owner a list asks for at most (gh's default is 30). */
+/** Visible issues a list asks for at most (gh's default is 30). */
 const LIST_LIMIT = 1000;
 
 /** An issue as gh's `--json` gives it; fields beyond these are ignored. */
@@ -91,12 +91,12 @@ export class GithubTracker implements Tracker {
     };
   }
 
-  /** The open issues assigned to the owner, by number, malformed ones included as errors; PRs left out. */
+  /** The visible issues, by number, malformed ones included as errors; PRs left out. */
   list(): TrackerRead[] {
     if (this.listed) return this.listed;
     this.listedWhole = false;
     const raw = this.gh.json<unknown>([
-      "issue", "list", "--repo", this.repo, "--assignee", this.owner, "--state", "open", "--limit", String(LIST_LIMIT), "--json", FIELDS,
+      "issue", "list", "--repo", this.repo, "--label", VISIBLE_LABEL, "--state", "open", "--limit", String(LIST_LIMIT), "--json", FIELDS,
     ]);
     if (!Array.isArray(raw)) throw new Error(`gh issue list gave no list for ${this.repo}`);
     const out = raw
@@ -111,8 +111,8 @@ export class GithubTracker implements Tracker {
   }
 
   /**
-   * Whether the latest `list()` is the whole list of open issues assigned to the owner: it succeeded, stayed under
-   * the limit and every entry has a number. A known issue missing from it was closed or unassigned (rebuild-rulings R18).
+   * Whether the latest `list()` is the whole list of visible issues: it succeeded, stayed under the limit and every
+   * entry has a number. A known issue missing from it was closed or lost its `flaiwheel` label.
    */
   whole(): boolean {
     return this.listed !== undefined && this.listedWhole;

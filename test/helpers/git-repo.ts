@@ -51,7 +51,6 @@ const action = (name: string, target: string, requires: string[], redoWhen: stri
 /** The actions' graph: story's code, description and actions, triage's answer and comment. */
 export const ACTION_GRAPH: FlatGraph = {
   policy: "actions",
-  starts: { issue: { labels: ["actions"] } },
   source: "test",
   goals: [
     ai("code", "coder", ["$code"]),
@@ -118,7 +117,7 @@ export function makeActionWorld(o: ActionWorldOptions = {}): ActionWorld {
   const config = RepoFile.parse(Bun.YAML.parse(repoYaml));
   const paths = statePaths(state);
   const tracker = new LocalTracker(join(repo, localTrackerDir(config.tracker)));
-  const labels = o.labels ?? ["flaiwheel"];
+  const labels = o.labels ?? ["flaiwheel", "policy:actions"];
   const title = o.title ?? "Add ok file";
   tracker.write(1, { title, body: "Please add ok.txt.", labels, assignee: "you" });
 

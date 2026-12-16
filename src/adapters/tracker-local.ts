@@ -6,13 +6,17 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { z } from "zod";
-import { formatZodError } from "../schema/index.ts";
+import { formatZodError, VISIBLE_LABEL } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
 import { TrackerIssueFile, type IssueComment, type Tracker, type TrackerIssue, type TrackerRead } from "./tracker.ts";
 
 export { TrackerIssueFile, type IssueComment, type TrackerIssue, type TrackerRead };
 
 const FILE_RE = /^([1-9][0-9]*)\.json$/;
+
+function isVisible(issue: TrackerIssue): boolean {
+  return issue.labels.includes(VISIBLE_LABEL);
+}
 
 export class LocalTracker implements Tracker {
   constructor(readonly dir: string) {}
@@ -29,8 +33,8 @@ export class LocalTracker implements Tracker {
   private listedWhole = false;
 
   /**
-   * Every issue file, by number, malformed ones included as errors (a malformed file is there: not gone). No folder
-   * lists nothing and is not a whole list: a folder gone or misnamed withdraws nothing.
+   * Every visible issue's file, by number, and every malformed file as an error (its labels can't be read: it is
+   * there, not gone). No folder lists nothing and is not a whole list: a folder gone or misnamed withdraws nothing.
    */
   list(): TrackerRead[] {
     this.listedWhole = false;
@@ -40,7 +44,8 @@ export class LocalTracker implements Tracker {
       .filter((m): m is RegExpExecArray => m !== null)
       .map((m) => Number(m[1]))
       .sort((a, b) => a - b)
-      .map((n) => this.read(n)!);
+      .map((n) => this.read(n)!)
+      .filter((r) => !r.ok || isVisible(r.issue));
     this.listedWhole = true;
     return out;
   }

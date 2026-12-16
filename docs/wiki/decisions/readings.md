@@ -25,6 +25,11 @@ Status: readings taken by the build where a ruling left a detail open (the simpl
 | `run.started.setup` carries a `reason` beside `{ ok, log }` | the brief's `Setup failed (<reason>)` line stays a function of the journal |
 | Setup's left-changes check compares `git status` lines | a path already dirty before setup and changed again is not caught: accepted |
 | A copy's header holds the sha256 of the built-in as shipped; the drift diff compares the current built-in with the copy without its header | the header is never a difference |
+| A visible issue's policy lookup takes, in order: assigned to the owner (`not assigned to <owner>`), then its policy labels (`no policy label`, `two policy labels: <labels>` in the tracker's label order, `<label>: no such policy`); a refused policy is no policy | one reason per idle issue, the first that holds |
+| The local tracker lists a malformed issue file as an error even without knowing its labels | a malformed file is still there, as before; it can't say whether it is visible |
+| A visible issue that never started is started on a later tick when its labels or assignee come right: its new `observed issue`, then `issue.started` | GOLDENS 23's second tick |
+| `policy check` lists each policy with its label (`label policy:<name>`) where it listed its `starts`; its `goal-differs` warning compares goals by sort (the verb, and for `make:` its first output: code, findings or files) | the sorts `redo-when:` already names |
+| `policy match` says `not visible: no flaiwheel label` for an issue the tracker doesn't list, else `-> <policy>` or `idle (<reason>)` | one line, as the tick would decide |
 
 ## Lessons from live runs
 

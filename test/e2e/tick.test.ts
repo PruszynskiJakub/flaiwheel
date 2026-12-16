@@ -60,7 +60,7 @@ describe("golden 1: story-happy", () => {
     const tick = () => cw.named(withoutBrief(cw.tick()));
 
     expect(tick()).toEqual([
-      "issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)",
+      "issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, assignee you)",
       'issue-1:2 runtime issue.started story "Add ok file" (issue #1, 12 goals pinned)',
       "issue-1:3 world observed base main C0",
       "issue-1:4 runtime run.planned issue-1-r1 spec: due, never produced",

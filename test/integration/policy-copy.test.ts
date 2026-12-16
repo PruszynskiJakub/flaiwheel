@@ -45,14 +45,14 @@ describe("policy copy", () => {
     expect(builtinDrift(home)).toEqual([]);
   });
 
-  test("--as renames the policy; it ties with its built-in until its starts change", () => {
+  test("--as renames the policy; it loads beside its built-in", () => {
     const r = policyCopy(home, "story", "docs");
     expect(r.code).toBe(0);
     expect(r.out[0]).toBe(`wrote .flaiwheel/policies/docs.yaml (built-in story, flaiwheel ${flaiwheelVersion()})`);
     const text = read("docs");
     expect(text.split("\n")[0]).toMatch(/^# from flaiwheel \S+ built-in story sha256:[0-9a-f]{12}$/);
     expect(text.split("\n")[1]).toBe("policy: docs");
-    expect(loadRepo(home).refusals.map((x) => x.code)).toEqual(["precedence"]);
+    expect(loadRepo(home).refusals).toEqual([]);
   });
 
   test("refused (exit 3): a file that exists, a name that is no built-in", () => {
@@ -78,7 +78,7 @@ describe("policy check: a copy whose built-in changed", () => {
     expect(w[0]!.detail).toEqual([
       `--- built-in triage (flaiwheel ${flaiwheelVersion()})`,
       "+++ .flaiwheel/policies/triage.yaml",
-      "@@ -4,4 +4,4 @@",
+      "@@ -3,4 +3,4 @@",
       "   answer:  { make: comment.md, by: writer }",
       "   comment: { act: $comment, requires: [answer], redo-when: answer }",
       " done: [comment]",

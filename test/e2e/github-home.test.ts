@@ -33,8 +33,9 @@ function home(): { cw: CliWorld; fake: FakeGh } {
   w = new CliWorld({ agents: HAPPY, repo: GITHUB_REPO, issues: {} });
   gh = fakeGh({
     issues: [
-      fakeIssue(1, { title: "Add ok file", body: "Please add ok.txt.", labels: ["flaiwheel"], assignees: ["you"] }),
-      fakeIssue(2, { title: "Not given to flaiwheel", labels: ["flaiwheel"], assignees: ["bob"] }),
+      fakeIssue(1, { title: "Add ok file", body: "Please add ok.txt.", labels: ["flaiwheel", "policy:story"], assignees: ["you"] }),
+      fakeIssue(2, { title: "Someone else's", labels: ["flaiwheel", "policy:story"], assignees: ["bob"] }),
+      fakeIssue(3, { title: "Not given to flaiwheel", labels: ["policy:story"], assignees: ["you"] }),
     ],
   });
   return { cw: w, fake: gh };
@@ -47,19 +48,20 @@ describe("a home on GitHub", () => {
     const ok = (args: string[]) => cw.ok(args, fake.env);
 
     expect(tick().slice(0, 2)).toEqual([
-      "issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)",
+      "issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, assignee you)",
       'issue-1:2 runtime issue.started story "Add ok file" (issue #1, 12 goals pinned)',
     ]);
-    expect(cw.entries("issue-2")).toEqual([]); // assigned to someone else: never observed
+    expect(cw.entries("issue-2").map((e) => e.kind)).toEqual(["observed"]); // assigned to someone else: visible, not started
+    expect(cw.entries("issue-3")).toEqual([]); // no flaiwheel label: never observed
     ok(["approve", "issue-1", "spec-approved"]);
     tick(); // code
     tick(); // review
     const opened = tick(); // description, open-pr, update-branch
-    expect(opened).toContain("issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #3 (draft) at T1");
-    expect(opened).toContain("issue-1:26 world observed pr-comments #3 · 0 open");
+    expect(opened).toContain("issue-1:25 runtime action.finished open-pr issue-1/pr/1 ok · PR #4 (draft) at T1");
+    expect(opened).toContain("issue-1:26 world observed pr-comments #4 · 0 open");
 
     const pr = fake.state().prs[0]!;
-    expect(pr).toMatchObject({ number: 3, isDraft: true, headRefName: "story/issue-1", baseRefName: "main", state: "OPEN" });
+    expect(pr).toMatchObject({ number: 4, isDraft: true, headRefName: "story/issue-1", baseRefName: "main", state: "OPEN" });
     expect(pr.body).toEndWith("Closes #1.\n\nOpened by flaiwheel for issue-1.\n\n<!-- flaiwheel: issue=issue-1 keys=issue-1/pr/1 -->");
 
     // a conversation comment is ignored; an unresolved review thread is a PR comment
@@ -74,20 +76,20 @@ describe("a home on GitHub", () => {
     expect(rework).toContain("comment PRRT_kwDOa1 by bob");
     expect(rework).toContain("rename it");
     expect(rework).not.toContain("nice");
-    expect(seen[0]).toBe("issue-1:30 world observed pr-comments #3 · 1 open (PRRT_kwDOa1)");
+    expect(seen[0]).toBe("issue-1:30 world observed pr-comments #4 · 1 open (PRRT_kwDOa1)");
     fake.update((s) => {
       s.prs[0]!.threads[0]!.isResolved = true;
     });
     const resolved = tick();
-    expect(resolved.some((l) => /world observed pr-comments #3 · 0 open/.test(l))).toBe(true);
+    expect(resolved.some((l) => /world observed pr-comments #4 · 0 open/.test(l))).toBe(true);
 
     // ready on GitHub; flaiwheel never merges, the world refuses on a github home
     ok(["approve", "issue-1", "ready-approved"]);
     const ready = tick();
-    expect(ready.some((l) => / action.finished mark-ready issue-1\/ready\/1 ok · PR #3 ready$/.test(l))).toBe(true);
+    expect(ready.some((l) => / action.finished mark-ready issue-1\/ready\/1 ok · PR #4 ready$/.test(l))).toBe(true);
     expect(fake.state().prs[0]!.isDraft).toBe(false);
     expect(fake.state().prs[0]!.body).toContain("keys=issue-1/pr/1,issue-1/ready/1 -->");
-    const refused = cw.run(["world", "merge", "3"], fake.env);
+    const refused = cw.run(["world", "merge", "4"], fake.env);
     expect(refused.code).toBe(3);
     expect(fake.state().prs[0]!.state).toBe("OPEN");
 
@@ -97,7 +99,7 @@ describe("a home on GitHub", () => {
       s.issues.find((i) => i.number === 1)!.state = "CLOSED";
     });
     const merged = tick();
-    expect(merged.slice(-2).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed pr-merged #3 · merged", "runtime issue.closed merged"]);
+    expect(merged.slice(-2).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed pr-merged #4 · merged", "runtime issue.closed merged"]);
     expect(cw.tick(fake.env)).toEqual(["nothing to do"]);
 
     // flaiwheel never called merge, comment or resolve on GitHub
@@ -134,11 +136,11 @@ describe("a home on GitHub", () => {
     expect(cw.entries()).toHaveLength(before + 2);
   }, 60_000);
 
-  test("an issue unassigned from the owner closes withdrawn (R18)", () => {
+  test("an issue whose flaiwheel label is removed leaves the list and closes withdrawn", () => {
     const { cw, fake } = home();
     cw.tick(fake.env);
     fake.update((s) => {
-      s.issues.find((i) => i.number === 1)!.assignees = ["bob"];
+      s.issues.find((i) => i.number === 1)!.labels = ["policy:story"];
     });
     expect(entryLines(cw.tick(fake.env)).slice(-2).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual([
       "world observed issue #1 (left the list)",

@@ -22,7 +22,7 @@ function comparable(g: FlatGoal, added: Set<string>): string {
 
 /**
  * How `next` differs from `pinned`, in words: `+ goal` added, `- goal` removed, `goal changed` (beyond what an
- * added or removed goal implies: a people-last entry), `done changed`, `limits changed`, `starts changed`,
+ * added or removed goal implies: a people-last entry), `done changed`, `limits changed`,
  * `order changed` (graph order of the goals both have). When none of these names it but the flat graphs still differ
  * (the file they came from):
  * `sources changed`. GOLDENS 16: `+ second-review, pr changed`. Empty
@@ -42,7 +42,6 @@ export function graphDiff(pinned: FlatGraph, next: FlatGraph): string[] {
   const differs = (a: unknown, b: unknown) => canonical(a) !== canonical(b);
   if (differs(pinned.done, next.done)) out.push("done changed");
   if (differs(pinned.limits, next.limits)) out.push("limits changed");
-  if (differs(pinned.starts, next.starts)) out.push("starts changed");
   const both = (xs: string[]) => xs.filter((n) => before.has(n) && after.has(n));
   if (differs(both([...before.keys()]), both([...after.keys()]))) out.push("order changed");
   if (out.length === 0 && differs(pinned, next)) out.push("sources changed");

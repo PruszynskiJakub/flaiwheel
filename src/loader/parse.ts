@@ -1,6 +1,6 @@
 /** Files to typed values: YAML through Bun's parser, then the zod schemas of src/schema. Pure. */
 import type { z } from "zod";
-import { formatZodError, PolicyFile, RepoFile, VERBS } from "../schema/index.ts";
+import { formatZodError, POLICY_LABEL_PREFIX, PolicyFile, RepoFile, VERBS } from "../schema/index.ts";
 import type { Labelled, Refusal } from "./types.ts";
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; refusals: Refusal[] };
@@ -23,7 +23,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-const POLICY_KEYS: readonly string[] = ["policy", "starts", "goals", "done", "limits"];
+const POLICY_KEYS: readonly string[] = ["policy", "goals", "done", "limits"];
 const GOAL_KEYS: readonly string[] = [...VERBS, "by", "requires", "redo-when", "if-fails", "description", "do", "skills", "with"];
 
 /** Keys a policy file or a goal doesn't take, refused in flaiwheel's words with the keys allowed (SPEC §4.2). */
@@ -40,7 +40,10 @@ function unknownKeys(src: Labelled, raw: unknown): Refusal[] {
       });
     }
   };
-  bad("the policy", Object.keys(raw).filter((k) => !POLICY_KEYS.includes(k)), POLICY_KEYS);
+  if ("starts" in raw) {
+    out.push({ code: "starts", file: src.label, message: `${src.label}: starts: is gone; label the issue ${POLICY_LABEL_PREFIX}<name>` });
+  }
+  bad("the policy", Object.keys(raw).filter((k) => k !== "starts" && !POLICY_KEYS.includes(k)), POLICY_KEYS);
   if (!isRecord(raw.goals)) return out;
   for (const [name, g] of Object.entries(raw.goals)) {
     if (isRecord(g)) bad(`goal ${name}`, Object.keys(g).filter((k) => !GOAL_KEYS.includes(k)), GOAL_KEYS, name);

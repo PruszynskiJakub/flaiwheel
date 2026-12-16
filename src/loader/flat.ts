@@ -42,5 +42,5 @@ export function toFlatGraph(work: Work, order: readonly string[]): FlatGraph {
   if (work.limits.rework !== undefined) limits.rework = work.limits.rework;
   if (work.limits.time !== undefined) limits.time = parseDuration(work.limits.time);
   if (work.limits.wait !== undefined) limits.wait = parseDuration(work.limits.wait);
-  return { policy: work.name, starts: work.starts, source: work.file, goals, done: [...work.done], limits };
+  return { policy: work.name, source: work.file, goals, done: [...work.done], limits };
 }

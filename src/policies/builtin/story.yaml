@@ -1,5 +1,4 @@
 policy: story
-starts: { issue: { labels: [flaiwheel], assignee: $owner } }
 goals:
   spec:           { make: spec.md, by: writer, skills: [flaiwheel-spec] }
   spec-approved:  { ask: $owner, requires: [spec], redo-when: spec }

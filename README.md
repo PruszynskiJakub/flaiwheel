@@ -42,7 +42,7 @@ flaiwheel init          # writes .flaiwheel/repo.yaml and .flaiwheel/policies/
 #     tests: bun test
 flaiwheel policy check  # every policy loads
 # open an issue: issues/1.json, with assignee the owner from repo.yaml
-#   { "title": "Add a --verbose flag", "labels": ["flaiwheel"], "assignee": "<owner>" }
+#   { "title": "Add a --verbose flag", "labels": ["flaiwheel", "policy:story"], "assignee": "<owner>" }
 flaiwheel tick          # one pass: observe issues, run what is ready
 flaiwheel watch         # tick again and again
 flaiwheel status        # what every issue is doing and what waits on you
@@ -62,8 +62,9 @@ flaiwheel watch
 ```
 
 - `owner` in `.flaiwheel/repo.yaml` is your GitHub login.
-- flaiwheel only sees open issues assigned to you. An issue assigned to you with the label `flaiwheel` starts a
-  story; an unlabelled one is triaged once. Issues nobody assigned to you are never touched.
+- flaiwheel only sees open issues labelled `flaiwheel`. One assigned to you with one policy label,
+  `policy:<name>` (`policy:story`, `policy:hotfix`, `policy:triage` or a home policy), runs that policy. Issues
+  without the `flaiwheel` label are never touched.
 - Review comments on the pull request are unresolved review threads: flaiwheel reworks them, and you press
   Resolve on GitHub. Conversation comments are ignored.
 - flaiwheel never merges: merging the pull request is yours, on GitHub. The `flaiwheel world …` commands are for
@@ -107,8 +108,8 @@ executors:
 
 ## Release
 
-flaiwheel releases itself through the home's `release` policy: open an issue assigned to the owner with the labels
-`flaiwheel`, `release` and `version`, approve the release notes and version it drafts, and merge its PR. The merge
+flaiwheel releases itself through the home's `release` policy: open an issue assigned to the owner and labelled
+`flaiwheel` and `policy:release`, approve the release notes and version it drafts, and merge its PR. The merge
 changes `package.json`'s version on `main`; the `release` workflow (`.github/workflows/release.yml`) then runs
 `test:local` and `test:e2e`, publishes to GitHub Packages, pushes the tag `vX.Y.Z` and creates its GitHub Release. Each release is in
 [CHANGELOG.md](CHANGELOG.md). Details, and releasing by hand: [docs/wiki/release.md](docs/wiki/release.md).

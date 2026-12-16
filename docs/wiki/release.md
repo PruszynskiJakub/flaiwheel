@@ -18,8 +18,7 @@ plugin and the built-in policies, and the release workflow's tag check.
 flaiwheel releases itself. The home's `.flaiwheel/policies/release.yaml` takes an issue to a merged release PR;
 the `release` workflow publishes and tags once that PR is on `main`.
 
-1. Open an issue assigned to the owner with the labels `flaiwheel`, `release` and `version`. Three labels, because
-   the most labels wins (SPEC §4.2): with two, `release` would tie `hotfix`'s two, a load error.
+1. Open an issue assigned to the owner and labelled `flaiwheel` and `policy:release`.
    The body may name the version (`0.4.0`); otherwise the writer picks it.
 2. `notes` (writer): `release.md`, the next version and the changes since the last release, for a user of
    flaiwheel, under `### Breaking`, `### Added`, `### Fixed` (`###`: they sit under the version's `##` heading

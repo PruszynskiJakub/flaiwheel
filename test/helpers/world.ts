@@ -77,7 +77,7 @@ export function makeWorld(o: WorldOptions = {}): World {
   const paths = statePaths(state);
   const tracker = new LocalTracker(join(repo, localTrackerDir(config.tracker)));
   const policy = o.policy ?? "story";
-  const labels = o.labels ?? (policy === "story" ? ["flaiwheel"] : policy === "hotfix" ? ["flaiwheel", "hotfix"] : []);
+  const labels = o.labels ?? ["flaiwheel", `policy:${policy}`];
   const title = o.title ?? "Add ok file";
   tracker.write(1, { title, body: "Please add ok.txt.", labels, assignee: "you" });
 

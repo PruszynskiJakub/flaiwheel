@@ -368,7 +368,7 @@ describe("watch", () => {
     w = new CliWorld({ agents: HAPPY });
     const out = w.ok(["watch", "--interval", "10", "--max-ticks", "3"]);
     const lines = entryLines(out);
-    expect(lines[0]).toBe("issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)");
+    expect(lines[0]).toBe("issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, assignee you)");
     expect(lines.at(-1)).toMatch(/^issue-1:8 runtime waiting spec-approved for owner · spec /);
     expect(out).not.toContain("nothing to do");
     expect(w.run(["watch", "--interval", "x"]).code).toBe(2);

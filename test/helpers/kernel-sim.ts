@@ -38,7 +38,6 @@ const SHARED: GoalSpec[] = [
 export function storyGraph(limits: FlatGraph["limits"] = { rework: 2, time: 60 * MIN, wait: 3 * DAY }): FlatGraph {
   return {
     policy: "story",
-    starts: { issue: { labels: ["flaiwheel"], assignee: "$owner" } },
     source: "built-in story",
     goals: [
       goal({ name: "spec", kind: "ai", target: "writer", make: ["spec.md"], skills: ["flaiwheel-spec"] }),
@@ -55,7 +54,6 @@ export function storyGraph(limits: FlatGraph["limits"] = { rework: 2, time: 60 *
 export function hotfixGraph(): FlatGraph {
   return {
     policy: "hotfix",
-    starts: { issue: { labels: ["flaiwheel", "hotfix"], assignee: "$owner" } },
     source: "built-in hotfix",
     goals: [goal({ name: "code", kind: "ai", target: "coder", make: ["$code"], skills: ["flaiwheel-build"] }), ...SHARED.map(goal)],
     done: ["merged"],
@@ -67,7 +65,6 @@ export function hotfixGraph(): FlatGraph {
 export function triageGraph(): FlatGraph {
   return {
     policy: "triage",
-    starts: { issue: { unlabelled: true } },
     source: "built-in triage",
     goals: [
       goal({ name: "answer", kind: "ai", target: "writer", make: ["comment.md"] }),
@@ -80,7 +77,7 @@ export function triageGraph(): FlatGraph {
 
 /** A policy of the given goals, in order (a test's own policy). */
 export function policyGraph(policy: string, goals: GoalSpec[], done: string[], limits: FlatGraph["limits"] = { rework: 2, wait: 3 * DAY }): FlatGraph {
-  return { policy, starts: { issue: { labels: [policy] } }, source: `.flaiwheel/policies/${policy}.yaml`, goals: goals.map(goal), done, limits };
+  return { policy, source: `.flaiwheel/policies/${policy}.yaml`, goals: goals.map(goal), done, limits };
 }
 
 /** A graph with goals replaced or added (a home copy's edited goal, in its position; a new one at the end). */
@@ -121,7 +118,8 @@ export class Sim {
   now = T0;
   graph: FlatGraph;
   issue = "issue-1";
-  labels = ["flaiwheel"];
+  /** The issue's labels; unset: `flaiwheel` and the graph's policy label. */
+  labels?: string[];
   /** The story branch; `head` is its commit, given a fresh id on the next observation when unset (every assignment is a new commit). */
   branch: { diff: string | null; tree: string; head?: string } | null = null;
   base = "C0";
@@ -205,7 +203,7 @@ export class Sim {
 
   /** The tracker sees the issue: `observed issue`, `issue.started` with the pinned graph. */
   start(): void {
-    this.add("observed", "world", { name: "issue", key: "1", value: { labels: this.labels, assignee: "you" } });
+    this.add("observed", "world", { name: "issue", key: "1", value: { labels: this.labels ?? ["flaiwheel", `policy:${this.graph.policy}`], assignee: "you" } });
     this.add("issue.started", "runtime", { policy: this.graph.policy, graph: this.graph, number: 1, title: "Add ok file", owner: "you" });
   }
 

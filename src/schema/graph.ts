@@ -17,8 +17,13 @@ export const VERB_OF_KIND: Readonly<Record<GoalKind, Verb>> = { ai: "make", chec
 /** What `make:` may name besides file names: the commits in the worktree, or `findings.json`. */
 export const MAKE_CODE = "$code";
 export const MAKE_FINDINGS = "$findings";
-/** The one approver (`ask:`) and the `starts` assignee that means the repo owner. */
+/** The one approver (`ask:`). */
 export const OWNER = "$owner";
+
+/** The label that makes an issue visible: on the tracker's list. */
+export const VISIBLE_LABEL = "flaiwheel";
+/** A policy label is this prefix and the policy's name: `policy:story`. */
+export const POLICY_LABEL_PREFIX = "policy:";
 
 /** The flaiwheel words `redo-when:` takes besides goal names (SPEC §5): the diff, the tree, the base, the head commit. */
 export const REDO_TOKENS = ["$change", "$files", "$main", "$branch"] as const;
@@ -30,16 +35,6 @@ export type MakeItem = z.infer<typeof MakeItem>;
 
 /** One `redo-when:` entry: a flaiwheel word or a goal name. */
 export const RedoRef = z.union([z.enum(REDO_TOKENS), Name]);
-
-/**
- * `starts:` (SPEC §4.1, §5): v1 has one entry, `issue`; its params are checked by that module, not here.
- * Any other entry name is an unknown key.
- */
-export const Starts = z.strictObject({ issue: z.unknown() }).refine((s) => s.issue !== undefined, {
-  message: "starts names the issue entry",
-  path: ["issue"],
-});
-export type Starts = { issue: unknown };
 
 /**
  * One goal of the flat graph the loader produces and `issue.started` pins (SPEC §4.2).
@@ -71,7 +66,6 @@ export type FlatGoal = z.infer<typeof FlatGoal>;
 /** The flattened policy. Goals are in graph order; limits are in milliseconds, and an absent limit is not enforced. */
 export const FlatGraph = z.strictObject({
   policy: Name,
-  starts: Starts,
   /** The file it was read from: `built-in story` or `.flaiwheel/policies/story.yaml`. */
   source: z.string().min(1),
   goals: z.array(FlatGoal).min(1),

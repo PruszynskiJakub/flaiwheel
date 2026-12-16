@@ -164,7 +164,7 @@ describe("brief and input-folder snapshots, one per built-in goal (70-character 
   test("triage's answer", () => {
     w = new CliWorld({
       stateLength: STATE,
-      issues: { 1: { title: "Crash on start", labels: [], assignee: null, body: "The app crashes when I start it.", comments: [{ author: "sam", text: "Same here, on 1.2." }] } },
+      issues: { 1: { title: "Crash on start", labels: ["flaiwheel", "policy:triage"], assignee: "you", body: "The app crashes when I start it.", comments: [{ author: "sam", text: "Same here, on 1.2." }] } },
       agents: { answer: [[{ write: { path: "$FLAIWHEEL_OUT/comment.md", content: "Thanks: I can reproduce the crash on start. A fix is welcome.\n" } }, { cli: ["end", "ok"] }]] },
     });
     w.tick();
@@ -248,7 +248,7 @@ describe("what each brief says (GOLDENS assertions)", () => {
 
   test("GOLDENS 10: the triage brief has no skill line, its copy is at the base, issue.md first, one Outputs line for comment.md", () => {
     w = new CliWorld({
-      issues: { 1: { title: "Crash on start", labels: [], assignee: null } },
+      issues: { 1: { title: "Crash on start", labels: ["flaiwheel", "policy:triage"], assignee: "you" } },
       agents: { answer: [[{ write: { path: "$FLAIWHEEL_OUT/comment.md", content: "Thanks.\n" } }, { cli: ["end", "ok"] }]] },
     });
     w.tick();

@@ -226,7 +226,7 @@ export type FakeHandler = (args: FakeArgs, state: FakeGhState) => FakeResult;
 
 /** Flags that take no value. */
 const BOOL_FLAGS = new Set(["--draft", "--undo", "--web", "--paginate", "--include", "--silent", "--log", "--log-failed", "--exit-status", "--verbose"]);
-const ALIASES: Record<string, string> = { "-j": "--job", "-v": "--verbose", "-R": "--repo", "-b": "--body", "-t": "--title", "-B": "--base", "-H": "--head", "-q": "--jq", "-L": "--limit", "-s": "--state", "-a": "--assignee", "-F": "-F", "-f": "-f" };
+const ALIASES: Record<string, string> = { "-j": "--job", "-v": "--verbose", "-R": "--repo", "-b": "--body", "-t": "--title", "-B": "--base", "-H": "--head", "-q": "--jq", "-L": "--limit", "-s": "--state", "-a": "--assignee", "-l": "--label", "-F": "-F", "-f": "-f" };
 
 export function parseFakeArgs(argv: string[], input: string): FakeArgs {
   const positional: string[] = [];

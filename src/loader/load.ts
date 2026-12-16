@@ -1,11 +1,11 @@
 /**
  * Files to flat goal graphs (SPEC §4.2): collect the built-ins and the home's policies (a home policy with a built-in's
- * name replaces it whole), refuse, order, and check precedence between `starts`. Pure.
+ * name replaces it whole), refuse, order, and warn of one goal name meaning two things. Pure.
  */
 import type { PolicyFile, RepoFile } from "../schema/index.ts";
 import { FlatGraph, formatZodError } from "../schema/index.ts";
-import { STARTS } from "../vocab/starts/index.ts";
 import { toFlatGraph } from "./flat.ts";
+import { sortOf, sortText, type GoalSort } from "./redo-when.ts";
 import { parsePolicy, parseRepo } from "./parse.ts";
 import { workOf } from "./resolve.ts";
 import type { LoadedPolicy, LoadInput, LoadResult, Refusal, Warning } from "./types.ts";
@@ -88,31 +88,33 @@ export function loadPolicies(input: LoadInput): LoadResult {
     policies.push(loaded);
   }
 
-  refusals.push(...precedence(policies));
+  warnings.push(...sharedGoalNames(policies));
 
   const result: LoadResult = { ok: refusals.length === 0, refusals, warnings, policies };
   if (repo) result.repo = repo;
   return result;
 }
 
-/** Precedence (SPEC §4.2): two `starts` that can match one issue with the same specificity are a load error. */
-function precedence(policies: readonly LoadedPolicy[]): Refusal[] {
-  const out: Refusal[] = [];
-  const live = policies.filter((p) => !p.refused && p.graph);
-  for (let i = 0; i < live.length; i++) {
-    for (let j = i + 1; j < live.length; j++) {
-      const a = live[i]!;
-      const b = live[j]!;
-      const [ta, pa] = Object.entries(a.graph!.starts)[0]! as [string, Record<string, unknown>];
-      const [tb, pb] = Object.entries(b.graph!.starts)[0]! as [string, Record<string, unknown>];
-      const s = STARTS[ta];
-      if (ta !== tb || !s) continue;
-      if (s.overlaps(pa, pb) && s.specificity(pa) === s.specificity(pb)) {
+/**
+ * A swap carries evidence over by goal name: two policies whose goal of one name is of a different sort (another verb,
+ * or another `make:` output) would carry over evidence that means something else.
+ */
+function sharedGoalNames(policies: readonly LoadedPolicy[]): Warning[] {
+  const out: Warning[] = [];
+  const seen = new Map<string, { policy: string; sort: GoalSort }>();
+  for (const p of policies) {
+    if (p.refused || !p.graph) continue;
+    for (const g of p.graph.goals) {
+      const sort = sortOf(g);
+      const first = seen.get(g.name);
+      if (!first) seen.set(g.name, { policy: p.name, sort });
+      else if (first.sort !== sort) {
         out.push({
-          code: "precedence",
-          policy: a.name,
-          file: a.source,
-          message: `${a.name} and ${b.name} can start on the same ${ta} with the same specificity (${s.describe(pa)} vs ${s.describe(pb)}): ${s.overlapExample(pa, pb)} matches both; change one's starts`,
+          code: "goal-differs",
+          policy: p.name,
+          goal: g.name,
+          file: p.source,
+          message: `goal ${g.name} is ${sortText(first.sort)} in ${first.policy} and ${sortText(sort)} in ${p.name}: a swap between them carries its evidence over by name`,
         });
       }
     }
