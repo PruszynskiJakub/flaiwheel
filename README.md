@@ -1,7 +1,7 @@
 # flaiwheel
 
 flaiwheel carries issues to merged pull requests: it reads the issues of a repo (the home), runs coding agents on the goals
-of the matching policy, asks the owner where a policy says so (approve a spec, answer a question), and delivers
+of the policy each issue's label names, asks the owner where a policy says so (approve a spec, answer a question), and delivers
 the result as a pull request. The exact behaviour is in its tests and [scenarios](test/golden/scenarios/), the reasons
 in [docs/wiki/](docs/wiki/index.md); the words are defined in
 [GLOSSARY.md](GLOSSARY.md); how to write or change a policy, every keyword and `$` word with examples, is
@@ -62,13 +62,29 @@ flaiwheel watch
 ```
 
 - `owner` in `.flaiwheel/repo.yaml` is your GitHub login.
-- flaiwheel only sees open issues labelled `flaiwheel`. One assigned to you with one policy label,
-  `policy:<name>` (`policy:story`, `policy:hotfix`, `policy:triage` or a home policy), runs that policy. Issues
-  without the `flaiwheel` label are never touched.
+- Issues are handed over by labels and assignment, as below.
 - Review comments on the pull request are unresolved review threads: flaiwheel reworks them, and you press
   Resolve on GitHub. Conversation comments are ignored.
 - flaiwheel never merges: merging the pull request is yours, on GitHub. The `flaiwheel world …` commands are for
   the local forge only.
+
+## Handing an issue to flaiwheel
+
+On either tracker, the issue's labels and assignee say what flaiwheel does with it. flaiwheel reads them on every tick
+and never writes them.
+
+- **Label it `flaiwheel`** and flaiwheel sees it. Issues without that label are never touched.
+- **Assign it to the owner and add one policy label**, `policy:<name>` (`policy:story`, `policy:hotfix`,
+  `policy:triage` or a home policy), and it runs that policy. There is no default policy.
+- **Unassign it, or take the policy label off**, and it pauses (idle); the live run stops. Two policy labels, or a
+  name that is no policy, pause it too and wait for you in `waiting.md`.
+- **Change the policy label** to swap it onto another policy, at any time: what is already done carries over by goal
+  name. So `policy:triage`, then `policy:story` on the same issue, builds on the answer.
+- **When a policy finishes**, the issue stays open and idle until you swap it or close it.
+- **Close it, or remove `flaiwheel`**, and it ends. A closed issue never runs again.
+
+`flaiwheel status` lists every issue flaiwheel sees with its state; `flaiwheel policy match <issue>` says what its
+labels mean.
 
 ## repo.yaml
 
@@ -101,8 +117,8 @@ executors:
 - **Runs use your own setup**: your environment, MCP servers, plugins and Claude Code settings, as is. flaiwheel adds
   its skills plugin, its hooks, and denies the outward commands (`git push`, `gh`, `curl`, …): it makes every outward
   effect itself.
-- **After an issue ends** flaiwheel never closes, unassigns or relabels it; a merged PR's `Closes #<n>.` closes it
-  (on GitHub only when the PR's base is the default branch). A closed issue never starts again: open a new one.
+- **flaiwheel never closes, unassigns or relabels an issue.** A merged PR's `Closes #<n>.` closes it (on GitHub only
+  when the PR's base is the default branch; on the local tracker `flaiwheel world merge` does it).
 - The state (journals, worktrees, runs) lives outside the home, in `FLAIWHEEL_STATE` (default
   `~/.local/state/flaiwheel/<home>-<hash>/`).
 

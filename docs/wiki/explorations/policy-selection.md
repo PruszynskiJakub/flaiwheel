@@ -1,26 +1,26 @@
 # How an issue picks its policy
 
-Status: **mostly settled; one call open.** Written 2026-12-04, before the SPEC v1 rebuild. Most of its questions now have answers in SPEC; the open one is how "more specific" is decided. Cases for the proposal below are runnable: [sim/match.mjs](sim/match.mjs) (`bun docs/wiki/explorations/sim/match.mjs`; it also plays the rejected start rule of the first draft, in git history).
+Status: **closed by [policy-labels.md](../decisions/policy-labels.md) (2026-12-16).** An issue's policy label, `policy:<name>`, names the policy it runs; `starts:`, the label-count ranking and the tie refusal are gone, so the open question below (counting labels or implication) has nothing left to decide. Kept as the record of what was weighed. Written 2026-12-04, before the SPEC v1 rebuild. Its simulator, [sim/match.mjs](sim/match.mjs) (`bun docs/wiki/explorations/sim/match.mjs`), plays the rules of its day.
 
 ## What was asked, and where it was answered
 
-| Question | Answer now |
-|---|---|
-| Is a tie found at load? | Yes. The loader refuses two `starts` that can match one issue with the same specificity, naming an issue that matches both (SPEC §4.2; `src/loader/load.ts`). |
-| One journal per issue: can triage and then a story run on one issue? | No. A closed journal never starts again, whatever its labels; open a new issue (R16, [rebuild-rulings.md](../decisions/rebuild-rulings.md)). Issue ids stay `issue-<n>`. |
-| When is an issue matched again? | Never once its journal exists: labels changed on an open issue are only `observed` (SPEC §12). |
-| Can a home replace or drop a built-in? | Replace, by a home policy with its name, started from `flaiwheel policy copy` (S12, [goal-syntax.md](../decisions/goal-syntax.md)). |
-| A person closes the issue mid-flight | The issue closes `withdrawn` (R18). |
-| Closed issues | Only open issues are listed (R11, SPEC §12). |
-| Policy-level `if:` | Gone (S10). |
-| Seeing it | `flaiwheel policy match <issue>` (SPEC §11). |
+| Question | Answer then | Answer now ([policy-labels.md](../decisions/policy-labels.md)) |
+|---|---|---|
+| Is a tie found at load? | Yes. The loader refused two `starts` that could match one issue with the same specificity. | No tie: a person names the policy with one label; two policy labels leave the issue idle and on the waiting list (L2, L5). |
+| One journal per issue: can triage and then a story run on one issue? | No. A closed journal never starts again; open a new issue (R16). | Yes. Triage finishes its policy and the issue stays open; changing its label to `policy:story` swaps it, carrying evidence over by goal name (L3, L4). A closed journal still never starts again. |
+| When is an issue matched again? | Never once its journal exists. | On every tick: a changed policy label swaps; an unassigned issue, or one without a policy label, is idle (L3, L5). |
+| Can a home replace or drop a built-in? | Replace, by a home policy with its name, started from `flaiwheel policy copy` (S12, [goal-syntax.md](../decisions/goal-syntax.md)). | Unchanged. |
+| A person closes the issue mid-flight | The issue closes `withdrawn` (R18). | Unchanged; removing `flaiwheel` too. Unassigning makes it idle (L5). |
+| Closed issues | Only open issues assigned to the owner are listed (R11). | Only open issues labelled `flaiwheel` are listed (L1). |
+| Policy-level `if:` | Gone (S10). | Unchanged. |
+| Seeing it | `flaiwheel policy match <issue>`. | Unchanged: it prints `-> <policy>`, `idle (<reason>)` or `not visible: no flaiwheel label`. |
 
-## Open: counting labels or implication
+## Closed: counting labels or implication
 
-SPEC §4.2 ranks matching policies by how many labels each `starts` lists ("more labels beats fewer"); `assignee` doesn't count (`specificity` in `src/vocab/starts/issue.ts`). The proposal here: policy A is more specific than B when A's constraints include all of B's, so every issue A matches, B matches too. Two overlapping policies where neither includes the other are refused at load unless a policy for exactly their union exists.
+SPEC §4.2 ranked matching policies by how many labels each `starts` listed ("more labels beats fewer"). The proposal here was: policy A is more specific than B when A's constraints include all of B's, and two overlapping policies where neither includes the other are refused at load unless a policy for exactly their union exists.
 
-- **For:** the winner always narrows the loser, so an issue never starts a policy whose constraints it only partly shares. Under counting, any policy with more labels wins even when the sets are unrelated.
+- **For:** the winner always narrows the loser, so an issue never starts a policy whose constraints it only partly shares.
 - **Against:** labels that vary independently need a policy for each overlap.
-- **Evidence so far:** flaiwheel's own `release` policy needs three labels (`flaiwheel`, `release`, `version`), because with two it would tie `hotfix`'s two at load ([release.md](../release.md)). Under implication, `{flaiwheel, release}` and `{flaiwheel, hotfix}` would still overlap and need a union policy or narrowing, so neither rule makes this case free.
+- **Evidence then:** flaiwheel's own `release` policy needed three labels (`flaiwheel`, `release`, `version`), because with two it would tie `hotfix`'s two at load. Under implication it would still have overlapped `hotfix`, so neither rule made this case free.
 
-Revisit if real homes hit many overlaps.
+With one label naming the policy, nothing is ranked, and neither rule is needed.

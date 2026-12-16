@@ -1,14 +1,25 @@
 # Writing a policy
 
-A policy is a checklist flaiwheel keeps ticked for one issue. Each line of the checklist is a **goal**: a thing that must be true ("the tests pass", "the owner approved the spec", "the PR is open"). flaiwheel looks at the list, finds a goal that isn't ticked and whose prerequisites are, and does what makes it true. When something changes (new code, main moved), the goals that depended on it come unticked and are done again. When a `done` goal holds, the issue is closed.
+A policy is a checklist flaiwheel keeps ticked for one issue. Each line of the checklist is a **goal**: a thing that must be true ("the tests pass", "the owner approved the spec", "the PR is open"). flaiwheel looks at the list, finds a goal that isn't ticked and whose prerequisites are, and does what makes it true. When something changes (new code, main moved), the goals that depended on it come unticked and are done again. When a `done` goal holds, the policy is **finished**: the issue stays open and idle until you give it another policy or close it.
 
 This page is the how-to; the loader's tests (`test/unit/loader.test.ts`) are the exact contract, and [GLOSSARY](../GLOSSARY.md) defines the words.
 
 ## Where policies live
 
-- **Built-ins** ship with flaiwheel: `story` (spec → code → review → PR → merged), `hotfix` (`story` without the spec), `triage` (answer an unlabelled issue with one comment). `flaiwheel policy explain story` prints one.
+- **Built-ins** ship with flaiwheel: `story` (spec → code → review → PR → merged), `hotfix` (`story` without the spec), `triage` (answer an issue with one comment). `flaiwheel policy explain story` prints one.
 - **Your own** live in the home repo, `.flaiwheel/policies/<name>.yaml`, one complete policy per file.
 - To change a built-in, copy it and edit the copy: `flaiwheel policy copy story` (same name: it replaces `story` in this repo) or `flaiwheel policy copy story --as docs` (a new policy beside it).
+
+## Handing an issue to a policy
+
+Labels on the tracker say which issues flaiwheel takes and which policy each runs. flaiwheel reads them on every tick and never writes them.
+
+- **Visible.** flaiwheel sees only open issues labelled `flaiwheel`. Any other issue is never touched.
+- **Runs.** A visible issue runs when it is assigned to the owner and has exactly one **policy label**, `policy:<name>` (`policy:story`, `policy:hotfix`, `policy:triage` or a policy of yours). There is no default: an issue with no policy label runs nothing.
+- **Idle.** A visible issue that runs nothing is idle: unassigned, with no policy label, with two, with one that names no policy, or with its policy finished. Nothing escalates while it is idle. Two policy labels, or a name that is no policy, wait for you in `waiting.md`. Assigning it again, or putting the label right, makes it run again; a live run stops when it goes idle. `flaiwheel status` lists every visible issue with its state.
+- **Finished.** When a `done` goal holds, the policy is finished and the issue stays open and idle (`status`: `finished <done goal> · idle`).
+- **Swap.** Changing the policy label, at any time, swaps the issue to the other policy: a live run stops, the new policy's graph is pinned, and everything already true carries over by goal name. So `triage` then `policy:story` on the same issue keeps the answer, and a policy whose `done` already holds finishes at once. A swap starts the rework count and the wait clocks again, and answers an open escalation.
+- **Closed.** Closing the issue, or removing `flaiwheel`, takes it off the list: it closes with the done goal that holds as its reason (`merged`, when its PR's `Closes #<n>.` closed it), else `withdrawn`. A closed issue never runs again.
 
 ## The one rule about `$`
 
@@ -29,32 +40,30 @@ A word with a `$` is **flaiwheel's**; a bare word is **yours** (a file, a goal, 
 | `$files` | `redo-when:` | the code's files changed, a merge of main included |
 | `$main` | `redo-when:` | the base (`main`) moved |
 | `$branch` | `redo-when:` | the branch got a new commit |
-| `$owner` | `ask:`, `assignee:` | the repo owner from `repo.yaml` |
+| `$owner` | `ask:` | the repo owner from `repo.yaml`, who approves; an issue runs only while it is assigned to the owner |
 
 `act: open-pr` without the `$` is refused with `write act: $open-pr`.
 
 ## A policy file
 
 ```yaml
-policy: docs                                          # its name
-starts: { issue: { labels: [flaiwheel, docs, answer], assignee: $owner } }   # which issues it takes
+policy: docs                                          # its name: an issue labelled policy:docs runs it
 goals:                                                # the checklist
   draft:    { make: draft.md, by: writer }
   approved: { ask: $owner, requires: [draft], redo-when: draft }
   posted:   { act: $comment, requires: [approved], redo-when: draft }
-done: [posted]                                        # closes the issue when any of these holds
+done: [posted]                                        # the policy is finished when any of these holds
 limits: { rework: 1, time: 30m, wait: 3d }            # optional
 ```
 
 | Key | Required | Value |
 |---|---|---|
 | `policy` | yes | a kebab name (`docs`, `quick-fix`) |
-| `starts` | yes | `{ issue: { labels: [...], assignee: $owner \| <login> } }`, or `{ issue: { unlabelled: true } }`. When several policies could match one issue, the one with more labels wins; two with as many labels are refused as a tie, even if no issue carries both yet. `story` has one label and `hotfix` two, so a policy of your own needs three to stand beside both. |
 | `goals` | yes | the goals, by name; the order you write them only breaks ties |
-| `done` | yes | goal names; the issue closes when one holds |
+| `done` | yes | goal names; the policy is finished when one holds |
 | `limits` | no | `rework` (how many times failures may send work back, then it escalates to you), `time` (per AI run: `30m`, `1h`), `wait` (how long to wait for you or the world before escalating: `3d`) |
 
-Any other key is refused, with the list of allowed keys.
+Any other key is refused, with the list of allowed keys. A file that still has `starts:` is refused with `starts: is gone; label the issue policy:<name>`: the issue's label, not the policy, says which policy runs (above).
 
 ## A goal: one verb
 
@@ -113,7 +122,9 @@ Each kind of goal allows only some values. Where it has one sensible answer you 
 - an `if-fails:` that names anything but a `make: $code` goal or an AI goal named in the failing goal's `redo-when:`;
 - a name that points nowhere, a cycle in `requires:`, a goal no `done` goal reaches;
 - an unknown action, wait, check or `with:` key; a `by:` name `repo.yaml` doesn't define when it has no `default` executor either;
-- an `ask:` other than `$owner`; a policy without `starts`.
+- an `ask:` other than `$owner`; a `starts:` key.
+
+It also warns, without refusing, when two policies use one goal name for a different verb or a different `make:` output: a swap between them would carry that goal's evidence over by name.
 
 ## Recipes
 
@@ -152,7 +163,7 @@ A failed run sends the code back with its log tail. A ready PR whose CI goes red
 
 **Keep words out of the PR**: `pr: { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code, with: { forbid: [acme-internal] } }`.
 
-**A policy of your own for some issues**: `flaiwheel policy copy story --as docs`, then give it its own labels, three of them so it ties with neither `story` nor `hotfix` (`starts: { issue: { labels: [flaiwheel, docs, write-up], assignee: $owner } }`), and edit its goals.
+**A policy of your own for some issues**: `flaiwheel policy copy story --as docs`, edit its goals, and label those issues `policy:docs`.
 
 ## Commands
 
@@ -161,5 +172,5 @@ A failed run sends the code back with its log tail. A ready PR whose CI goes red
 | `flaiwheel policy copy <name> [--as <new>]` | write a built-in into `.flaiwheel/policies/` to edit |
 | `flaiwheel policy check` | check every policy; warn when a built-in you copied has changed since, with a diff |
 | `flaiwheel policy explain <policy>` | the checklist as a table, with the `redo-when` defaults filled in |
-| `flaiwheel policy match <issue>` | which policy an issue starts, and why |
-| `flaiwheel policy migrate <issue>` | move a running issue onto the policy as it is now (it keeps the one it started with otherwise) |
+| `flaiwheel policy match <issue>` | what the issue's labels and assignee say: `-> <policy>`, `idle (<reason>)` or `not visible: no flaiwheel label` |
+| `flaiwheel policy migrate <issue>` | move a running issue onto its policy's file as it is now (it keeps the graph it was pinned with otherwise) |

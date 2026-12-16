@@ -3,6 +3,36 @@
 Each release of `@pruszynskijakub/flaiwheel`, newest first. The `release` policy writes the next entry
 ([docs/wiki/release.md](docs/wiki/release.md)).
 
+## Unreleased
+
+### Breaking
+
+- A label names the policy ([policy-labels.md](docs/wiki/decisions/policy-labels.md)). flaiwheel sees open issues labelled
+  `flaiwheel` (on GitHub, no longer by assignee); one assigned to the owner with exactly one `policy:<name>` label
+  runs that policy. `starts:` is gone from the policy grammar, with the label ranking and the tie refusal: a policy
+  file that has it is refused. There is no default policy: an issue with no policy label is not triaged.
+- A `done` goal finishes the policy, not the issue: the issue stays open and idle until its policy label changes or
+  it leaves the list. It closes when it is closed on the tracker or loses `flaiwheel`, with the done goal that holds
+  as its reason (`merged` after a merge whose `Closes #<n>.` closed it), else `withdrawn`.
+- Unassigning an issue, or removing its policy label, makes it idle (the live run stops) instead of withdrawing it.
+
+### Added
+
+- Swap: changing an issue's policy label moves it onto the other policy, carrying evidence over by goal name; the
+  journal records `policy.swapped`. A swap, or a return from idle, starts the rework count and the wait clocks again;
+  a swap answers an open escalation.
+- `status` lists every visible issue with its state (`idle (<reason>)`, `finished <done goal> · idle`); two policy
+  labels, or one naming no policy, wait for the owner in `waiting.md`.
+- `policy check` warns when two policies use one goal name for a different verb or output.
+- `flaiwheel world merge` closes the local issue its PR body's `Closes #<n>.` names.
+
+### Upgrading from 0.3.1
+
+- Remove the `starts:` line from every policy in `.flaiwheel/policies/`. A copy of a built-in then differs from it
+  only where the home changed it; `policy check` warns that the built-in changed until the copy's header is updated.
+- Label each issue for flaiwheel `flaiwheel` plus `policy:<name>`, and assign it to the owner.
+- There is no upgrade path for issues already running: finish or abandon them on 0.3.1 first.
+
 ## 0.3.1 (2026-12-14)
 
 ### Added

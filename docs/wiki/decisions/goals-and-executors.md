@@ -1,6 +1,6 @@
 # Goals and executors: an AI goal names its executor and what it delivers, from a home
 
-Status: decided by the owner; the keys are superseded by [goal-syntax.md](goal-syntax.md) (Q6's override, Q8's keys, Q11's key, H13's "customised by home policies"), the rulings' substance stands. What is still open: [NOTES.md](../../../NOTES.md). The policy model: [goal-policies.md](goal-policies.md). How a run is told what to do and what it may touch: [runs-skills-briefs.md](runs-skills-briefs.md).
+Status: decided by the owner; the keys are superseded by [goal-syntax.md](goal-syntax.md) (Q6's override, Q8's keys, Q11's key, H13's "customised by home policies"), the rulings' substance stands. T1's close is superseded by [policy-labels.md](policy-labels.md) L4. What is still open: [NOTES.md](../../../NOTES.md). The policy model: [goal-policies.md](goal-policies.md). How a run is told what to do and what it may touch: [runs-skills-briefs.md](runs-skills-briefs.md).
 
 ## Context
 
@@ -25,7 +25,7 @@ Two designs were tested and refuted:
 | **Q12** a checkout for every AI goal | **Triage too.** Before an issue has a branch, the copy is taken at the base. |
 | **Q13** fallback executors | An executor is a definition **or an ordered list** of other executor names. The first one available at launch runs; never switched mid-run; `run.started` records the `by:` name with the harness and model that ran. |
 | **Q16** where delivered files go | **`$FLAIWHEEL_OUT`** = `<state>/runs/<run>/out/`, outside the checkout, emptied before the run; the brief names it. Nothing there can be committed. |
-| **T1** triage | `answer: { make: comment.md, by: writer }` (was `by: writer, files: [comment.md]`; goal-syntax.md S15) reads the issue and its comments and writes plain text; the `comment` action posts it as one comment on the issue (keyed, with a receipt; replay finds the comment); `done: [comment]`. It answers once per new issue and names no skill. |
+| **T1** triage | `answer: { make: comment.md, by: writer }` (was `by: writer, files: [comment.md]`; goal-syntax.md S15) reads the issue and its comments and writes plain text; the `comment` action posts it as one comment on the issue (keyed, with a receipt; replay finds the comment); `done: [comment]` (*its close superseded by [policy-labels.md](policy-labels.md) L4*: `comment` holding finishes the policy and the issue stays open, idle, until a swap or until it leaves the list). It answers once per new issue and names no skill. |
 | **T2** the spec | `spec.md` is a plain file: `story`'s `spec` is `make: spec.md` (was `files: [spec.md]`). |
 
 ### The shape
