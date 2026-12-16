@@ -5,7 +5,7 @@ compares its normalised outputs with expected files **written by hand from docs/
 expected files. `FLAIWHEEL_GOLDEN_ACTUAL=<dir> bun test test/golden` dumps each scenario's actual outputs (and
 `names.json`, real id → normalised name) to `<dir>/<NN-name>/` for reading.
 
-All 19 scenarios match their paper today, with no tolerated line; `known-differences.md` files hold notes and the
+All 23 scenarios match their paper today, with no tolerated line; `known-differences.md` files hold notes and the
 `## facts` each scenario asserts.
 
 **A golden file is accepted only after a person has read it**. An expected file is transcribed from the
@@ -17,7 +17,7 @@ differences), `golden.test.ts` (one test per scenario dir); the pure comparison 
 
 ## A scenario directory
 
-The directory is named `<NN>-<name>` after the GOLDENS.md scenario (`01-story-happy` … `19-story-ci`).
+The directory is named `<NN>-<name>` after the GOLDENS.md scenario (`01-story-happy` … `23-policy-label-mistakes`).
 
 | File | |
 |---|---|
@@ -59,7 +59,7 @@ the caller. The home is found from the cwd; a run's env doesn't name it (its `fl
   "files":    { "notes.txt": "…" },                                        // optional: more files in C0
   "issues":   { "1": { "title": "Add ok file", "labels": ["flaiwheel"], "assignee": "you", "body": "…" } },
                                                     // optional: replaces the default issue #1 (title "Add ok file",
-                                                    // labels [flaiwheel], assignee you, body "Please add ok.txt.");
+                                                    // labels [flaiwheel, policy:story], assignee you, body "Please add ok.txt.");
                                                     // labels default to [], assignee to null, body to ""
   "steps": [ … ]
 }
@@ -75,6 +75,7 @@ Steps, played in order:
 | `{"tick": 1, "fault": "open-pr.after_effect"}` | the tick with `FLAIWHEEL_FAULT` | `$ FLAIWHEEL_FAULT=open-pr.after_effect flaiwheel tick` + output + `[exit 137]` |
 | `{"owner": ["approve", "issue-1", "spec-approved"]}` | an owner command (any CLI args: `status`, `journal`, `policy explain …`, `policy copy …`, `policy check`, `policy migrate …`, `reject … --note "…"`) | `$ flaiwheel <args>` (an arg with spaces in `"…"`) + output |
 | `{"world": ["merge", "1"], "label": "merge PR 1"}` | `flaiwheel world <args>` (`merge <pr>`, `comment <pr> <text>`, `resolve <pr> <comment>`, `ci <pr> <name> pending\|passed\|failed`, `push-base <file> <content>`) | `$ world: <label>` (default: the args joined by spaces); its output is shown only on a non-zero exit |
+| `{"issue": 1, "labels": ["flaiwheel", "policy:hotfix"]}` · `{"issue": 1, "assignee": null}` | sets the local tracker issue's labels, or its assignee (`null`: none), in its file | `$ issue: #1 labels flaiwheel, policy:hotfix` · `$ issue: #1 assignee none` |
 | `{"edit": {"path": ".flaiwheel/policies/story.yaml", "content": "…"}}` | writes the file in the home's checkout (uncommitted) | none |
 | `{"advance": "4d"}` | moves the clock: from now on every command gets `FLAIWHEEL_NOW` = real now + the total advanced (`s m h d`) | none |
 | `{"snapshot": "waiting.md", "as": "waiting-1.md"}` | the state's `waiting.md` now, normalised, is compared with expected file `waiting-1.md` | none |

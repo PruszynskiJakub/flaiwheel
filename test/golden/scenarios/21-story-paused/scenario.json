@@ -1,0 +1,26 @@
+{
+  "description": "GOLDENS.md scenario 21, story-paused: unassigned while waiting for an approval: idle, no escalation; assigned again, the wait clock starts again.",
+  "steps": [
+    {"tick": 1},
+    {"fact": "waiting-md", "contains": ["spec-approved"], "note": "waiting.md lists spec-approved before the pause"},
+    {"issue": 1, "assignee": null},
+    {"tick": 1},
+    {"fact": "waiting-md", "lacks": ["spec-approved"], "note": "waiting.md doesn't list spec-approved while the issue is idle"},
+    {"advance": "4d"},
+    {"tick": 1},
+    {"fact": "journal", "kind": "escalated", "count": 0, "note": "nothing escalates while the issue is idle"},
+    {"fact": "waiting-md", "lacks": ["spec-approved"], "note": "still not listed while idle"},
+    {"owner": ["status", "issue-1"]},
+    {"issue": 1, "assignee": "you"},
+    {"tick": 1},
+    {"fact": "waiting-md", "contains": ["spec-approved"], "note": "waiting.md lists spec-approved again after issue-1:10"},
+    {"fact": "journal", "kind": "run.planned", "count": 1, "note": "no run is planned between issue-1:9 and issue-1:10"},
+    {"advance": "2d"},
+    {"tick": 1},
+    {"fact": "journal", "kind": "escalated", "count": 0, "note": "the return at issue-1:10 starts the 3-day wait clock again"},
+    {"owner": ["approve", "issue-1", "spec-approved"]},
+    {"tick": 1},
+    {"fact": "journal", "kind": "escalated", "count": 0, "note": "no escalated entry in the journal"},
+    {"fact": "runs", "goals": ["spec", "code"], "note": "spec, then code once approved"}
+  ]
+}

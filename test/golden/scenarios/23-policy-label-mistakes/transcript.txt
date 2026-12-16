@@ -1,0 +1,16 @@
+$ flaiwheel tick
+issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, policy:hotfix, assignee you)
+issue-2:1 world observed issue #2 (labels flaiwheel, policy:stroy, assignee you)
+issue-3:1 world observed issue #3 (labels flaiwheel, assignee you)
+
+$ flaiwheel status
+issue-1  -  idle (two policy labels: policy:story, policy:hotfix)
+issue-2  -  idle (policy:stroy: no such policy)
+issue-3  -  idle (no policy label)
+
+$ issue: #1 labels flaiwheel, policy:hotfix
+
+$ flaiwheel tick
+issue-1:2 world observed issue #1 (labels flaiwheel, policy:hotfix, assignee you)
+issue-1:3 runtime issue.started hotfix "Two" (issue #1, 10 goals pinned)
+…

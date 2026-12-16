@@ -28,7 +28,7 @@ done: merged · limits: rework 2, time 60m, wait 3d
 wakes: tracker issue, base main, branch story/<issue>, forge PR comments, forge PR merged
 
 $ flaiwheel tick
-issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
+issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, assignee you)
 issue-1:2 runtime issue.started story "Add ok file" (issue #1, 13 goals pinned)
 …  as story-happy
 issue-1:8 runtime waiting spec-approved for owner · spec H1

@@ -1,0 +1,21 @@
+{
+  "description": "GOLDENS.md scenario 22, story-swapped-to-hotfix: a swap at an open escalation answers it; evidence kept by goal name; the rework count starts again.",
+  "policies": {"story.yaml": {"copy": "story", "replace": {"limits: { rework: 2, time: 60m, wait: 3d }": "limits: { rework: 1, time: 60m, wait: 3d }"}}},
+  "steps": [
+    {"tick": 1},
+    {"owner": ["approve", "issue-1", "spec-approved"]},
+    {"tick": 4},
+    {"fact": "waiting-md", "contains": ["escalation"], "note": "waiting.md names the escalation before the swap"},
+    {"issue": 1, "labels": ["flaiwheel", "policy:hotfix"]},
+    {"tick": 1},
+    {"fact": "waiting-md", "lacks": ["escalation", "spec-approved"], "note": "the swap answered the escalation; nothing about spec is asked"},
+    {"tick": 1},
+    {"owner": ["status", "issue-1"]},
+    {"fact": "journal", "kind": "decided", "count": 1, "note": "the swap writes no decided entry for the escalation: the one decided is spec-approved's"},
+    {"fact": "journal", "kind": "escalated", "count": 1, "note": "the rework count starts again at the swap: no second escalation"},
+    {"fact": "journal", "kind": "policy.swapped", "count": 1, "note": "one swap, story to hotfix"},
+    {"fact": "journal", "kind": "waiting", "count": 2, "note": "nothing new is asked after the swap: spec-approved and the escalation only"},
+    {"fact": "runs", "goals": ["spec", "code", "review", "code", "review", "code", "review"], "note": "spec is not redone; code and review run once more after the swap"},
+    {"fact": "journal", "kind": "finding.resolved", "count": 1, "note": "the third review resolves F1"}
+  ]
+}

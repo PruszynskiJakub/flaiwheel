@@ -43,6 +43,8 @@ Status: readings taken by the build where a ruling left a detail open (the simpl
 | A policy label mistake is listed under "Waiting for you" as `<issue> two policy labels: keep one` or `<issue> policy:<x> is no policy: <the policies, sorted>`, dated by its `observed issue`, with no command; a started issue too. An unassigned issue's reason comes first, so it isn't listed | GOLDENS 23's assertions |
 | `status` shows a started idle issue as `idle (<reason>)`, in the list and in `status <issue>`'s header; `status --json` gains `idle`. An `observed issue` line says `no assignee` when there is none | GOLDENS 21 |
 | `history.md` says a run stopped by a swap `stopped: the issue's policy was swapped` | as for `idle` and `closed` |
+| `status <issue>` aligns its state column at the longest row name shown (the graph's goals, and `notes`, `escalation`, `question` when shown) plus two spaces, with no minimum | GOLDENS 20's triage rows (`answer   ✓`); story's columns are unchanged |
+| The golden runner's `issue:` step rewrites the local issue file's labels or assignee and prints `$ issue: #<n> labels a, b` or `$ issue: #<n> assignee <login\|none>`, with no output | the paper's step line, as `world:` prints its own |
 
 ## Lessons from live runs
 

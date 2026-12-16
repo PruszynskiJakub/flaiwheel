@@ -1,0 +1,33 @@
+…  as story-rework-limit-escalation, up to
+issue-1:31 runtime escalated rework limit 1 reached: review failed (F1 open)
+issue-1:32 runtime waiting escalation for owner
+
+$ issue: #1 labels flaiwheel, policy:hotfix
+
+$ flaiwheel tick
+issue-1:33 world observed issue #1 (labels flaiwheel, policy:hotfix, assignee you)
+issue-1:34 runtime policy.swapped story to hotfix (10 goals pinned) · answers the escalation
+issue-1:35 runtime run.planned issue-1-r6 code from review: failed (F1 open), rework 1 of 1
+issue-1:36 runtime run.started issue-1-r6 code by coder (scripted, worktree at T2)
+…
+issue-1:41 runtime run.planned issue-1-r7 review: due, stale (code changed: D2 → D3)
+
+$ flaiwheel tick
+issue-1:42 runtime run.started issue-1-r7 review by reviewer (scripted, copy at T3)
+…
+issue-1:45 runtime evidence review ok · diff D3, 0 open findings (issue-1-r7)
+issue-1:46 runtime run.planned issue-1-r8 description: due, never produced
+
+$ flaiwheel status issue-1
+hotfix issue-1  "Add ok file"  rework 1 of 1
+
+  code            ✓ coder issue-1-r6 · D3 T3 · rework 1 of 1
+  tests           ✓ tests at T3
+  review          ✓ reviewer issue-1-r7 · D3 · 0 open findings
+  description     ▶ writer issue-1-r8 planned: due, never produced
+  pr              ○ requires description
+  up-to-date      ○ requires pr
+  comments        ○ requires pr
+  ready-approved  ○ requires pr
+  ready           ○ requires ready-approved, up-to-date, comments
+  merged          ○ requires ready

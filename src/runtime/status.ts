@@ -222,21 +222,21 @@ export function renderStatus(rt: Runtime, issue: string, opts: { forAgent?: bool
   const differs = h.closed || opts.forAgent ? undefined : pinDiffLine(rt, issue, graph);
   if (differs) out.push(`  ${differs}`);
   out.push("");
-  const w = Math.max(16, ...graph.goals.map((g) => g.name.length + 2));
   const states = goalStates(entries, graph);
+  const notes = ownerApprovalWaits(states) ? openFindings(h).filter((f) => !f.data.blocking).map((f) => f.data.fid) : [];
+  const esc = openEscalation(h);
+  const q = openQuestion(h);
+  const rowNames = [...graph.goals.map((g) => g.name), ...(notes.length > 0 ? ["notes"] : []), ...(esc ? ["escalation"] : []), ...(q ? ["question"] : [])];
+  const w = Math.max(...rowNames.map((n) => n.length)) + 2;
   for (const [name, s] of states) {
     out.push(`  ${name.padEnd(w)}${goalDetail(rt, issue, entries, h, graph, s)}`);
-    // a goal's description, for people: the row under it, at the state column (SPEC §11)
     if (s.goal.description !== undefined) out.push(`  ${"".padEnd(w)}${s.goal.description}`);
   }
-  const notes = ownerApprovalWaits(states) ? openFindings(h).filter((f) => !f.data.blocking).map((f) => f.data.fid) : [];
   if (notes.length > 0) out.push(`  ${"notes".padEnd(w)}${notesText(notes)} (${notes.join(", ")}): read ${findingsPath(rt, h) ?? `flaiwheel journal ${issue}`}`);
-  const esc = openEscalation(h);
   if (esc) {
     const reason = esc.data.reason.split(": ")[0];
     out.push(`  ${"escalation".padEnd(w)}⏸ waiting for you: ${reason} -> flaiwheel approve|reject ${issue} escalation`);
   }
-  const q = openQuestion(h);
   if (q) out.push(`  ${"question".padEnd(w)}⏸ ${q.run} asks ${JSON.stringify(q.question)} -> flaiwheel answer ${issue} <text>`);
   return (opts.forAgent ? out.map((l) => l.replace(/ -> flaiwheel .*$/, "")) : out).join("\n");
 }

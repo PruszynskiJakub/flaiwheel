@@ -1,0 +1,20 @@
+{
+  "description": "GOLDENS.md scenario 23, policy-label-mistakes: two policy labels, a name that is no policy, no policy label: idle, the first two in waiting.md.",
+  "issues": {
+    "1": {"title": "Two", "labels": ["flaiwheel", "policy:story", "policy:hotfix"], "assignee": "you", "body": "Please add ok.txt."},
+    "2": {"title": "Typo", "labels": ["flaiwheel", "policy:stroy"], "assignee": "you", "body": "Please add ok.txt."},
+    "3": {"title": "None", "labels": ["flaiwheel"], "assignee": "you", "body": "Please add ok.txt."}
+  },
+  "steps": [
+    {"tick": 1},
+    {"fact": "waiting-md", "contains": ["# Waiting for you\n", "- issue-1 two policy labels: keep one", "- issue-2 policy:stroy is no policy: hotfix, story, triage"], "lacks": ["issue-3"], "note": "after the first tick, waiting.md lists issue-1 and issue-2 under the owner's section, not issue-3"},
+    {"owner": ["status"]},
+    {"issue": 1, "labels": ["flaiwheel", "policy:hotfix"]},
+    {"tick": 1},
+    {"fact": "waiting-md", "contains": ["- issue-2 policy:stroy is no policy: hotfix, story, triage"], "lacks": ["issue-1 two policy labels", "issue-3"], "note": "after the second, only issue-2's mistake"},
+    {"fact": "journal", "issue": "issue-2", "kind": "run.planned", "count": 0, "note": "no run is planned for issue #2"},
+    {"fact": "journal", "issue": "issue-3", "kind": "run.planned", "count": 0, "note": "no run is planned for issue #3"},
+    {"fact": "journal", "issue": "issue-2", "kind": "issue.started", "count": 0, "note": "issue #2 never started"},
+    {"fact": "journal", "issue": "issue-3", "kind": "issue.started", "count": 0, "note": "issue #3 never started"}
+  ]
+}

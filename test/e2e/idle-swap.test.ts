@@ -110,7 +110,12 @@ describe("swap", () => {
     });
     expect(entryLines(w.tick()).at(-1)).toBe("issue-1:8 runtime action.finished comment issue-1/comment/1 ok · 1 comment");
     expect(w.tick()).toEqual(["nothing to do"]);
-    expect(w.ok(["status", "issue-1"])[0]).toBe('triage issue-1  "Add ok file"  finished comment · idle');
+    expect(w.ok(["status", "issue-1"]).slice(0, 4)).toEqual([
+      'triage issue-1  "Add ok file"  finished comment · idle',
+      "",
+      expect.stringMatching(/^  answer   ✓ writer issue-1-r1 · text [0-9a-f]{64}$/),
+      "  comment  ✓ 1 comment",
+    ]);
 
     relabel(w, 1, { labels: ["flaiwheel", "policy:story"] });
     const t = entryLines(w.tick());

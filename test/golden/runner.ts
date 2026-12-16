@@ -63,6 +63,8 @@ const Step = z.union([
   z.strictObject({ edit: z.strictObject({ path: z.string().min(1), content: PolicyFile }) }),
   z.strictObject({ advance: z.string().regex(/^[1-9][0-9]*[smhd]$/) }),
   z.strictObject({ snapshot: z.literal("waiting.md"), as: z.string().min(1) }),
+  z.strictObject({ issue: z.number().int().min(1), labels: z.array(z.string()) }),
+  z.strictObject({ issue: z.number().int().min(1), assignee: z.string().nullable() }),
   z.strictObject({
     fact: z.enum(["waiting-md", "prs", "runs", "ended", "journal", "path", "issue", "remote"]),
     goal: z.string().optional(),
@@ -104,13 +106,13 @@ export const Scenario = z.strictObject({
   policies: z.record(z.string(), PolicyFile).optional(),
   /** `.flaiwheel/repo.yaml` content (default: owner you, checks tests: sh test.sh, scripted executors) */
   repo: z.string().optional(),
-  /** tracker issues by number (default: #1 "Add ok file", labelled flaiwheel, assigned to you) */
+  /** tracker issues by number (default: #1 "Add ok file", labelled flaiwheel and policy:story, assigned to you) */
   issues: z.record(z.string().regex(/^[1-9][0-9]*$/), Issue).optional(),
   steps: z.array(Step).min(1),
 });
 export type Scenario = z.infer<typeof Scenario>;
 
-export const DEFAULT_ISSUES = { "1": { title: "Add ok file", labels: ["flaiwheel"], assignee: "you", body: "Please add ok.txt." } };
+export const DEFAULT_ISSUES = { "1": { title: "Add ok file", labels: ["flaiwheel", "policy:story"], assignee: "you", body: "Please add ok.txt." } };
 
 export interface GoldenResult {
   name: string;
@@ -224,6 +226,15 @@ export function runScenario(dir: string): GoldenResult {
       write(join(repo, step.edit.path), policyText(step.edit.content));
     } else if ("advance" in step) {
       offset += Number(step.advance.slice(0, -1)) * UNIT[step.advance.slice(-1)]!;
+    } else if ("issue" in step && !("fact" in step)) {
+      const { number: _, ...was } = tracker.get(step.issue);
+      if ("labels" in step) {
+        tracker.write(step.issue, { ...was, labels: step.labels });
+        blocks.push(`$ issue: #${step.issue} labels ${step.labels.join(", ")}`);
+      } else {
+        tracker.write(step.issue, { ...was, assignee: step.assignee });
+        blocks.push(`$ issue: #${step.issue} assignee ${step.assignee ?? "none"}`);
+      }
     } else if ("snapshot" in step) {
       outFiles[step.as] = norm.text(waitingMd());
     } else {

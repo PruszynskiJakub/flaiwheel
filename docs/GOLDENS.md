@@ -1236,9 +1236,9 @@ Assertions: no `escalated` entry in the journal: nothing escalates while the iss
 
 ### 22. story-swapped-to-hotfix
 
-As story-rework-limit-escalation (scenario 4: a home copy of `story` with `rework: 1`; the second review leaves F1 open). `agents.json` adds a third `code` script, as the second, and a third `review` script, whose `findings.json` resolves F1.
+As story-rework-limit-escalation (scenario 4: a home copy of `story` with `rework: 1`; the second review leaves F1 open). `agents.json` adds a third `code` script, as the second but writing `NEWLINE.md` as `ok.txt must end with a newline, and does.` and a newline and committing "fix F1 again" (the same text would commit nothing), and a third `review` script, whose `findings.json` resolves F1.
 
-Steps: as story-rework-limit-escalation up to `waiting escalation for owner` · `issue: #1 labels flaiwheel, policy:hotfix` · tick · `owner: status issue-1`
+Steps: as story-rework-limit-escalation up to `waiting escalation for owner` · `issue: #1 labels flaiwheel, policy:hotfix` · tick ×2 · `owner: status issue-1`
 
 ```
 …  as story-rework-limit-escalation, up to
@@ -1253,11 +1253,30 @@ issue-1:34 runtime policy.swapped story to hotfix (10 goals pinned) · answers t
 issue-1:35 runtime run.planned issue-1-r6 code from review: failed (F1 open), rework 1 of 1
 issue-1:36 runtime run.started issue-1-r6 code by coder (scripted, worktree at T2)
 …
-issue-1:41 runtime evidence review ok · diff D3, 0 open findings (issue-1-r7)
+issue-1:41 runtime run.planned issue-1-r7 review: due, stale (code changed: D2 → D3)
+
+$ flaiwheel tick
+issue-1:42 runtime run.started issue-1-r7 review by reviewer (scripted, copy at T3)
 …
+issue-1:45 runtime evidence review ok · diff D3, 0 open findings (issue-1-r7)
+issue-1:46 runtime run.planned issue-1-r8 description: due, never produced
+
+$ flaiwheel status issue-1
+hotfix issue-1  "Add ok file"  rework 1 of 1
+
+  code            ✓ coder issue-1-r6 · D3 T3 · rework 1 of 1
+  tests           ✓ tests at T3
+  review          ✓ reviewer issue-1-r7 · D3 · 0 open findings
+  description     ▶ writer issue-1-r8 planned: due, never produced
+  pr              ○ requires description
+  up-to-date      ○ requires pr
+  comments        ○ requires pr
+  ready-approved  ○ requires pr
+  ready           ○ requires ready-approved, up-to-date, comments
+  merged          ○ requires ready
 ```
 
-Assertions: the swap writes no `decided` entry for the escalation, and `status` no longer shows it; `spec` and `spec-approved` are not in hotfix's graph and nothing about them is redone or asked; `tests` and `review` keep their evidence by goal name until the new code makes it stale; the rework count starts again at the swap (`rework 1 of 1`, not a second escalation).
+Assertions: the swap writes no `decided` entry for the escalation, and `status` no longer shows it; `spec` and `spec-approved` are not in hotfix's graph and nothing about them is redone or asked; `tests` and `review` keep their evidence by goal name until the new code makes it stale (review is planned `stale`, not `never produced`); the rework count starts again at the swap (`rework 1 of 1`, not a second escalation).
 
 ---
 
