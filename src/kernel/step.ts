@@ -12,14 +12,14 @@ import {
   atMs,
   escalatedFor,
   escalationState,
-  isIdle,
+  issueRuns,
   last,
   lastApprovedEscalation,
   latestObserved,
   leftTheList,
   questions,
   readHistory,
-  resetPoint,
+  countsStartAgainAt,
   reworkCount,
   runPhase,
   type History,
@@ -165,9 +165,9 @@ function recordActions(a: Analysis): Move[] {
   return out;
 }
 
-/** Crashes in a row for a goal, not counting those before the reset point. */
+/** Crashes in a row for a goal, counted from where the counts start again. */
 function crashesInARow(h: History, goal: string): number {
-  const from = resetPoint(h)?.seq ?? 0;
+  const from = countsStartAgainAt(h)?.seq ?? 0;
   let n = 0;
   for (let i = h.runs.length - 1; i >= 0; i--) {
     const r = h.runs[i]!;
@@ -243,7 +243,7 @@ function fixedEscalation(a: Analysis, now: number): Move | undefined {
   }
 
   if (limits.wait !== undefined) {
-    const reset = resetPoint(h);
+    const reset = countsStartAgainAt(h);
     for (const g of a.graph.goals) {
       const s = a.states.get(g.name)!;
       if (s.producing?.kind !== "wait") continue;
@@ -451,6 +451,12 @@ export function finishedPolicy(entries: readonly Entry[], graph: FlatGraph): str
   return finishedBy(analyze(readHistory(entries), graph));
 }
 
+/** Whether the open started issue is idle: it doesn't run by its labels and assignee, or its policy finished. */
+export function isIdle(h: History): boolean {
+  if (h.closed || !h.started || !h.pinned) return false;
+  return !issueRuns(h) || finishedPolicy(h.entries, h.pinned) !== undefined;
+}
+
 /** `step(entries, graph, now) → moves`. */
 export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Move[] {
   const h = readHistory(entries);
@@ -476,7 +482,7 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Mov
   if (esc.kind === "rejected") return [{ kind: "close", reason: "abandoned" }];
 
   // idle (unassigned, or without the one label naming its policy): nothing is planned and nothing escalates
-  if (isIdle(h)) {
+  if (!issueRuns(h)) {
     const r = activeRun(h);
     return r && runPhase(r) === "live" ? [{ kind: "stop_run", run: r.run }] : [];
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { effectiveRedoWhen, lookupPolicy, matchPolicy, renderCheck, renderMatch } from "../../src/loader/index.ts";
+import { effectiveRedoWhen, matchLabels, matchPolicy, renderCheck, renderMatch } from "../../src/loader/index.ts";
 import { FlatGraph, validateEntry } from "../../src/schema/index.ts";
 import { builtinText, codes, editedCopy, goalNames, graphOf, HOME_STORY_MIGRATIONS, load, REPO } from "../helpers/load.ts";
 
@@ -480,19 +480,19 @@ describe("the policy label", () => {
   const POLICIES = ["story", "hotfix", "triage"];
 
   test("an issue assigned to the owner with one policy label runs that policy", () => {
-    expect(lookupPolicy(issue(["flaiwheel", "policy:hotfix"]), "you", POLICIES)).toEqual({ runs: "hotfix" });
-    expect(lookupPolicy(issue(["bug", "policy:triage", "flaiwheel"]), "you", POLICIES)).toEqual({ runs: "triage" });
+    expect(matchLabels(issue(["flaiwheel", "policy:hotfix"]), "you", POLICIES)).toEqual({ runs: "hotfix" });
+    expect(matchLabels(issue(["bug", "policy:triage", "flaiwheel"]), "you", POLICIES)).toEqual({ runs: "triage" });
   });
 
   test("else it is idle, and says why", () => {
-    expect(lookupPolicy(issue(["flaiwheel", "policy:story"], "someone-else"), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
-    expect(lookupPolicy(issue(["flaiwheel", "policy:story"], null), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
-    expect(lookupPolicy(issue(["flaiwheel"]), "you", POLICIES)).toEqual({ idle: "no policy label" });
-    expect(lookupPolicy(issue(["flaiwheel", "policy:story", "policy:hotfix"]), "you", POLICIES)).toEqual({
+    expect(matchLabels(issue(["flaiwheel", "policy:story"], "someone-else"), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
+    expect(matchLabels(issue(["flaiwheel", "policy:story"], null), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
+    expect(matchLabels(issue(["flaiwheel"]), "you", POLICIES)).toEqual({ idle: "no policy label" });
+    expect(matchLabels(issue(["flaiwheel", "policy:story", "policy:hotfix"]), "you", POLICIES)).toEqual({
       idle: "two policy labels: policy:story, policy:hotfix",
       fix: "two policy labels: keep one",
     });
-    expect(lookupPolicy(issue(["flaiwheel", "policy:stroy"]), "you", POLICIES)).toEqual({
+    expect(matchLabels(issue(["flaiwheel", "policy:stroy"]), "you", POLICIES)).toEqual({
       idle: "policy:stroy: no such policy",
       fix: "policy:stroy is no policy: hotfix, story, triage",
     });

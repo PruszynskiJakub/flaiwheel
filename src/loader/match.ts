@@ -5,7 +5,7 @@
 import { POLICY_LABEL_PREFIX, VISIBLE_LABEL } from "../schema/index.ts";
 import type { LoadResult } from "./types.ts";
 
-/** What the lookup sees of a tracker issue. */
+/** What a policy match sees of a tracker issue. */
 export interface ListedIssue {
   number: number;
   title: string;
@@ -14,7 +14,7 @@ export interface ListedIssue {
 }
 
 /** `fix`: a policy label mistake the owner puts right, as the waiting list names it. */
-export type PolicyLookup = { runs: string } | { idle: string; fix?: string };
+export type PolicyMatch = { runs: string } | { idle: string; fix?: string };
 
 /** The issue's policy labels, in the order the tracker gives its labels. */
 export function policyLabels(labels: readonly string[]): string[] {
@@ -22,7 +22,7 @@ export function policyLabels(labels: readonly string[]): string[] {
 }
 
 /** `policies`: the names of the policies loaded with a graph. */
-export function lookupPolicy(issue: Pick<ListedIssue, "labels" | "assignee">, owner: string, policies: readonly string[]): PolicyLookup {
+export function matchLabels(issue: Pick<ListedIssue, "labels" | "assignee">, owner: string, policies: readonly string[]): PolicyMatch {
   if (issue.assignee !== owner) return { idle: `not assigned to ${owner}` };
   const labels = policyLabels(issue.labels);
   if (labels.length === 0) return { idle: "no policy label" };
@@ -32,16 +32,16 @@ export function lookupPolicy(issue: Pick<ListedIssue, "labels" | "assignee">, ow
   return { runs: name };
 }
 
-/** The policies a lookup may name: those loaded with a graph. */
+/** The policies a match may name: those loaded with a graph. */
 export function runnablePolicies(result: LoadResult): string[] {
   return result.policies.filter((p) => !p.refused && p.graph).map((p) => p.name);
 }
 
-export function matchPolicy(result: LoadResult, issue: ListedIssue, owner: string): PolicyLookup {
-  return lookupPolicy(issue, owner, runnablePolicies(result));
+export function matchPolicy(result: LoadResult, issue: ListedIssue, owner: string): PolicyMatch {
+  return matchLabels(issue, owner, runnablePolicies(result));
 }
 
-export function renderMatch(r: PolicyLookup, issue: ListedIssue): string {
+export function renderMatch(r: PolicyMatch, issue: ListedIssue): string {
   const labels = issue.labels.length > 0 ? `labels ${issue.labels.join(", ")}` : "no labels";
   const head = `issue #${issue.number} "${issue.title}" (${labels}, assignee ${issue.assignee ?? "nobody"})`;
   const verdict = !issue.labels.includes(VISIBLE_LABEL)

@@ -3,11 +3,12 @@
  * mid-story and mid-run, and the policy label mistakes the waiting list names.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ScriptStep } from "../../src/adapters/harness-scripted.ts";
 import { LocalTracker } from "../../src/adapters/tracker-local.ts";
 import { CliWorld, entryLines, HAPPY } from "../helpers/cli-world.ts";
+import { editedCopy } from "../helpers/load.ts";
 
 let w: CliWorld | undefined;
 afterEach(() => {
@@ -16,6 +17,9 @@ afterEach(() => {
 });
 
 const DAY = 86_400_000;
+
+/** The spec run kills the tick that launched it and stays alive: at the next tick its run is still live. */
+const KILL_TICK: ScriptStep[] = [{ sh: "kill -9 $(ps -o ppid= -p $PPID)" }, { sleep: 30_000 }];
 
 /** A person changes issue `n` on the tracker. */
 function relabel(world: CliWorld, n: number, change: { labels?: string[]; assignee?: string | null }): void {
@@ -99,6 +103,46 @@ describe("idle", () => {
     expect(w.waitingMd()).toContain("issue-1 spec-approved");
     expect(w.waitingMd()).not.toContain("keep one");
   }, 90_000);
+
+  test("an idle issue that never started and leaves the list: observed left the list, gone from status and waiting.md", () => {
+    w = new CliWorld({ issues: { 1: { title: "Two", labels: ["flaiwheel", "policy:story", "policy:hotfix"], assignee: "you" } }, agents: HAPPY });
+    w.tick();
+    expect(w.waitingMd()).toContain("- issue-1 two policy labels: keep one");
+    new LocalTracker(join(w.repo, "issues")).close(1);
+    expect(entryLines(w.tick())).toEqual(["issue-1:2 world observed issue #1 (left the list)"]);
+    expect(w.ok(["status"])).toEqual(["no issues"]);
+    expect(w.waitingMd()).toBe("");
+    expect(w.kinds()).toEqual(["observed", "observed"]);
+  }, 90_000);
+
+  test("unassigned while a run is live: run.stopped idle, its copy dropped; assigned again, a new run is planned", () => {
+    w = new CliWorld({ agents: { ...HAPPY, spec: [KILL_TICK] } });
+    expect(w.run(["tick"]).code).not.toBe(0);
+    expect(w.kinds().at(-1)).toBe("run.started");
+    relabel(w, 1, { assignee: null });
+    expect(entryLines(w.tick())).toEqual([
+      "issue-1:6 world observed issue #1 (labels flaiwheel, policy:story, no assignee)",
+      "issue-1:7 runtime run.stopped issue-1-r1 idle",
+    ]);
+    expect(existsSync(join(w.state, "copies", "issue-1-r1"))).toBe(false);
+    expect(w.ok(["status"])).toEqual(["issue-1  story  idle (not assigned to you)"]);
+    relabel(w, 1, { assignee: "you" });
+    const t = entryLines(w.tick());
+    expect(t[0]).toBe("issue-1:8 world observed issue #1 (labels flaiwheel, policy:story, assignee you)");
+    expect(t.some((l) => / run.planned issue-1-r2 spec: /.test(l))).toBe(true);
+    expect(w.kinds()).not.toContain("escalated");
+  }, 90_000);
+});
+
+describe("withdrawn", () => {
+  test("a started issue, not finished, whose flaiwheel label is removed leaves the list and closes withdrawn", () => {
+    w = new CliWorld({ agents: HAPPY });
+    expect(entryLines(w.tick()).at(-1)).toMatch(/^issue-1:8 runtime waiting spec-approved for owner/);
+    relabel(w, 1, { labels: ["policy:story"] });
+    expect(entryLines(w.tick())).toEqual(["issue-1:9 world observed issue #1 (left the list)", "issue-1:10 runtime issue.closed withdrawn"]);
+    expect(w.ok(["status"])).toEqual(["issue-1  story  closed withdrawn"]);
+    expect(w.waitingMd()).toBe("");
+  }, 90_000);
 });
 
 describe("swap", () => {
@@ -134,9 +178,7 @@ describe("swap", () => {
   }, 90_000);
 
   test("a swap mid-run: the live run stops first (run.stopped swap), then the new graph is pinned", () => {
-    // the spec run kills the tick that launched it and stays alive: at the next tick its run is still live
-    const killTick: ScriptStep[] = [{ sh: "kill -9 $(ps -o ppid= -p $PPID)" }, { sleep: 30_000 }];
-    w = new CliWorld({ agents: { ...HAPPY, spec: [killTick] } });
+    w = new CliWorld({ agents: { ...HAPPY, spec: [KILL_TICK] } });
     expect(w.run(["tick"]).code).not.toBe(0);
     expect(w.kinds().at(-1)).toBe("run.started");
     relabel(w, 1, { labels: ["flaiwheel", "policy:hotfix"] });
@@ -165,5 +207,21 @@ describe("swap", () => {
     expect(w.kinds()).not.toContain("decided");
     expect(w.ok(["status", "issue-1"]).some((l) => l.includes("escalation"))).toBe(false);
     expect(w.kinds().filter((k) => k === "escalated")).toHaveLength(1);
+  }, 90_000);
+
+  test("a swap is made while another policy file is refused; a label naming the refused one is idle with why", () => {
+    w = new CliWorld({ agents: HAPPY });
+    w.tick();
+    mkdirSync(join(w.repo, ".flaiwheel", "policies"), { recursive: true });
+    writeFileSync(join(w.repo, ".flaiwheel", "policies", "triage.yaml"), editedCopy("triage", { goals: { nope: "{ run: lint }" } }));
+    relabel(w, 1, { labels: ["flaiwheel", "policy:hotfix"] });
+    expect(entryLines(w.tick()).slice(0, 2)).toEqual([
+      "issue-1:9 world observed issue #1 (labels flaiwheel, policy:hotfix, assignee you)",
+      "issue-1:10 runtime policy.swapped story to hotfix (10 goals pinned)",
+    ]);
+    relabel(w, 1, { labels: ["flaiwheel", "policy:triage"] });
+    w.tick();
+    expect(w.ok(["status"])).toEqual(["issue-1  hotfix  idle (policy:triage: no such policy)"]);
+    expect(w.waitingMd()).toContain("- issue-1 policy:triage is no policy: hotfix, story");
   }, 90_000);
 });

@@ -7,6 +7,7 @@ import { readHistory } from "./history.ts";
 
 export {
   step,
+  isIdle,
   finishedPolicy,
   deriveStates,
   goalStates,
@@ -38,9 +39,9 @@ export {
   escalationDecision,
   escalationState,
   lastApprovedEscalation,
-  resetPoint,
+  countsStartAgainAt,
   reworkCount,
-  isIdle,
+  issueRuns,
   runsUnder,
   runPhase,
   runStatus,

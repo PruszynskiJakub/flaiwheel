@@ -70,7 +70,7 @@ export const ENTRY_DATA = {
     setup: z.strictObject({ ok: z.boolean(), log: z.string().min(1), reason: z.string().min(1).optional() }).optional(),
   }),
   "run.crashed": z.strictObject({ run: RunId }),
-  /** `time`: past `limits.time`; `closed`: the issue closed while the run was live (rebuild-rulings R18); `idle`: the issue went idle (its policy finished). */
+  /** `time`: past `limits.time`; `closed`: the issue closed while the run was live (rebuild-rulings R18); `idle`: the issue went idle (unassigned, its policy label gone or its policy finished); `swap`: a person swapped its policy. */
   "run.stopped": z.strictObject({ run: RunId, reason: z.enum(["time", "closed", "idle", "swap"]) }),
   "run.cost": z.strictObject({ run: RunId, tokens: z.number().int().min(0) }),
   "action.requested": z.strictObject({

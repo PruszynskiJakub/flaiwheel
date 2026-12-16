@@ -20,6 +20,6 @@ export {
 export { requiresClosure } from "./work.ts";
 export { resolveExecutor, checkExecutors, type ResolvedExecutor, type ResolveResult, type ExecutorCode } from "./executors.ts";
 export { explainPolicy, type ExplainOptions, type ExplainResult } from "./explain.ts";
-export { lookupPolicy, matchPolicy, policyLabels, renderMatch, runnablePolicies, type ListedIssue, type PolicyLookup } from "./match.ts";
+export { matchLabels, matchPolicy, policyLabels, renderMatch, runnablePolicies, type ListedIssue, type PolicyMatch } from "./match.ts";
 export { renderCheck } from "./report.ts";
 export { parseRepo, parsePolicy } from "./parse.ts";

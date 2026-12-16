@@ -1445,7 +1445,7 @@ describe("idle: an open issue that can't run under its pinned policy", () => {
     expect(s.step()).toEqual([]);
     s.observeIssue(["flaiwheel", "policy:story"], "you");
     const back = s.entries.at(-1)!;
-    expect(readHistory(s.entries).resumed?.seq).toBe(back.seq);
+    expect(readHistory(s.entries).returnedFromIdle?.seq).toBe(back.seq);
     s.advance(2 * DAY);
     expect(s.step()).toEqual([]);
     s.advance(DAY + 1);

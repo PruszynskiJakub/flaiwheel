@@ -47,7 +47,7 @@ export interface History {
   pinned?: FlatGraph;
   swapped: EntryOf<"policy.swapped">[];
   /** The latest `observed issue` at which the started issue, idle before it, could run again. */
-  resumed?: EntryOf<"observed">;
+  returnedFromIdle?: EntryOf<"observed">;
   runs: RunInfo[];
   runById: Map<string, RunInfo>;
   evidence: Map<string, EntryOf<"evidence">[]>;
@@ -185,7 +185,7 @@ export function readHistory(entries: readonly Entry[]): History {
         if (e.data.name !== OBSERVED.issue) break;
         const wasIdle = idle;
         judge();
-        if (wasIdle && !idle) h.resumed = e;
+        if (wasIdle && !idle) h.returnedFromIdle = e;
         break;
       }
       case "escalated":
@@ -243,12 +243,12 @@ export function runsUnder(value: unknown, owner: string, policy: string): boolea
 }
 
 /**
- * Whether the started issue is idle by its latest `observed issue`: unassigned, or without the one policy label that
+ * Whether the started issue runs by its latest `observed issue`: assigned to the owner, with the one policy label that
  * names its pinned policy. A label naming another policy is a swap, which the runtime pins before the kernel steps.
  */
-export function isIdle(h: History): boolean {
+export function issueRuns(h: History): boolean {
   if (!h.started || !h.pinned) return false;
-  return !runsUnder(latestObserved(h, OBSERVED.issue)?.data.value, h.started.data.owner, h.pinned.policy);
+  return runsUnder(latestObserved(h, OBSERVED.issue)?.data.value, h.started.data.owner, h.pinned.policy);
 }
 
 /**
@@ -374,17 +374,17 @@ export function lastApprovedEscalation(h: History): EntryOf<"decided"> | undefin
  * Where the rework count and the wait clocks start again: the latest of the last approved escalation, the last swap
  * and the `observed issue` at which an idle issue could run again.
  */
-export function resetPoint(h: History): Entry | undefined {
-  const points = [lastApprovedEscalation(h), last(h.swapped), h.resumed].filter((e): e is NonNullable<typeof e> => e !== undefined);
+export function countsStartAgainAt(h: History): Entry | undefined {
+  const points = [lastApprovedEscalation(h), last(h.swapped), h.returnedFromIdle].filter((e): e is NonNullable<typeof e> => e !== undefined);
   return points.reduce<Entry | undefined>((a, b) => (a === undefined || b.seq > a.seq ? b : a), undefined);
 }
 
 /**
- * Runs planned with `rework: true` since the reset point. A run a rejected approval sent, a crash retry and a retry
+ * Runs planned with `rework: true` since the counts start again. A run a rejected approval sent, a crash retry and a retry
  * after an answer are planned with `rework: false`, so they don't count.
  */
 export function reworkCount(h: History): number {
-  const from = resetPoint(h)?.seq ?? 0;
+  const from = countsStartAgainAt(h)?.seq ?? 0;
   return h.runs.filter((r) => r.rework && r.planned.seq > from).length;
 }
 

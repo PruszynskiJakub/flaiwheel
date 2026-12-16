@@ -10,6 +10,7 @@ import {
   finishedPolicy,
   goalStates,
   isIdle,
+  leftTheList,
   openEscalation,
   openFindings,
   readHistory,
@@ -26,7 +27,7 @@ import { knownIssues, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { openNotesAt, versionsText, withOpenNotes } from "./summary.ts";
 import { notesText, openQuestion, ownerApprovalWaits } from "./waiting.ts";
-import { observedLookup } from "./world-reads.ts";
+import { observedMatch } from "./world-reads.ts";
 
 /** An issue's state in `status`'s list: closed, finished and idle, idle with why, or open. */
 function issueState(rt: Runtime, h: History): string {
@@ -39,17 +40,18 @@ function issueState(rt: Runtime, h: History): string {
 
 const finishedText = (goal: string) => `finished ${goal} · idle`;
 
-/** `idle (<reason>)`, the reason the policy lookup gives on the issue as last observed. */
+/** `idle (<reason>)`, the reason the policy match gives on the issue as last observed. */
 function idleText(rt: Runtime, h: History): string | undefined {
-  const m = observedLookup(rt.load, rt.config.owner, h);
+  const m = observedMatch(rt.load, rt.config.owner, h);
   if (!m) return undefined;
   return "idle" in m ? `idle (${m.idle})` : h.pinned ? "idle" : undefined;
 }
 
 export function renderIssues(rt: Runtime): string {
-  const rows = knownIssues(rt.paths).map((s) => {
+  const rows = knownIssues(rt.paths).flatMap((s) => {
     const h = readHistory(readJournal(rt.paths, s));
-    return [s, h.pinned?.policy ?? "-", issueState(rt, h)];
+    if (!h.started && leftTheList(h)) return [];
+    return [[s, h.pinned?.policy ?? "-", issueState(rt, h)]];
   });
   if (rows.length === 0) return "no issues";
   const w0 = Math.max(...rows.map((r) => r[0]!.length)) + 2;
@@ -263,7 +265,7 @@ export function statusJson(rt: Runtime, issue: string): unknown {
     ...(s.due ? { dueReason: dueText(s.due) } : {}),
   }));
   const finished = h.closed ? null : (finishedPolicy(entries, h.pinned) ?? null);
-  const idle = !h.closed && (finished !== null || isIdle(h));
+  const idle = isIdle(h);
   return { issue, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, finished, idle, goals };
 }
 
