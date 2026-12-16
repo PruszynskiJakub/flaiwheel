@@ -20,7 +20,7 @@ import {
 import { readJournal } from "../journal/index.ts";
 import type { Entry } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
-import { observedMatch, type IssueListing } from "./world-reads.ts";
+import { observedPolicy, type IssueListing } from "./world-reads.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { versionsText } from "./summary.ts";
 
@@ -75,7 +75,7 @@ export function waitingItems(issue: string, entries: readonly Entry[]): { owner:
 /** A visible issue left idle by its policy labels (two, or a name that is no policy): the fix the owner makes. */
 export function labelFix(rt: Runtime, issue: string, h: History): Item | undefined {
   if (issuePhase(h) === "closed") return undefined;
-  const m = observedMatch(rt.load, rt.config.owner, h);
+  const m = observedPolicy(rt.load, rt.config.owner, h);
   if (!m || !("idle" in m) || m.fix === undefined) return undefined;
   const seen = latestObserved(h, OBSERVED.issue)!;
   return { at: Date.parse(seen.at), seq: seen.seq, text: `${issue} ${m.fix}` };

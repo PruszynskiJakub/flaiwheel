@@ -18,7 +18,7 @@ import { runAlive, runTokens } from "../adapters/harness-claude.ts";
 import { GhError } from "../adapters/gh.ts";
 import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
-import { matchPolicy, type ListedIssue } from "../loader/index.ts";
+import { policyOf, type ListedIssue } from "../loader/index.ts";
 import {
   activeRun,
   goalStates,
@@ -50,7 +50,7 @@ import { cleanupClosed } from "./cleanup.ts";
 import { issueContext, knownIssues, type Runtime } from "./repo.ts";
 import {
   listIssues,
-  observedMatch,
+  observedPolicy,
   readBase,
   readBranchAt,
   readIssue,
@@ -261,7 +261,7 @@ export class Tick {
         loadNoted = true;
         continue;
       }
-      const m = matchPolicy(this.rt.load, l.issue, this.rt.config.owner);
+      const m = policyOf(this.rt.load, l.issue, this.rt.config.owner);
       const graph = "runs" in m ? this.rt.load.policies.find((p) => p.name === m.runs)?.graph : undefined;
       this.retrying(ctx, () => {
         this.observeListed(ctx, l.issue);
@@ -371,7 +371,7 @@ export class Tick {
   private swapGraph(ctx: IssueContext): FlatGraph | undefined {
     const h = readHistory(ctx.journal.entries);
     if (!h.pinned || issuePhase(h) !== "open") return undefined;
-    const m = observedMatch(this.rt.load, this.rt.config.owner, h);
+    const m = observedPolicy(this.rt.load, this.rt.config.owner, h);
     if (!m || !("runs" in m) || m.runs === h.pinned.policy) return undefined;
     return this.rt.load.policies.find((p) => p.name === m.runs)?.graph;
   }

@@ -27,7 +27,7 @@ import { knownIssues, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { openNotesAt, versionsText, withOpenNotes } from "./summary.ts";
 import { notesText, openQuestion, ownerApprovalWaits } from "./waiting.ts";
-import { observedMatch } from "./world-reads.ts";
+import { observedPolicy } from "./world-reads.ts";
 
 /** An issue's state in `status`'s list: closed, finished and idle, idle with why, or open. */
 function issueState(rt: Runtime, h: History): string {
@@ -42,7 +42,7 @@ const finishedText = (goal: string) => `finished ${goal} · idle`;
 
 /** `idle (<reason>)`, the reason the policy match gives on the issue as last observed. */
 function idleText(rt: Runtime, h: History): string | undefined {
-  const m = observedMatch(rt.load, rt.config.owner, h);
+  const m = observedPolicy(rt.load, rt.config.owner, h);
   if (!m) return undefined;
   return "idle" in m ? `idle (${m.idle})` : h.pinned ? "idle" : undefined;
 }

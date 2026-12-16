@@ -6,7 +6,7 @@
 import { latestObserved, OBSERVED, type History } from "../kernel/index.ts";
 import type { Entry, EntryOf } from "../schema/index.ts";
 import { canonical } from "../util/hash.ts";
-import { matchPolicy, type ListedIssue, type LoadResult, type PolicyMatch } from "../loader/index.ts";
+import { policyOf, type ListedIssue, type LoadResult, type PolicyOrIdle } from "../loader/index.ts";
 import { issueNumberOf, readBranchAt } from "../vocab/context.io.ts";
 import type { IssueContext, RepoContext } from "./context.ts";
 import type { Observation, WorldReader } from "./effects.ts";
@@ -62,9 +62,9 @@ export function recordObservation(ctx: IssueContext, obs: Observation | undefine
 }
 
 /** The policy match on the issue as last observed; undefined while no `observed issue` has its labels. */
-export function observedMatch(load: LoadResult, owner: string, h: History): PolicyMatch | undefined {
+export function observedPolicy(load: LoadResult, owner: string, h: History): PolicyOrIdle | undefined {
   const seen = latestObserved(h, OBSERVED.issue)?.data.value as { labels?: unknown; assignee?: unknown } | null | undefined;
   if (!seen || typeof seen !== "object" || !Array.isArray(seen.labels)) return undefined;
   const listed = { number: 0, title: "", labels: seen.labels.map(String), assignee: typeof seen.assignee === "string" ? seen.assignee : null };
-  return matchPolicy(load, listed, owner);
+  return policyOf(load, listed, owner);
 }

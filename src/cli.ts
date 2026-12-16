@@ -14,7 +14,7 @@ import { AGENT_COMMANDS, agentCommand, type AgentArgs } from "./runtime/agent.ts
 import { authorize, callerOf, type Caller } from "./runtime/authority.ts";
 import { readHistory } from "./kernel/index.ts";
 import { isIssueId } from "./schema/index.ts";
-import { explainPolicy, matchPolicy, renderCheck, renderMatch } from "./loader/index.ts";
+import { explainPolicy, policyOf, renderCheck, renderPolicyOf } from "./loader/index.ts";
 import { init } from "./runtime/init.ts";
 import { migrate } from "./runtime/migrate.ts";
 import { builtinDrift, policyCopy } from "./runtime/policy-copy.ts";
@@ -226,7 +226,7 @@ function policyCommand(rt: Runtime, p: Parsed): CommandResult {
       if (!read) return failed(`no issue #${n} in the tracker`);
       if (!read.ok) return failed(`issue #${n} is malformed: ${read.error}`);
       const issue = { number: n, title: read.issue.title, labels: read.issue.labels, assignee: read.issue.assignee };
-      return ok(renderMatch(matchPolicy(rt.load, issue, rt.config.owner), issue));
+      return ok(renderPolicyOf(policyOf(rt.load, issue, rt.config.owner), issue));
     }
     case "check": {
       if (arg !== undefined) break;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { effectiveRedoWhen, matchLabels, matchPolicy, renderCheck, renderMatch } from "../../src/loader/index.ts";
+import { effectiveRedoWhen, policyFromLabels, policyOf, renderCheck, renderPolicyOf } from "../../src/loader/index.ts";
 import { FlatGraph, validateEntry } from "../../src/schema/index.ts";
 import { builtinText, codes, editedCopy, goalNames, graphOf, HOME_STORY_MIGRATIONS, load, REPO } from "../helpers/load.ts";
 
@@ -480,19 +480,19 @@ describe("the policy label", () => {
   const POLICIES = ["story", "hotfix", "triage"];
 
   test("an issue assigned to the owner with one policy label runs that policy", () => {
-    expect(matchLabels(issue(["flaiwheel", "policy:hotfix"]), "you", POLICIES)).toEqual({ runs: "hotfix" });
-    expect(matchLabels(issue(["bug", "policy:triage", "flaiwheel"]), "you", POLICIES)).toEqual({ runs: "triage" });
+    expect(policyFromLabels(issue(["flaiwheel", "policy:hotfix"]), "you", POLICIES)).toEqual({ runs: "hotfix" });
+    expect(policyFromLabels(issue(["bug", "policy:triage", "flaiwheel"]), "you", POLICIES)).toEqual({ runs: "triage" });
   });
 
   test("else it is idle, and says why", () => {
-    expect(matchLabels(issue(["flaiwheel", "policy:story"], "someone-else"), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
-    expect(matchLabels(issue(["flaiwheel", "policy:story"], null), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
-    expect(matchLabels(issue(["flaiwheel"]), "you", POLICIES)).toEqual({ idle: "no policy label" });
-    expect(matchLabels(issue(["flaiwheel", "policy:story", "policy:hotfix"]), "you", POLICIES)).toEqual({
+    expect(policyFromLabels(issue(["flaiwheel", "policy:story"], "someone-else"), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
+    expect(policyFromLabels(issue(["flaiwheel", "policy:story"], null), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
+    expect(policyFromLabels(issue(["flaiwheel"]), "you", POLICIES)).toEqual({ idle: "no policy label" });
+    expect(policyFromLabels(issue(["flaiwheel", "policy:story", "policy:hotfix"]), "you", POLICIES)).toEqual({
       idle: "two policy labels: policy:story, policy:hotfix",
       fix: "two policy labels: keep one",
     });
-    expect(matchLabels(issue(["flaiwheel", "policy:stroy"]), "you", POLICIES)).toEqual({
+    expect(policyFromLabels(issue(["flaiwheel", "policy:stroy"]), "you", POLICIES)).toEqual({
       idle: "policy:stroy: no such policy",
       fix: "policy:stroy is no policy: hotfix, story, triage",
     });
@@ -500,14 +500,14 @@ describe("the policy label", () => {
 
   test("a refused policy is no policy; a home policy of its own name is one", () => {
     const refused = load({ policies: { "story.yaml": "policy: story\nflavour: x\n" } });
-    expect(matchPolicy(refused, issue(["flaiwheel", "policy:hotfix"]), "you")).toEqual({ runs: "hotfix" });
+    expect(policyOf(refused, issue(["flaiwheel", "policy:hotfix"]), "you")).toEqual({ runs: "hotfix" });
     const release = load({ policies: { "release.yaml": editedCopy("hotfix", { policy: "release" }) } });
-    expect(matchPolicy(release, issue(["flaiwheel", "policy:release"]), "you")).toEqual({ runs: "release" });
+    expect(policyOf(release, issue(["flaiwheel", "policy:release"]), "you")).toEqual({ runs: "release" });
   });
 
   test("match report", () => {
     const r = load();
-    const show = (labels: string[], assignee: string | null = "you") => renderMatch(matchPolicy(r, issue(labels, assignee), "you"), issue(labels, assignee)).split("\n");
+    const show = (labels: string[], assignee: string | null = "you") => renderPolicyOf(policyOf(r, issue(labels, assignee), "you"), issue(labels, assignee)).split("\n");
     expect(show(["flaiwheel", "policy:hotfix"])).toEqual(['issue #1 "Add ok file" (labels flaiwheel, policy:hotfix, assignee you)', "", "-> hotfix"]);
     expect(show(["flaiwheel", "policy:story"], null).at(-1)).toBe("idle (not assigned to you)");
     expect(show(["policy:story"]).at(-1)).toBe("not visible: no flaiwheel label");
