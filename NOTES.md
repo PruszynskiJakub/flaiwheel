@@ -18,7 +18,7 @@ All 23 goldens match their paper with no tolerated line. Open:
 
 ## Questions
 
-None open.
+- **"match" is not a GLOSSARY word** (policy-labels, 2026-12-16). The verdict of an issue's labels and assignee (runs `<policy>`, or idle with a reason) is named after the `policy match` command in code (`PolicyMatch`, `observedMatch`, `matchLabels` in `src/loader/match.ts`). Keep "match" and add it to GLOSSARY, or name it otherwise.
 
 
 ## Rulings

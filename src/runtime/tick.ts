@@ -394,7 +394,7 @@ export class Tick {
     this.retrying(ctx, () => {
       const to = this.swapGraph(ctx);
       const from = pinnedGraph(ctx.journal.entries);
-      if (!to || !from) return;
+      if (!to || !from || activeRun(readHistory(ctx.journal.entries))) return;
       ctx.journal.append("runtime", { kind: "policy.swapped", data: { from: from.policy, to: to.policy, graph: to } });
     });
     this.out.flush(ctx);
