@@ -34,6 +34,15 @@ Status: readings taken by the build where a ruling left a detail open (the simpl
 | A finished issue observes only its issue: no `base`, branch or wait reads, so nothing about it is written until it leaves the list | nothing it would observe can move it |
 | The local tracker's issue file has an optional `closed: true`; `world merge` sets it when the PR body has a line `Closes #<n>.` naming an issue file, and says `merged PR #<n>, closed issue #<n>` | GitHub's own close; the footer open-pr writes |
 | `status` shows an issue that never started with policy `-` and its idle reason from its latest `observed issue` (else `open`); `status --json` gains `finished` (the done goal, or null) | GOLDENS 10 and 23's list |
+| The kernel judges a started issue idle from its latest `observed issue`, against the pinned policy and `issue.started`'s owner: not assigned to the owner, or not exactly one policy label naming the pinned policy. A value without labels (`{ listed: false }`) says nothing against it. A label naming another policy is idle until the runtime's swap pins it | the kernel reads no policy files; the runtime swaps before the kernel steps |
+| Idle while a run is live: `run.stopped idle`, as for a finished policy. A planned run stays planned and is launched once the issue runs again | the reason stage 2 added; nothing planned is lost |
+| A swap is made only when the lookup says the issue runs another policy (assigned, one label naming a loaded policy). The runtime makes it while observing, right after the issue's `observed` entry: a run planned or live stops first with the new reason `swap` (its process tree killed, its copy dropped), then `policy.swapped`. Unassigned with the new label, it is idle and swaps once assigned | GOLDENS 20's order: observed issue, `policy.swapped`, observed base |
+| A swap answers an open escalation as an approval does: a failure nothing reworks is due again, and a failed undo is tried again (`escalationState` kind `swapped`) | "answered by a swap: counts and wait clocks reset" |
+| The reset point is the latest of an approved escalation, a `policy.swapped`, and the `observed issue` at which an idle started issue could run again; the rework count, the wait clocks and crashes in a row count from it | one point for every count that an approval resets |
+| An idle issue observes only its issue, as a finished one does: no `base`, branch or wait reads | nothing it would observe can move it |
+| A policy label mistake is listed under "Waiting for you" as `<issue> two policy labels: keep one` or `<issue> policy:<x> is no policy: <the policies, sorted>`, dated by its `observed issue`, with no command; a started issue too. An unassigned issue's reason comes first, so it isn't listed | GOLDENS 23's assertions |
+| `status` shows a started idle issue as `idle (<reason>)`, in the list and in `status <issue>`'s header; `status --json` gains `idle`. An `observed issue` line says `no assignee` when there is none | GOLDENS 21 |
+| `history.md` says a run stopped by a swap `stopped: the issue's policy was swapped` | as for `idle` and `closed` |
 
 ## Lessons from live runs
 

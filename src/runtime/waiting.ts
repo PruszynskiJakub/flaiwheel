@@ -1,13 +1,27 @@
 /**
  * `waiting.md` in the state (SPEC §12 step 6), rewritten at the end of every tick: every open wait for the owner,
- * open question and escalation, newest first, each with the command that answers it; then the waits on the world;
- * then the issues skipped as malformed. Empty when nothing waits.
+ * open question and escalation, and policy label to fix, newest first, each with the command that answers it; then
+ * the waits on the world; then the issues skipped as malformed. Empty when nothing waits. An idle issue waits for
+ * nobody, but for a policy label to fix.
  */
-import { finishedPolicy, goalStates, issuePhase, openEscalation, openFindings, openQuestions, readHistory, type GoalState, type History } from "../kernel/index.ts";
+import {
+  finishedPolicy,
+  goalStates,
+  isIdle,
+  issuePhase,
+  latestObserved,
+  OBSERVED,
+  openEscalation,
+  openFindings,
+  openQuestions,
+  readHistory,
+  type GoalState,
+  type History,
+} from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import type { Entry } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
-import type { IssueListing } from "./world-reads.ts";
+import { observedLookup, type IssueListing } from "./world-reads.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { versionsText } from "./summary.ts";
 
@@ -36,7 +50,7 @@ export function waitingItems(issue: string, entries: readonly Entry[]): { owner:
   const world: Item[] = [];
   const h = readHistory(entries);
   const graph = h.pinned;
-  if (!graph || issuePhase(h) !== "open" || finishedPolicy(entries, graph)) return { owner, world };
+  if (!graph || issuePhase(h) !== "open" || finishedPolicy(entries, graph) || isIdle(h)) return { owner, world };
   const esc = openEscalation(h);
   if (esc) {
     owner.push({ at: Date.parse(esc.at), seq: esc.seq, text: `${issue} escalation: ${esc.data.reason} -> flaiwheel approve|reject ${issue} escalation` });
@@ -59,13 +73,25 @@ export function waitingItems(issue: string, entries: readonly Entry[]): { owner:
   return { owner, world };
 }
 
+/** A visible issue left idle by its policy labels (two, or a name that is no policy): the fix the owner makes. */
+export function labelFix(rt: Runtime, issue: string, h: History): Item | undefined {
+  if (issuePhase(h) === "closed") return undefined;
+  const m = observedLookup(rt.load, rt.config.owner, h);
+  if (!m || !("idle" in m) || m.fix === undefined) return undefined;
+  const seen = latestObserved(h, OBSERVED.issue)!;
+  return { at: Date.parse(seen.at), seq: seen.seq, text: `${issue} ${m.fix}` };
+}
+
 export function renderWaiting(rt: Runtime, skipped: IssueListing[]): string {
   const owner: Item[] = [];
   const world: Item[] = [];
   for (const issue of knownIssues(rt.paths)) {
-    const items = waitingItems(issue, readJournal(rt.paths, issue));
+    const entries = readJournal(rt.paths, issue);
+    const items = waitingItems(issue, entries);
     owner.push(...items.owner);
     world.push(...items.world);
+    const fix = labelFix(rt, issue, readHistory(entries));
+    if (fix) owner.push(fix);
   }
   return waitingText(owner, world, skipped);
 }

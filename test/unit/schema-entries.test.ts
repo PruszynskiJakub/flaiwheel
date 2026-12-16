@@ -26,7 +26,7 @@ describe("every kind of SPEC §6", () => {
   test("the kind list is exactly the spec's", () => {
     expect<string[]>([...ENTRY_KINDS].sort()).toEqual(
       [
-        "observed", "issue.started", "issue.closed", "policy.migrated", "run.planned", "run.started",
+        "observed", "issue.started", "issue.closed", "policy.migrated", "policy.swapped", "run.planned", "run.started",
         "run.crashed", "run.stopped", "run.cost", "action.requested", "action.finished", "evidence", "waiting",
         "escalated", "finding.raised", "finding.resolved", "question.asked", "run.ended", "decided", "answered",
       ].sort(),
@@ -39,6 +39,7 @@ describe("every kind of SPEC §6", () => {
       "issue.started": "runtime",
       "issue.closed": "runtime",
       "policy.migrated": "owner",
+      "policy.swapped": "runtime",
       "run.planned": "runtime",
       "run.started": "runtime",
       "run.crashed": "runtime",

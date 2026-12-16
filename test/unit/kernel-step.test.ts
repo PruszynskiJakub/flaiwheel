@@ -5,12 +5,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   dueText,
+  escalationState,
   finishedPolicy,
+  isIdle,
+  openEscalation,
   formatDuration,
   openBlocking,
   questions,
   readHistory,
   rejectionRework,
+  reworkCount,
   step,
   targetVersion,
   type Move,
@@ -719,11 +723,10 @@ describe("§7.3 withdrawn: the issue left the tracker's list (rebuild-rulings R1
 
   test("listed again before the close: the latest value counts, nothing closes", () => {
     const s = new Sim(hotfixGraph());
-    s.labels = ["flaiwheel", "hotfix"];
     s.start();
     unlisted(s);
     expect(s.step()).toEqual([{ kind: "close", reason: "withdrawn" }]);
-    s.add("observed", "world", { name: "issue", key: "1", value: { labels: ["flaiwheel", "hotfix"], assignee: "you" } });
+    s.add("observed", "world", { name: "issue", key: "1", value: { labels: ["flaiwheel", "policy:hotfix"], assignee: "you" } });
     expect(names(s.step())).toEqual(["plan_run code"]);
   });
 });
@@ -893,7 +896,6 @@ describe("§7.4 fixed behaviour", () => {
 
   test("a stopped run escalates at the time limit", () => {
     const s = new Sim(triageGraph());
-    s.labels = [];
     s.agents.answer = [() => "stop"];
     s.start();
     expect(s.tick().slice(-2)).toEqual(["6 escalated run issue-1-r1 stopped at the time limit (30 m)", "7 waiting escalation for owner"]);
@@ -1397,6 +1399,161 @@ describe("§7.4 undo: back to draft (rulings R8, R14, R20)", () => {
   test("holding: no undo", () => {
     const s = atReadyCrossed();
     expect(s.step()).toEqual([]);
+  });
+});
+
+describe("idle: an open issue that can't run under its pinned policy", () => {
+  test("unassigned, no policy label, two policy labels, a name that is no policy: idle; the one label back: not", () => {
+    for (const [labels, assignee] of [
+      [["flaiwheel", "policy:story"], null],
+      [["flaiwheel", "policy:story"], "someone-else"],
+      [["flaiwheel"], "you"],
+      [["flaiwheel", "policy:story", "policy:hotfix"], "you"],
+      [["flaiwheel", "policy:stroy"], "you"],
+    ] as [string[], string | null][]) {
+      const s = new Sim(story());
+      s.start();
+      s.tick();
+      s.observeIssue(labels, assignee);
+      expect(isIdle(readHistory(s.entries))).toBe(true);
+      expect(s.step()).toEqual([]);
+      s.observeIssue(["flaiwheel", "policy:story"]);
+      expect(isIdle(readHistory(s.entries))).toBe(false);
+    }
+  });
+
+  test("idle while a run is live: the run stops as idle; once stopped, nothing; back, the goal is planned again", () => {
+    const s = new Sim(story());
+    s.start();
+    s.observe();
+    s.add("run.planned", "runtime", { run: "issue-1-r1", goal: "spec", reason: "due, never produced", rework: false });
+    started(s, "issue-1-r1", "spec");
+    s.observeIssue(["flaiwheel", "policy:story"], null);
+    expect(s.step()).toEqual([{ kind: "stop_run", run: "issue-1-r1" }]);
+    s.exec(s.step()[0]!);
+    expect(s.step()).toEqual([]);
+    s.observeIssue(["flaiwheel", "policy:story"], "you");
+    expect(s.step()).toMatchObject([{ kind: "plan_run", run: "issue-1-r2", goal: "spec", rework: false }]);
+  });
+
+  test("nothing escalates while idle; back, the wait clock starts at the return (GOLDENS 21)", () => {
+    const s = new Sim(story());
+    s.start();
+    s.tick();
+    s.observeIssue(["flaiwheel", "policy:story"], null);
+    s.advance(4 * DAY);
+    expect(s.step()).toEqual([]);
+    s.observeIssue(["flaiwheel", "policy:story"], "you");
+    const back = s.entries.at(-1)!;
+    expect(readHistory(s.entries).resumed?.seq).toBe(back.seq);
+    s.advance(2 * DAY);
+    expect(s.step()).toEqual([]);
+    s.advance(DAY + 1);
+    expect(names(s.step())).toEqual(["escalate spec-approved"]);
+  });
+
+  test("a return from idle starts the rework count again", () => {
+    const s = new Sim(hotfixGraph());
+    s.agents.review = [
+      ({ sim, run }) => {
+        sim.agentFinding(run, "F1");
+        sim.agentEnd(run);
+      },
+      ({ sim, run }) => sim.agentEnd(run),
+    ];
+    s.start();
+    s.ticks(3);
+    expect(reworkCount(readHistory(s.entries))).toBe(1);
+    s.observeIssue(["flaiwheel", "policy:hotfix"], null);
+    s.observeIssue(["flaiwheel", "policy:hotfix"], "you");
+    expect(reworkCount(readHistory(s.entries))).toBe(0);
+  });
+
+  test("a pause doesn't answer an open escalation", () => {
+    const s = new Sim(story());
+    s.agents.spec = [({ sim, run }) => sim.agentEnd(run, "stuck", "x")];
+    s.start();
+    s.tick();
+    expect(openEscalation(readHistory(s.entries))).toBeDefined();
+    s.observeIssue(["flaiwheel", "policy:story"], null);
+    s.observeIssue(["flaiwheel", "policy:story"], "you");
+    expect(escalationState(readHistory(s.entries)).kind).toBe("open");
+    expect(s.step()).toEqual([]);
+  });
+});
+
+describe("swap: policy.swapped pins another policy's graph", () => {
+  test("the issue runs under the swapped graph; evidence carries over by goal name (GOLDENS 20)", () => {
+    const s = new Sim(triageGraph());
+    s.start();
+    s.tick();
+    expect(finishedPolicy(s.entries, s.graph)).toBe("comment");
+    s.swap(story());
+    const h = readHistory(s.entries);
+    expect(h.pinned?.policy).toBe("story");
+    expect(isIdle(h)).toBe(false);
+    expect(finishedPolicy(s.entries, s.graph)).toBeUndefined();
+    s.observe();
+    expect(s.step()).toMatchObject([{ kind: "plan_run", goal: "spec", reason: "due, never produced" }]);
+  });
+
+  test("a policy label naming another policy, before the swap is pinned, leaves the old one idle", () => {
+    const s = new Sim(triageGraph());
+    s.start();
+    s.observeIssue(["flaiwheel", "policy:story"]);
+    expect(isIdle(readHistory(s.entries))).toBe(true);
+    expect(s.step()).toEqual([]);
+  });
+
+  test("a swap to a policy whose done goal already holds finishes at once", () => {
+    const s = new Sim(triageGraph());
+    s.start();
+    s.tick();
+    s.swap({ ...triageGraph(), policy: "answers" });
+    expect(finishedPolicy(s.entries, s.graph)).toBe("comment");
+    expect(s.step()).toEqual([]);
+  });
+
+  test("a swap answers an open escalation: no decided entry; the rework count starts again (GOLDENS 22)", () => {
+    const s = new Sim(hotfixGraph());
+    s.agents.review = [
+      ({ sim, run }) => {
+        sim.agentFinding(run, "F1");
+        sim.agentEnd(run);
+      },
+      ({ sim, run }) => sim.agentEnd(run),
+    ];
+    s.start();
+    s.ticks(4);
+    expect(openEscalation(readHistory(s.entries))).toBeDefined();
+    s.swap({ ...hotfixGraph(), policy: "fix" });
+    const h = readHistory(s.entries);
+    expect(escalationState(h).kind).toBe("swapped");
+    expect(openEscalation(h)).toBeUndefined();
+    expect(h.decided.get("escalation")).toBeUndefined();
+    expect(reworkCount(h)).toBe(0);
+    expect(s.step()).toMatchObject([{ kind: "plan_run", goal: "code", from: "review", reason: "failed (F1 open), rework 1 of 1", rework: true }]);
+  });
+
+  test("a swap answers an escalation about a failure nothing reworks as an approval does: due again", () => {
+    const s = new Sim(story());
+    s.agents.spec = [({ sim, run }) => sim.agentEnd(run, "stuck", "x")];
+    s.start();
+    s.tick();
+    s.swap({ ...story(), policy: "story2" });
+    expect(s.step()).toMatchObject([{ kind: "plan_run", goal: "spec" }]);
+  });
+
+  test("the wait clock starts again at a swap", () => {
+    const s = new Sim(story());
+    s.start();
+    s.tick();
+    s.advance(2 * DAY);
+    s.swap({ ...story(), policy: "story2" });
+    s.advance(2 * DAY);
+    expect(s.step()).toEqual([]);
+    s.advance(DAY + 1);
+    expect(names(s.step())).toEqual(["escalate spec-approved"]);
   });
 });
 

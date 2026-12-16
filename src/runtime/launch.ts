@@ -14,7 +14,7 @@ import { dirname } from "node:path";
 import type { Harness, RunSpec } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { harnessEntry } from "../adapters/registry.ts";
-import { baseValue, finishedPolicy, goalStates, issuePhase, openEscalation, readHistory, runPhase } from "../kernel/index.ts";
+import { baseValue, finishedPolicy, goalStates, isIdle, issuePhase, openEscalation, readHistory, runPhase } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
 import { resolveExecutor, type ResolvedExecutor } from "../loader/index.ts";
 import { workspaceOf } from "../vocab/index.ts";
@@ -110,7 +110,7 @@ export type Launched = "none" | "detached" | "returned";
 function stillPlanned(ctx: IssueContext, run: string, goal: string, versions: Record<string, string>): boolean {
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
-  if (!graph || issuePhase(h) !== "open" || openEscalation(h)) return false;
+  if (!graph || issuePhase(h) !== "open" || openEscalation(h) || isIdle(h)) return false;
   const r = last(h.runs);
   if (!r || r.run !== run || r.goal !== goal || runPhase(r) !== "planned") return false;
   const now = goalStates(ctx.journal.entries, graph).get(goal)?.versions ?? {};
@@ -124,7 +124,7 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
   io.flush();
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
-  if (!graph || issuePhase(h) !== "open" || openEscalation(h) || finishedPolicy(ctx.journal.entries, graph)) return "none";
+  if (!graph || issuePhase(h) !== "open" || openEscalation(h) || isIdle(h) || finishedPolicy(ctx.journal.entries, graph)) return "none";
   const r = last(h.runs);
   if (!r || runPhase(r) !== "planned") return "none";
   const goal = graph.goals.find((g) => g.name === r.goal);

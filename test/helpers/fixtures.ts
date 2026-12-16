@@ -23,6 +23,7 @@ export const VALID: Record<EntryKind, { author: Author; data: unknown; note?: st
   },
   "issue.closed": { author: "runtime", data: { reason: "comment" } },
   "policy.migrated": { author: "owner", data: { graph: GRAPH } },
+  "policy.swapped": { author: "runtime", data: { from: "story", to: "triage", graph: GRAPH } },
   "run.planned": {
     author: "runtime",
     data: { run: "issue-1-r1", goal: "answer", reason: "due, never produced", rework: false },
@@ -79,6 +80,7 @@ export const INVALID_DATA: Record<EntryKind, unknown> = {
   "issue.started": { policy: "triage", graph: { ...GRAPH, goals: [] }, number: 1, title: "x", owner: "you" },
   "issue.closed": { reason: "Merged!" },
   "policy.migrated": { graph: {} },
+  "policy.swapped": { from: "story", graph: GRAPH },
   "run.planned": { run: "issue-1-r1", goal: "answer", reason: "x", rework: "no" },
   "run.started": { run: "issue-1-r1", goal: "answer", executor: "writer", harness: "scripted", model: null, workspace: "home", cwd: "/", versions: {} },
   "run.crashed": { run: "issue-1-r1", extra: 1 },

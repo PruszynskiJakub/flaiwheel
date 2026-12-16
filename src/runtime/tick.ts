@@ -20,8 +20,10 @@ import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy, type ListedIssue } from "../loader/index.ts";
 import {
+  activeRun,
   finishedPolicy,
   goalStates,
+  isIdle,
   issuePhase,
   OBSERVED,
   pinnedGraph,
@@ -32,7 +34,7 @@ import {
   type Move,
   type RunInfo,
 } from "../kernel/index.ts";
-import { compareIssues, type FlatGraph } from "../schema/index.ts";
+import { compareIssues, type Entry, type FlatGraph } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/check.io.ts";
 import { readDelivered, textHash } from "../vocab/delivered/index.io.ts";
 import { WAITS } from "../vocab/waits/index.ts";
@@ -47,13 +49,27 @@ import { branchHead, evidenceHead, stopEndedRunsGently } from "./ended.ts";
 import { launchIssue } from "./launch.ts";
 import { cleanupClosed } from "./cleanup.ts";
 import { issueContext, knownIssues, type Runtime } from "./repo.ts";
-import { listIssues, readBase, readBranchAt, readIssue, lastObserved, recordObservation, type IssueListing } from "./world-reads.ts";
+import {
+  listIssues,
+  observedLookup,
+  readBase,
+  readBranchAt,
+  readIssue,
+  lastObserved,
+  recordObservation,
+  type IssueListing,
+} from "./world-reads.ts";
 import { pidAlive, takeIssueLock } from "./issue-lock.ts";
 import { dropCopy } from "./workspace.ts";
 import { entryLine, type SummaryContext } from "./summary.ts";
 import { writeWaiting } from "./waiting.ts";
 
 export const SETTLE_ROUNDS = 20;
+
+/** Finished or idle: the kernel moves nothing for it, so the tick reads nothing for it but its issue. */
+function isQuiet(entries: readonly Entry[], graph: FlatGraph): boolean {
+  return finishedPolicy(entries, graph) !== undefined || isIdle(readHistory(entries));
+}
 
 /** The pid a run's harness wrote (`runs/<run>/pid`), NaN when there is none. */
 function runPid(ctx: IssueContext, run: string): number {
@@ -237,12 +253,11 @@ export class Tick {
       const ctx = this.issue(issue);
       if (!ctx) continue;
       if (this.isOpen(ctx)) {
-        this.reachable(ctx, () =>
-          this.retrying(ctx, () => {
-            recordObservation(ctx, readIssue(ctx));
-            this.observeBase(ctx);
-          }),
-        );
+        this.reachable(ctx, () => {
+          this.retrying(ctx, () => recordObservation(ctx, readIssue(ctx)));
+          this.swapWhenRelabelled(ctx);
+          this.retrying(ctx, () => this.observeBase(ctx));
+        });
         this.out.flush(ctx);
         continue;
       }
@@ -349,11 +364,45 @@ export class Tick {
     });
   }
 
-  /** A finished policy reads no more of the world than its issue: nothing it observes would move it. */
+  /** A finished or idle issue reads no more of the world than its issue: nothing it observes would move it. */
   private observeBase(ctx: IssueContext): void {
     const graph = pinnedGraph(ctx.journal.entries);
-    if (!graph || finishedPolicy(ctx.journal.entries, graph)) return;
+    if (!graph || isQuiet(ctx.journal.entries, graph)) return;
     if (graph.goals.some((g) => g.redoWhen.includes("$main"))) recordObservation(ctx, readBase(ctx));
+  }
+
+  /** The graph of the policy the issue's policy label now names, when it is another than the pinned one: a swap. */
+  private relabelledTo(ctx: IssueContext): FlatGraph | undefined {
+    if (!this.rt.load.ok) return undefined;
+    const h = readHistory(ctx.journal.entries);
+    if (!h.pinned || issuePhase(h) !== "open") return undefined;
+    const m = observedLookup(this.rt.load, this.rt.config.owner, h);
+    if (!m || !("runs" in m) || m.runs === h.pinned.policy) return undefined;
+    return this.rt.load.policies.find((p) => p.name === m.runs)?.graph;
+  }
+
+  /**
+   * A swap: a run planned or live is stopped first (`run.stopped swap`), then `policy.swapped` pins the new policy's
+   * graph. Evidence carries over by goal name.
+   */
+  private swapWhenRelabelled(ctx: IssueContext): void {
+    if (!this.relabelledTo(ctx)) return;
+    let stopped: RunInfo | undefined;
+    this.retrying(ctx, () => {
+      stopped = undefined;
+      const r = activeRun(readHistory(ctx.journal.entries));
+      if (!r || !this.relabelledTo(ctx)) return;
+      ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "swap" } });
+      stopped = r;
+    });
+    if (stopped) this.endStoppedRun(ctx, stopped);
+    this.retrying(ctx, () => {
+      const to = this.relabelledTo(ctx);
+      const from = pinnedGraph(ctx.journal.entries);
+      if (!to || !from) return;
+      ctx.journal.append("runtime", { kind: "policy.swapped", data: { from: from.policy, to: to.policy, graph: to } });
+    });
+    this.out.flush(ctx);
   }
 
   // 2. Reconcile
@@ -463,7 +512,7 @@ export class Tick {
       try {
         const graph = pinnedGraph(ctx.journal.entries);
         if (!graph) return;
-        if (!finishedPolicy(ctx.journal.entries, graph)) this.refresh(ctx, graph);
+        if (!isQuiet(ctx.journal.entries, graph)) this.refresh(ctx, graph);
         this.out.flush(ctx);
         // the kernel gates worktree actions on the journal's live run; an ended run's process still there is the runtime's to know
         const lingering = this.lingering.has(ctx.issue);
@@ -500,6 +549,10 @@ export class Tick {
    */
   private stopRun(ctx: IssueContext, r: RunInfo, reason: "closed" | "idle"): void {
     ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason } });
+    this.endStoppedRun(ctx, r);
+  }
+
+  private endStoppedRun(ctx: IssueContext, r: RunInfo): void {
     const pid = runPid(ctx, r.run);
     if (groupAlive(pid)) killTree(pid);
     dropCopy(ctx, r.run);

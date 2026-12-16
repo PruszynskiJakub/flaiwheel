@@ -9,8 +9,7 @@ import {
   dueText,
   finishedPolicy,
   goalStates,
-  latestObserved,
-  OBSERVED,
+  isIdle,
   openEscalation,
   openFindings,
   readHistory,
@@ -21,29 +20,31 @@ import {
   type History,
 } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
-import { matchPolicy } from "../loader/index.ts";
 import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
 import { deliveredOf, makesCode, makesFindings, ACTIONS, WAITS } from "../vocab/index.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
 import { pinDiffLine } from "./migrate.ts";
 import { openNotesAt, versionsText, withOpenNotes } from "./summary.ts";
 import { notesText, openQuestion, ownerApprovalWaits } from "./waiting.ts";
+import { observedLookup } from "./world-reads.ts";
 
-/** An issue's state in `status`'s list: closed, finished and idle, open, or idle with why while it never ran. */
+/** An issue's state in `status`'s list: closed, finished and idle, idle with why, or open. */
 function issueState(rt: Runtime, h: History): string {
   if (h.closed) return `closed ${h.closed.data.reason}`;
-  if (h.pinned) {
-    const finished = finishedPolicy(h.entries, h.pinned);
-    return finished ? finishedText(finished) : "open";
-  }
-  const seen = latestObserved(h, OBSERVED.issue)?.data.value as { labels?: unknown; assignee?: unknown } | undefined;
-  if (!seen || !Array.isArray(seen.labels)) return "open";
-  const listed = { number: 0, title: "", labels: seen.labels.map(String), assignee: typeof seen.assignee === "string" ? seen.assignee : null };
-  const m = matchPolicy(rt.load, listed, rt.config.owner);
-  return "idle" in m ? `idle (${m.idle})` : "open";
+  const finished = h.pinned && finishedPolicy(h.entries, h.pinned);
+  if (finished) return finishedText(finished);
+  if (h.pinned && !isIdle(h)) return "open";
+  return idleText(rt, h) ?? "open";
 }
 
 const finishedText = (goal: string) => `finished ${goal} · idle`;
+
+/** `idle (<reason>)`, the reason the policy lookup gives on the issue as last observed. */
+function idleText(rt: Runtime, h: History): string | undefined {
+  const m = observedLookup(rt.load, rt.config.owner, h);
+  if (!m) return undefined;
+  return "idle" in m ? `idle (${m.idle})` : h.pinned ? "idle" : undefined;
+}
 
 export function renderIssues(rt: Runtime): string {
   const rows = knownIssues(rt.paths).map((s) => {
@@ -215,7 +216,8 @@ export function renderStatus(rt: Runtime, issue: string, opts: { forAgent?: bool
   if (!graph || !h.started) throw new Error(`no issue ${issue}`);
   const rework = wentRound(h) ? `  ${reworkText(h, graph)}` : "";
   const finished = h.closed ? undefined : finishedPolicy(entries, graph);
-  const end = h.closed ? `  closed ${h.closed.data.reason}` : finished ? `  ${finishedText(finished)}` : "";
+  const idle = !h.closed && !finished && isIdle(h) ? idleText(rt, h) : undefined;
+  const end = h.closed ? `  closed ${h.closed.data.reason}` : finished ? `  ${finishedText(finished)}` : idle ? `  ${idle}` : "";
   const out = [`${graph.policy} ${issue}  ${JSON.stringify(h.started.data.title)}${rework}${end}`];
   const differs = h.closed || opts.forAgent ? undefined : pinDiffLine(rt, issue, graph);
   if (differs) out.push(`  ${differs}`);
@@ -261,7 +263,8 @@ export function statusJson(rt: Runtime, issue: string): unknown {
     ...(s.due ? { dueReason: dueText(s.due) } : {}),
   }));
   const finished = h.closed ? null : (finishedPolicy(entries, h.pinned) ?? null);
-  return { issue, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, finished, goals };
+  const idle = !h.closed && (finished !== null || isIdle(h));
+  return { issue, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, finished, idle, goals };
 }
 
 /** One issue's goal graph as `status <issue>` prints it, full ids (the name plan §4 gives `renderStatus` for inputs). */

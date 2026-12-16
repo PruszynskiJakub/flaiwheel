@@ -38,7 +38,10 @@ export {
   escalationDecision,
   escalationState,
   lastApprovedEscalation,
+  resetPoint,
   reworkCount,
+  isIdle,
+  runsUnder,
   runPhase,
   runStatus,
   issuePhase,
@@ -80,7 +83,7 @@ export {
 export { openBlocking, openFindings } from "./findings.ts";
 export { takings, lastUndone, pendingUndo, requested, undoneSince } from "./undo.ts";
 
-/** The graph an issue runs under: the latest `policy.migrated`, else the one `issue.started` pinned (SPEC §4.2). */
+/** The graph an issue runs under: the latest `policy.migrated` or `policy.swapped`, else the one `issue.started` pinned. */
 export function pinnedGraph(entries: readonly Entry[]): FlatGraph | undefined {
   return readHistory(entries).pinned;
 }

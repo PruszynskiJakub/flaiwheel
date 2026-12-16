@@ -31,6 +31,7 @@ import {
   codeGoalOf,
   type GoalState,
   type History,
+  type RunEnd,
   type RunInfo,
 } from "../kernel/index.ts";
 import type { Entry, FlatGoal, FlatGraph } from "../schema/index.ts";
@@ -489,6 +490,13 @@ export function deliveredReads(
   return out;
 }
 
+const STOPPED_TEXT: Record<Extract<RunEnd, { kind: "stopped" }>["reason"], string> = {
+  time: "stopped at the time limit",
+  idle: "stopped: the issue went idle",
+  swap: "stopped: the issue's policy was swapped",
+  closed: "stopped: the issue closed",
+};
+
 /** How an earlier run ended, as history.md says it (SPEC §10.2). */
 function endedText(r: RunInfo): string {
   switch (r.end?.kind) {
@@ -497,7 +505,7 @@ function endedText(r: RunInfo): string {
     case "crashed":
       return "crashed";
     case "stopped":
-      return r.end.reason === "time" ? "stopped at the time limit" : r.end.reason === "idle" ? "stopped: the issue went idle" : "stopped: the issue closed";
+      return STOPPED_TEXT[r.end.reason];
     default:
       return r.started ? "running" : "not started";
   }

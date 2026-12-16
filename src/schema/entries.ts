@@ -46,6 +46,7 @@ export const ENTRY_DATA = {
   }),
   "issue.closed": z.strictObject({ reason: Name }),
   "policy.migrated": z.strictObject({ graph: FlatGraph }),
+  "policy.swapped": z.strictObject({ from: Name, to: Name, graph: FlatGraph }),
   "run.planned": z.strictObject({
     run: RunId,
     goal: Name,
@@ -70,7 +71,7 @@ export const ENTRY_DATA = {
   }),
   "run.crashed": z.strictObject({ run: RunId }),
   /** `time`: past `limits.time`; `closed`: the issue closed while the run was live (rebuild-rulings R18); `idle`: the issue went idle (its policy finished). */
-  "run.stopped": z.strictObject({ run: RunId, reason: z.enum(["time", "closed", "idle"]) }),
+  "run.stopped": z.strictObject({ run: RunId, reason: z.enum(["time", "closed", "idle", "swap"]) }),
   "run.cost": z.strictObject({ run: RunId, tokens: z.number().int().min(0) }),
   "action.requested": z.strictObject({
     action: Name,
@@ -121,6 +122,7 @@ export const ENTRY_AUTHOR: Record<EntryKind, AuthorKind> = {
   "issue.started": "runtime",
   "issue.closed": "runtime",
   "policy.migrated": "owner",
+  "policy.swapped": "runtime",
   "run.planned": "runtime",
   "run.started": "runtime",
   "run.crashed": "runtime",

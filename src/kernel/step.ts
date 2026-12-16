@@ -12,12 +12,14 @@ import {
   atMs,
   escalatedFor,
   escalationState,
+  isIdle,
   last,
   lastApprovedEscalation,
   latestObserved,
   leftTheList,
   questions,
   readHistory,
+  resetPoint,
   reworkCount,
   runPhase,
   type History,
@@ -29,7 +31,7 @@ import { branchValue, actionOf, waitOf, valueText } from "./versions.ts";
 
 export type Move =
   | { kind: "close"; reason: string }
-  /** Writes `run.stopped { run, reason: idle }`: the issue went idle while the run was live. */
+  /** Writes `run.stopped { run, reason: idle }`: the issue went idle (or its policy finished) while the run was live. */
   | { kind: "stop_run"; run: string }
   /** Writes `escalated { reason, goal? }` (with `cause`) and then `waiting { goal: escalation, who: owner }`. */
   | { kind: "escalate"; reason: string; goal?: string; cause?: number }
@@ -163,9 +165,9 @@ function recordActions(a: Analysis): Move[] {
   return out;
 }
 
-/** Crashes in a row for a goal, not counting those before the last approved escalation. */
+/** Crashes in a row for a goal, not counting those before the reset point. */
 function crashesInARow(h: History, goal: string): number {
-  const from = lastApprovedEscalation(h)?.seq ?? 0;
+  const from = resetPoint(h)?.seq ?? 0;
   let n = 0;
   for (let i = h.runs.length - 1; i >= 0; i--) {
     const r = h.runs[i]!;
@@ -241,11 +243,11 @@ function fixedEscalation(a: Analysis, now: number): Move | undefined {
   }
 
   if (limits.wait !== undefined) {
-    const approved = lastApprovedEscalation(h);
+    const reset = resetPoint(h);
     for (const g of a.graph.goals) {
       const s = a.states.get(g.name)!;
       if (s.producing?.kind !== "wait") continue;
-      const start = Math.max(Date.parse(s.producing.at), approved ? atMs(approved) : -Infinity);
+      const start = Math.max(Date.parse(s.producing.at), reset ? atMs(reset) : -Infinity);
       if (now - start <= limits.wait) continue;
       let reason = `${g.name} waited ${formatDuration(limits.wait)} for ${s.producing.who === "owner" ? "the owner" : "the world"}`;
       if (g.kind === "wait") {
@@ -472,6 +474,12 @@ export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Mov
   // an escalation decided: rejected closes; approved resets (derived from the journal)
   const esc = escalationState(h);
   if (esc.kind === "rejected") return [{ kind: "close", reason: "abandoned" }];
+
+  // idle (unassigned, or without the one label naming its policy): nothing is planned and nothing escalates
+  if (isIdle(h)) {
+    const r = activeRun(h);
+    return r && runPhase(r) === "live" ? [{ kind: "stop_run", run: r.run }] : [];
+  }
 
   // 2. fixed behaviour
   const records = recordActions(a);

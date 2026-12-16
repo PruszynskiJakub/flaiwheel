@@ -5,7 +5,7 @@
  * here (SPEC §4.3), so these tests don't depend on the loader.
  */
 import { validateEntry, type Author, type Entry, type EntryKind, type FlatGoal, type FlatGraph, type Json, type Versions } from "../../src/schema/index.ts";
-import { deriveStates, makesOfGoal, readHistory, step, type Move } from "../../src/kernel/index.ts";
+import { deriveStates, isIdle, makesOfGoal, readHistory, step, type Move } from "../../src/kernel/index.ts";
 import { makesCode, namedFiles, WAITS } from "../../src/vocab/index.ts";
 
 export const T0 = Date.parse("2026-12-04T10:00:00.000Z");
@@ -209,6 +209,19 @@ export class Sim {
     this.add("issue.started", "runtime", { policy: this.graph.policy, graph: this.graph, number: 1, title: "Add ok file", owner: "you" });
   }
 
+  /** A person changes the issue on the tracker: its `observed issue` with these labels and assignee. */
+  observeIssue(labels: string[], assignee: string | null = "you"): void {
+    this.labels = labels;
+    this.add("observed", "world", { name: "issue", key: "1", value: { labels, assignee } });
+  }
+
+  /** A swap to `graph`: its policy label observed, then `policy.swapped` pinning it, as the runtime writes them. */
+  swap(graph: FlatGraph): void {
+    this.observeIssue(["flaiwheel", `policy:${graph.policy}`]);
+    this.add("policy.swapped", "runtime", { from: this.graph.policy, to: graph.policy, graph });
+    this.graph = graph;
+  }
+
   private latest(name: string): Json | undefined {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       const e = this.entries[i]!;
@@ -266,7 +279,7 @@ export class Sim {
     this.settle();
     const h = readHistory(this.entries);
     const r = h.runs[h.runs.length - 1];
-    if (r && !r.started && !r.end && !h.closed) {
+    if (r && !r.started && !r.end && !h.closed && !isIdle(h)) {
       this.launch(r.run);
       this.settle();
     }
@@ -483,6 +496,8 @@ export class Sim {
         return `issue.closed ${e.data.reason}`;
       case "policy.migrated":
         return "policy.migrated";
+      case "policy.swapped":
+        return `policy.swapped ${e.data.from} to ${e.data.to}`;
       case "run.planned":
         return `run.planned ${e.data.run} ${e.data.goal}${e.data.from !== undefined ? ` from ${e.data.from}` : ""}: ${e.data.reason}`;
       case "run.started":

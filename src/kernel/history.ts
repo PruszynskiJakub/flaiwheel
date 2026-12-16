@@ -2,7 +2,7 @@
  * One pass over an issue's journal (SPEC §6) into the indexes the kernel reads. Pure.
  * Nothing here decides; it only says what the journal shows.
  */
-import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
+import { POLICY_LABEL_PREFIX, type Entry, type EntryOf, type FlatGraph } from "../schema/index.ts";
 
 /** What the kernel reads of the world besides the waits' own values (SPEC §12: the tracker, the base, the branch). */
 export const OBSERVED = { issue: "issue", base: "base", branch: "branch" } as const;
@@ -43,8 +43,11 @@ export interface History {
   lastSeq: number;
   started?: EntryOf<"issue.started">;
   closed?: EntryOf<"issue.closed">;
-  /** The graph the issue runs under: the latest `policy.migrated`, else `issue.started` (SPEC §4.2). */
+  /** The graph the issue runs under: the latest `policy.migrated` or `policy.swapped`, else `issue.started`. */
   pinned?: FlatGraph;
+  swapped: EntryOf<"policy.swapped">[];
+  /** The latest `observed issue` at which the started issue, idle before it, could run again. */
+  resumed?: EntryOf<"observed">;
   runs: RunInfo[];
   runById: Map<string, RunInfo>;
   evidence: Map<string, EntryOf<"evidence">[]>;
@@ -81,6 +84,7 @@ export function readHistory(entries: readonly Entry[]): History {
     decided: new Map(),
     waiting: new Map(),
     observed: new Map(),
+    swapped: [],
     escalated: [],
     answered: [],
     raised: [],
@@ -96,14 +100,25 @@ export function readHistory(entries: readonly Entry[]): History {
     r.end = how;
     r.endedAt = how.at;
   };
+  let idle = false;
+  const judge = (): void => {
+    if (!h.started || !h.pinned) return;
+    idle = !runsUnder(latestObserved(h, OBSERVED.issue)?.data.value, h.started.data.owner, h.pinned.policy);
+  };
   for (const e of entries) {
     switch (e.kind) {
       case "issue.started":
         h.started = e;
         h.pinned = e.data.graph;
+        judge();
         break;
       case "policy.migrated":
         h.pinned = e.data.graph;
+        break;
+      case "policy.swapped":
+        h.pinned = e.data.graph;
+        h.swapped.push(e);
+        judge();
         break;
       case "issue.closed":
         h.closed = e;
@@ -165,9 +180,14 @@ export function readHistory(entries: readonly Entry[]): History {
       case "waiting":
         push(h.waiting, e.data.goal, e);
         break;
-      case "observed":
+      case "observed": {
         push(h.observed, e.data.name, e);
+        if (e.data.name !== OBSERVED.issue) break;
+        const wasIdle = idle;
+        judge();
+        if (wasIdle && !idle) h.resumed = e;
         break;
+      }
       case "escalated":
         h.escalated.push(e);
         break;
@@ -207,6 +227,28 @@ export function isUnlisted(value: unknown): boolean {
 /** Whether the issue's latest `observed issue` says it left the tracker's list: it closes. */
 export function leftTheList(h: History): boolean {
   return isUnlisted(latestObserved(h, OBSERVED.issue)?.data.value);
+}
+
+/**
+ * Whether an `observed issue` value lets the issue run under `policy`: assigned to `owner`, with that one policy
+ * label. A value without labels (`{ listed: false }`, a tracker read that gave none) says nothing against it.
+ */
+export function runsUnder(value: unknown, owner: string, policy: string): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return true;
+  const { labels, assignee } = value as { labels?: unknown; assignee?: unknown };
+  if (!Array.isArray(labels)) return true;
+  if (assignee !== owner) return false;
+  const policyLabels = labels.filter((l) => typeof l === "string" && l.startsWith(POLICY_LABEL_PREFIX));
+  return policyLabels.length === 1 && policyLabels[0] === `${POLICY_LABEL_PREFIX}${policy}`;
+}
+
+/**
+ * Whether the started issue is idle by its latest `observed issue`: unassigned, or without the one policy label that
+ * names its pinned policy. A label naming another policy is a swap, which the runtime pins before the kernel steps.
+ */
+export function isIdle(h: History): boolean {
+  if (!h.started || !h.pinned) return false;
+  return !runsUnder(latestObserved(h, OBSERVED.issue)?.data.value, h.started.data.owner, h.pinned.policy);
 }
 
 /**
@@ -288,20 +330,23 @@ export function openQuestions(h: History): Question[] {
 }
 
 /**
- * The latest escalation's state (SPEC §7.4): `none` (never escalated), `open` (no `decided escalation` after it;
+ * The latest escalation's state: `none` (never escalated), `open` (no `decided escalation` after it, no swap;
  * `asked` once its `waiting { goal: escalation }` was written), `approved` (it resets: rework count and wait clocks
- * start again) or `rejected` (the issue closes `abandoned`).
+ * start again), `rejected` (the issue closes `abandoned`) or `swapped` (a swap answered it, as an approval does).
  */
 export type EscalationState =
   | { kind: "none" }
   | { kind: "open"; escalated: EntryOf<"escalated">; asked: boolean }
-  | { kind: "approved" | "rejected"; escalated: EntryOf<"escalated">; decided: EntryOf<"decided"> };
+  | { kind: "approved" | "rejected"; escalated: EntryOf<"escalated">; decided: EntryOf<"decided"> }
+  | { kind: "swapped"; escalated: EntryOf<"escalated">; swapped: EntryOf<"policy.swapped"> };
 
 export function escalationState(h: History): EscalationState {
   const e = last(h.escalated);
   if (!e) return { kind: "none" };
-  const d = last(h.decided.get("escalation"));
-  if (d && d.seq > e.seq) return { kind: d.data.verdict === "approve" ? "approved" : "rejected", escalated: e, decided: d };
+  const d = (h.decided.get("escalation") ?? []).find((x) => x.seq > e.seq);
+  const s = h.swapped.find((x) => x.seq > e.seq);
+  if (d && !(s && s.seq < d.seq)) return { kind: d.data.verdict === "approve" ? "approved" : "rejected", escalated: e, decided: d };
+  if (s) return { kind: "swapped", escalated: e, swapped: s };
   const asked = (h.waiting.get("escalation") ?? []).some((w) => w.seq > e.seq);
   return { kind: "open", escalated: e, asked };
 }
@@ -318,7 +363,7 @@ export function escalationDecision(h: History): EntryOf<"decided"> | undefined {
   return s.kind === "approved" || s.kind === "rejected" ? s.decided : undefined;
 }
 
-/** The last approved escalation: rework count and wait clocks start after it (SPEC §7.2, §7.4). */
+/** The last approved escalation. */
 export function lastApprovedEscalation(h: History): EntryOf<"decided"> | undefined {
   const list = h.decided.get("escalation") ?? [];
   for (let i = list.length - 1; i >= 0; i--) if (list[i]!.data.verdict === "approve") return list[i];
@@ -326,11 +371,20 @@ export function lastApprovedEscalation(h: History): EntryOf<"decided"> | undefin
 }
 
 /**
- * Runs planned with `rework: true` since the last approved escalation (SPEC §7.2). A run a rejected approval sent,
- * a crash retry and a retry after an answer are planned with `rework: false`, so they don't count.
+ * Where the rework count and the wait clocks start again: the latest of the last approved escalation, the last swap
+ * and the `observed issue` at which an idle issue could run again.
+ */
+export function resetPoint(h: History): Entry | undefined {
+  const points = [lastApprovedEscalation(h), last(h.swapped), h.resumed].filter((e): e is NonNullable<typeof e> => e !== undefined);
+  return points.reduce<Entry | undefined>((a, b) => (a === undefined || b.seq > a.seq ? b : a), undefined);
+}
+
+/**
+ * Runs planned with `rework: true` since the reset point. A run a rejected approval sent, a crash retry and a retry
+ * after an answer are planned with `rework: false`, so they don't count.
  */
 export function reworkCount(h: History): number {
-  const from = lastApprovedEscalation(h)?.seq ?? 0;
+  const from = resetPoint(h)?.seq ?? 0;
   return h.runs.filter((r) => r.rework && r.planned.seq > from).length;
 }
 
@@ -340,14 +394,17 @@ export function escalatedFor(h: History, seq: number): boolean {
 }
 
 /**
- * Whether an escalation about the entry at `seq` was approved: the first `decided escalation` after that
- * `escalated` approves it. While it is open, or after it was rejected, false.
+ * Whether an escalation about the entry at `seq` was approved: the first `decided escalation` or swap after that
+ * `escalated` approves it, a swap answering it as an approval does. While it is open, or after it was rejected, false.
  */
 export function escalationApprovedFor(h: History, seq: number): boolean {
   const decided = h.decided.get("escalation") ?? [];
   return h.escalated.some((e) => {
     if (e.seq <= seq || e.cause !== seq) return false;
-    return decided.find((d) => d.seq > e.seq)?.data.verdict === "approve";
+    const d = decided.find((x) => x.seq > e.seq);
+    const s = h.swapped.find((x) => x.seq > e.seq);
+    if (s && (!d || s.seq < d.seq)) return true;
+    return d?.data.verdict === "approve";
   });
 }
 

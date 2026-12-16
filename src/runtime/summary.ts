@@ -3,7 +3,7 @@
  * `<issue>:<seq> <author> <kind> <summary>`. Ids are raw here; the golden runner normalises them.
  */
 import type { Entry, EntryOf, FlatGraph, Versions } from "../schema/index.ts";
-import { isUnlisted } from "../kernel/index.ts";
+import { isUnlisted, openEscalation, readHistory } from "../kernel/index.ts";
 import { deliveredOf, makesFindings } from "../vocab/index.ts";
 
 export interface SummaryContext {
@@ -13,11 +13,11 @@ export interface SummaryContext {
   baseTree?: () => string | undefined;
 }
 
-/** The graph in force at an entry: the latest `policy.migrated` or `issue.started` before it. */
+/** The graph in force at an entry: the latest `policy.migrated`, `policy.swapped` or `issue.started` before it. */
 function graphAt(entries: readonly Entry[], seq: number): FlatGraph | undefined {
   for (let i = Math.min(seq, entries.length) - 1; i >= 0; i--) {
     const e = entries[i]!;
-    if (e.kind === "policy.migrated" || e.kind === "issue.started") return e.data.graph;
+    if (e.kind === "policy.migrated" || e.kind === "policy.swapped" || e.kind === "issue.started") return e.data.graph;
   }
   return undefined;
 }
@@ -109,7 +109,7 @@ function observedText(e: EntryOf<"observed">): string {
       if (isUnlisted(value)) return `issue #${key} (left the list)`;
       const v = value as { labels?: string[]; assignee?: string | null };
       const labels = v.labels && v.labels.length > 0 ? `labels ${v.labels.join(", ")}` : "no labels";
-      return `issue #${key} (${labels}${v.assignee ? `, assignee ${v.assignee}` : ""})`;
+      return `issue #${key} (${labels}, ${v.assignee ? `assignee ${v.assignee}` : "no assignee"})`;
     }
     case "base":
       return `base ${key} ${String(value)}`;
@@ -197,6 +197,10 @@ export function summaryOf(entries: readonly Entry[], e: Entry, ctx: SummaryConte
       return e.data.reason;
     case "policy.migrated":
       return `${e.data.graph.policy} (${e.data.graph.goals.length} goals pinned)`;
+    case "policy.swapped": {
+      const answers = openEscalation(readHistory(entries.slice(0, e.seq - 1))) ? " · answers the escalation" : "";
+      return `${e.data.from} to ${e.data.to} (${e.data.graph.goals.length} goals pinned)${answers}`;
+    }
     case "run.planned":
       return `${e.data.run} ${e.data.goal}${e.data.from !== undefined ? ` from ${e.data.from}` : ""}: ${e.data.reason}`;
     case "run.started":

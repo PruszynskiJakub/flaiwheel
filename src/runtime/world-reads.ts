@@ -3,10 +3,10 @@
  * `{ labels, assignee }`), `base` (key the base branch, value its sha) and `branch` (key `story/<issue>`, value
  * `{ diff | null, tree, head, paths, size }`), and writing an observation only when its value changed.
  */
-import { OBSERVED } from "../kernel/index.ts";
+import { latestObserved, OBSERVED, type History } from "../kernel/index.ts";
 import type { Entry, EntryOf } from "../schema/index.ts";
 import { canonical } from "../util/hash.ts";
-import type { ListedIssue } from "../loader/index.ts";
+import { matchPolicy, type ListedIssue, type LoadResult, type PolicyLookup } from "../loader/index.ts";
 import { issueNumberOf, readBranchAt } from "../vocab/context.io.ts";
 import type { IssueContext, RepoContext } from "./context.ts";
 import type { Observation, WorldReader } from "./effects.ts";
@@ -59,4 +59,12 @@ export function recordObservation(ctx: IssueContext, obs: Observation | undefine
   const prev = lastObserved(ctx.journal.entries, obs.name);
   if (prev && prev.data.key === obs.key && canonical(prev.data.value) === canonical(obs.value)) return undefined;
   return ctx.journal.append("world", { kind: "observed", data: { name: obs.name, key: obs.key, value: obs.value } }) as EntryOf<"observed">;
+}
+
+/** The policy lookup on the issue as last observed; undefined while no `observed issue` has its labels. */
+export function observedLookup(load: LoadResult, owner: string, h: History): PolicyLookup | undefined {
+  const seen = latestObserved(h, OBSERVED.issue)?.data.value as { labels?: unknown; assignee?: unknown } | null | undefined;
+  if (!seen || typeof seen !== "object" || !Array.isArray(seen.labels)) return undefined;
+  const listed = { number: 0, title: "", labels: seen.labels.map(String), assignee: typeof seen.assignee === "string" ? seen.assignee : null };
+  return matchPolicy(load, listed, owner);
 }

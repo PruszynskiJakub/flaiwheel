@@ -176,7 +176,7 @@ describe("triage (GOLDENS 10)", () => {
   test("a triage issue answered from a copy at the base and posted as one comment", () => {
     // no `on: base` goal: no base is observed and there is no branch, so the copy's tree is the base ref's now
     const j = new J("issue-2", { treeOfCommit: () => undefined, baseTree: () => "T0" });
-    expect(j.add("observed", "world", { name: "issue", key: "2", value: { labels: [], assignee: null } })).toBe("issue-2:1 world observed issue #2 (no labels)");
+    expect(j.add("observed", "world", { name: "issue", key: "2", value: { labels: [], assignee: null } })).toBe("issue-2:1 world observed issue #2 (no labels, no assignee)");
     expect(j.started(triageGraph(), "Make it purple", 2)).toBe('issue-2:2 runtime issue.started triage "Make it purple" (issue #2, 2 goals pinned)');
     expect(
       j.add("run.planned", "runtime", { run: "issue-2-r1", goal: "answer", reason: "due, never produced", rework: false }),

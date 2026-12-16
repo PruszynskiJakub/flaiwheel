@@ -13,7 +13,8 @@ export interface ListedIssue {
   assignee: string | null;
 }
 
-export type PolicyLookup = { runs: string } | { idle: string };
+/** `fix`: a policy label mistake the owner puts right, as the waiting list names it. */
+export type PolicyLookup = { runs: string } | { idle: string; fix?: string };
 
 /** The issue's policy labels, in the order the tracker gives its labels. */
 export function policyLabels(labels: readonly string[]): string[] {
@@ -25,9 +26,9 @@ export function lookupPolicy(issue: Pick<ListedIssue, "labels" | "assignee">, ow
   if (issue.assignee !== owner) return { idle: `not assigned to ${owner}` };
   const labels = policyLabels(issue.labels);
   if (labels.length === 0) return { idle: "no policy label" };
-  if (labels.length > 1) return { idle: `two policy labels: ${labels.join(", ")}` };
+  if (labels.length > 1) return { idle: `two policy labels: ${labels.join(", ")}`, fix: "two policy labels: keep one" };
   const name = labels[0]!.slice(POLICY_LABEL_PREFIX.length);
-  if (!policies.includes(name)) return { idle: `${labels[0]}: no such policy` };
+  if (!policies.includes(name)) return { idle: `${labels[0]}: no such policy`, fix: `${labels[0]} is no policy: ${[...policies].sort().join(", ")}` };
   return { runs: name };
 }
 

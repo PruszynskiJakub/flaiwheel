@@ -488,8 +488,14 @@ describe("the policy label", () => {
     expect(lookupPolicy(issue(["flaiwheel", "policy:story"], "someone-else"), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
     expect(lookupPolicy(issue(["flaiwheel", "policy:story"], null), "you", POLICIES)).toEqual({ idle: "not assigned to you" });
     expect(lookupPolicy(issue(["flaiwheel"]), "you", POLICIES)).toEqual({ idle: "no policy label" });
-    expect(lookupPolicy(issue(["flaiwheel", "policy:story", "policy:hotfix"]), "you", POLICIES)).toEqual({ idle: "two policy labels: policy:story, policy:hotfix" });
-    expect(lookupPolicy(issue(["flaiwheel", "policy:stroy"]), "you", POLICIES)).toEqual({ idle: "policy:stroy: no such policy" });
+    expect(lookupPolicy(issue(["flaiwheel", "policy:story", "policy:hotfix"]), "you", POLICIES)).toEqual({
+      idle: "two policy labels: policy:story, policy:hotfix",
+      fix: "two policy labels: keep one",
+    });
+    expect(lookupPolicy(issue(["flaiwheel", "policy:stroy"]), "you", POLICIES)).toEqual({
+      idle: "policy:stroy: no such policy",
+      fix: "policy:stroy is no policy: hotfix, story, triage",
+    });
   });
 
   test("a refused policy is no policy; a home policy of its own name is one", () => {

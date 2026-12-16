@@ -110,10 +110,10 @@ export function issueNumberOf(ctx: IssueContext): number {
   return issueNumber(ctx.issue);
 }
 
-/** The pinned graph: the latest `policy.migrated`, else `issue.started`'s; undefined before the issue started. */
+/** The pinned graph: the latest `policy.migrated` or `policy.swapped`, else `issue.started`'s; undefined before the issue started. */
 export function pinnedGraph(entries: readonly Entry[]): FlatGraph | undefined {
-  const pin = entries.findLast((e) => e.kind === "policy.migrated" || e.kind === "issue.started");
-  return pin?.kind === "policy.migrated" || pin?.kind === "issue.started" ? pin.data.graph : undefined;
+  const pin = entries.findLast((e) => e.kind === "policy.migrated" || e.kind === "policy.swapped" || e.kind === "issue.started");
+  return pin?.kind === "policy.migrated" || pin?.kind === "policy.swapped" || pin?.kind === "issue.started" ? pin.data.graph : undefined;
 }
 
 /** A delivered file an action reads: the run that wrote it, its path and its text. */
