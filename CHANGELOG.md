@@ -3,7 +3,7 @@
 Each release of `@pruszynskijakub/flaiwheel`, newest first. The `release` policy writes the next entry
 ([docs/wiki/release.md](docs/wiki/release.md)).
 
-## Unreleased
+## 0.4.0 (2026-12-16)
 
 ### Breaking
 
@@ -32,6 +32,7 @@ Each release of `@pruszynskijakub/flaiwheel`, newest first. The `release` policy
   only where the home changed it; `policy check` warns that the built-in changed until the copy's header is updated.
 - Label each issue for flaiwheel `flaiwheel` plus `policy:<name>`, and assign it to the owner.
 - There is no upgrade path for issues already running: finish or abandon them on 0.3.1 first.
+- A 0.3.1 state folder can't be read by 0.4.0, closed journals included (their pinned graph has `starts`): move the home's state folder aside (`~/.local/state/flaiwheel/<home-id>`) before the first tick.
 
 ## 0.3.1 (2026-12-14)
 
