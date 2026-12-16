@@ -48,13 +48,17 @@ describe("cleanup on close (SPEC §13)", () => {
     toMergeable(cw);
     cw.ok(["world", "merge", "1"]);
     const r = tick(cw);
-    expect(cw.named(r.stdout.trimEnd().split("\n"))).toEqual(["issue-1:35 world observed pr-merged #1 · merged", "issue-1:36 runtime issue.closed merged"]);
+    expect(cw.named(r.stdout.trimEnd().split("\n"))).toEqual([
+      "issue-1:35 world observed issue #1 (left the list)",
+      "issue-1:36 world observed pr-merged #1 · merged",
+      "issue-1:37 runtime issue.closed merged",
+    ]);
     expect(r.stderr).toBe("");
     expect(existsSync(worktree(cw))).toBe(false);
     expect(branchThere(cw)).toBe(false);
     expect(git(["worktree", "list"], { cwd: cw.repo }).split("\n")).toHaveLength(1);
     expect(tick(cw)).toEqual({ stdout: "nothing to do\n", stderr: "" });
-    expect(cw.kinds()).toHaveLength(36);
+    expect(cw.kinds()).toHaveLength(37);
   }, LONG);
 
   test("an uncommitted file keeps both with one note across ticks; removed once it is gone", () => {

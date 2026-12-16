@@ -3,7 +3,7 @@
  * what the runtime would write. Seq numbers match the goldens where the scenario shows them.
  */
 import { describe, expect, test } from "bun:test";
-import { step } from "../../src/kernel/index.ts";
+import { finishedPolicy, step } from "../../src/kernel/index.ts";
 import { bare, DAY, MIN, Sim, storyGraph, triageGraph, withGoals } from "../helpers/kernel-sim.ts";
 
 const story = () => storyGraph();
@@ -109,7 +109,7 @@ describe("golden 1: story-happy", () => {
       "34 waiting merged for world",
     ]);
     s.merge();
-    expect(s.tick()).toEqual(["35 observed pr-merged merged", "36 issue.closed merged"]);
+    expect(s.tick()).toEqual(['35 observed issue {"listed":false}', "36 observed pr-merged merged", "37 issue.closed merged"]);
     expect(s.tick()).toEqual([]);
     expect(s.entries.filter((e) => e.kind === "run.planned").length).toBe(4);
   });
@@ -272,7 +272,7 @@ describe("golden 8: story-time-stop", () => {
 });
 
 describe("golden 10: triage", () => {
-  test("answer, then the comment action posts it; closed comment", () => {
+  test("answer, then the comment action posts it; the policy finishes, the issue stays open", () => {
     const s = new Sim(triageGraph());
     s.start();
     expect(s.tick()).toEqual([
@@ -282,8 +282,8 @@ describe("golden 10: triage", () => {
       '6 evidence answer ok {} {"text":"H1"}',
       "7 action.requested issue-1/comment/1",
       "8 action.finished issue-1/comment/1 ok",
-      "9 issue.closed comment",
     ]);
+    expect(finishedPolicy(s.entries, s.graph)).toBe("comment");
     // the comment is recorded at answer's hash
     expect(s.entries[7]!.data).toMatchObject({ versions: { answer: textAt(s, 5) } });
     expect(s.tick()).toEqual([]);
@@ -453,7 +453,7 @@ describe("golden 17: story-merge-wait-limit", () => {
     s.advance(2 * DAY);
     expect(s.tick()).toEqual([]);
     s.merge();
-    expect(s.tick()).toEqual(["38 observed pr-merged merged", "39 issue.closed merged"]);
+    expect(s.tick()).toEqual(['38 observed issue {"listed":false}', "39 observed pr-merged merged", "40 issue.closed merged"]);
   });
 
   test("after the approval, another full wait escalates again", () => {

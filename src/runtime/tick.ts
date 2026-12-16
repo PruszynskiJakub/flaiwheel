@@ -19,7 +19,19 @@ import { GhError } from "../adapters/gh.ts";
 import { isDetached } from "../adapters/harness.ts";
 import { JournalConflict, readJournal } from "../journal/index.ts";
 import { matchPolicy, type ListedIssue } from "../loader/index.ts";
-import { goalStates, issuePhase, OBSERVED, pinnedGraph, readHistory, runPhase, step, UNLISTED, type Move } from "../kernel/index.ts";
+import {
+  finishedPolicy,
+  goalStates,
+  issuePhase,
+  OBSERVED,
+  pinnedGraph,
+  readHistory,
+  runPhase,
+  step,
+  UNLISTED,
+  type Move,
+  type RunInfo,
+} from "../kernel/index.ts";
 import { compareIssues, type FlatGraph } from "../schema/index.ts";
 import { checkEvidence, runCheck } from "../vocab/check.io.ts";
 import { readDelivered, textHash } from "../vocab/delivered/index.io.ts";
@@ -250,7 +262,7 @@ export class Tick {
       this.out.flush(ctx);
     }
     // a known open issue missing from a whole list left it (closed or its `flaiwheel` label removed, its file gone): observed
-    // `{ listed: false }`, and the kernel closes it `withdrawn` in the settle. Missing from a list that isn't whole
+    // `{ listed: false }`, and the kernel closes it in the settle. Missing from a list that isn't whole
     // (or malformed), it still watches its base
     for (const issue of known) {
       if (listed.has(issue)) continue;
@@ -337,9 +349,11 @@ export class Tick {
     });
   }
 
+  /** A finished policy reads no more of the world than its issue: nothing it observes would move it. */
   private observeBase(ctx: IssueContext): void {
     const graph = pinnedGraph(ctx.journal.entries);
-    if (graph?.goals.some((g) => g.redoWhen.includes("$main"))) recordObservation(ctx, readBase(ctx));
+    if (!graph || finishedPolicy(ctx.journal.entries, graph)) return;
+    if (graph.goals.some((g) => g.redoWhen.includes("$main"))) recordObservation(ctx, readBase(ctx));
   }
 
   // 2. Reconcile
@@ -449,7 +463,7 @@ export class Tick {
       try {
         const graph = pinnedGraph(ctx.journal.entries);
         if (!graph) return;
-        this.refresh(ctx, graph);
+        if (!finishedPolicy(ctx.journal.entries, graph)) this.refresh(ctx, graph);
         this.out.flush(ctx);
         // the kernel gates worktree actions on the journal's live run; an ended run's process still there is the runtime's to know
         const lingering = this.lingering.has(ctx.issue);
@@ -480,22 +494,34 @@ export class Tick {
     return true;
   }
 
+  /**
+   * As at the time limit: `run.stopped` recorded first, then its process tree killed and its copy dropped; a worktree
+   * is cleanup's.
+   */
+  private stopRun(ctx: IssueContext, r: RunInfo, reason: "closed" | "idle"): void {
+    ctx.journal.append("runtime", { kind: "run.stopped", data: { run: r.run, reason } });
+    const pid = runPid(ctx, r.run);
+    if (groupAlive(pid)) killTree(pid);
+    dropCopy(ctx, r.run);
+    this.out.flush(ctx);
+  }
+
   /** Execute one action by writing the entries the kernel expects. */
   private async execute(ctx: IssueContext, graph: FlatGraph, a: Move): Promise<void> {
     const j = ctx.journal;
     switch (a.kind) {
       case "close": {
-        // a run still live stops with its issue (rebuild-rulings R18), as at the time limit: `run.stopped` recorded
-        // first, then its process tree killed and its copy dropped; a worktree is cleanup's (SPEC §13)
+        // a run still live stops with its issue (rebuild-rulings R18)
         for (const r of readHistory(j.entries).runs) {
           if (runPhase(r) !== "live" || !r.started) continue;
-          j.append("runtime", { kind: "run.stopped", data: { run: r.run, reason: "closed" } });
-          const pid = runPid(ctx, r.run);
-          if (groupAlive(pid)) killTree(pid);
-          dropCopy(ctx, r.run);
-          this.out.flush(ctx);
+          this.stopRun(ctx, r, "closed");
         }
         j.append("runtime", { kind: "issue.closed", data: { reason: a.reason } });
+        return;
+      }
+      case "stop_run": {
+        const r = readHistory(j.entries).runById.get(a.run);
+        if (r) this.stopRun(ctx, r, "idle");
         return;
       }
       case "escalate":

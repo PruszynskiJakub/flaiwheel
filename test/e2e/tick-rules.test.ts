@@ -313,7 +313,11 @@ describe("the tick (SPEC §12)", () => {
     w.now = new Date(now + 6 * 86_400_000).toISOString();
     expect(w.tick()).toEqual(["nothing to do"]);
     w.ok(["world", "merge", "1"]);
-    expect(entryLines(w.tick())).toEqual(["issue-1:38 world observed pr-merged #1 · merged", "issue-1:39 runtime issue.closed merged"]);
+    expect(entryLines(w.tick())).toEqual([
+      "issue-1:38 world observed issue #1 (left the list)",
+      "issue-1:39 world observed pr-merged #1 · merged",
+      "issue-1:40 runtime issue.closed merged",
+    ]);
   }, 90_000);
 
   test("waiting.md lists what waits for the owner newest first", () => {
@@ -363,6 +367,36 @@ describe("the tick (SPEC §12)", () => {
       'issue-3:3 runtime issue.started triage "Two" (issue #3, 2 goals pinned)',
     ]);
     expect(w.kinds("issue-2")).toEqual(["observed"]);
+  }, 90_000);
+
+  test("GOLDENS 10: done finishes the policy, not the issue; idle until it leaves the list, then closed by its done goal", () => {
+    const answer = (content: string): ScriptStep[] => [{ write: { path: "$FLAIWHEEL_OUT/comment.md", content } }, { cli: ["end", "ok"] }];
+    w = new CliWorld({
+      issues: {
+        1: { title: "Crash on start", labels: ["flaiwheel", "policy:triage"], assignee: "you" },
+        2: { title: "Make it purple", labels: ["flaiwheel", "policy:triage"], assignee: "you" },
+        3: { title: "Not mine", labels: ["flaiwheel", "policy:story"], assignee: "someone-else" },
+        4: { title: "Not flaiwheel's", labels: ["policy:story"], assignee: "you" },
+      },
+      agents: { answer: [answer("Thanks: I can reproduce the crash on start.\n"), answer("Not planned for now.\n")] },
+    });
+    const first = entryLines(w.tick());
+    expect(first.filter((l) => l.startsWith("issue-1:")).at(-1)).toBe("issue-1:8 runtime action.finished comment issue-1/comment/1 ok · 1 comment");
+    expect(w.tick()).toEqual(["nothing to do"]);
+    expect(w.ok(["status"])).toEqual([
+      "issue-1  triage  finished comment · idle",
+      "issue-2  triage  finished comment · idle",
+      "issue-3  -       idle (not assigned to you)",
+    ]);
+    expect(w.ok(["status", "issue-1"])[0]).toBe('triage issue-1  "Crash on start"  finished comment · idle');
+    for (const issue of ["issue-1", "issue-2", "issue-3"]) expect(w.kinds(issue)).not.toContain("issue.closed");
+    expect(w.waitingMd()).toBe("");
+
+    // closed on the tracker: it leaves the list and closes by the done goal that holds
+    const tracker = new LocalTracker(join(w.repo, "issues"));
+    tracker.close(1);
+    expect(entryLines(w.tick())).toEqual(["issue-1:9 world observed issue #1 (left the list)", "issue-1:10 runtime issue.closed comment"]);
+    expect(w.ok(["status"])[0]).toBe("issue-1  triage  closed comment");
   }, 90_000);
 
   test("refused policies are said every tick, yet a tick with nothing new says nothing to do", () => {

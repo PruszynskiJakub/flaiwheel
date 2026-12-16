@@ -128,6 +128,8 @@ export class Sim {
   comments: string[] = [];
   /** The next update-branch conflicts (files). */
   conflict: string[] | null = null;
+  /** The tracker no longer lists the issue: a merge whose `Closes #1` closed it. */
+  unlisted = false;
   /** The next time a goal's action is taken it fails with this result error. */
   failAction: Record<string, string> = {};
   checkOk: (tree: string) => boolean = () => true;
@@ -223,6 +225,7 @@ export class Sim {
 
   /** Refresh observations: the base (for `$main`), the branch head, and every wait that isn't blocked. */
   observe(): void {
+    if (this.unlisted) this.observeIfChanged("issue", "1", { listed: false });
     if (this.graph.goals.some((g) => g.redoWhen.includes("$main"))) this.observeIfChanged("base", "main", this.base);
     if (this.branch) {
       this.branch.head ??= `K${++this.n.head}`;
@@ -359,8 +362,10 @@ export class Sim {
   resolveComment(id: string): void {
     this.pr!.comments = this.pr!.comments.filter((c) => c !== id);
   }
-  merge(): void {
+  /** Merge the PR; its `Closes #1` closes the issue, unless `closesIssue` is false (a PR body without it). */
+  merge(closesIssue = true): void {
     this.pr!.state = "merged";
+    if (closesIssue) this.unlisted = true;
   }
 
   /** Execute one action as the runtime would. */
@@ -368,6 +373,9 @@ export class Sim {
     switch (a.kind) {
       case "close":
         this.add("issue.closed", "runtime", { reason: a.reason });
+        return;
+      case "stop_run":
+        this.add("run.stopped", "runtime", { run: a.run, reason: "idle" });
         return;
       case "escalate": {
         const data: Record<string, unknown> = { reason: a.reason };

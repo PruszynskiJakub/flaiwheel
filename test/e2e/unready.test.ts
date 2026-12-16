@@ -64,7 +64,7 @@ test("ready, a conflicting base move: the PR goes back to draft, is reworked, ap
   expect(w.forge().get(1)).toMatchObject({ draft: false, keys: ["issue-1/pr/1", "issue-1/ready/1", "issue-1/ready/undo-1", "issue-1/pr/2", "issue-1/ready/2"] });
 
   w.ok(["world", "merge", "1"]);
-  expect(entryLines(w.tick()).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed pr-merged #1 · merged", "runtime issue.closed merged"]);
+  expect(entryLines(w.tick()).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed issue #1 (left the list)", "world observed pr-merged #1 · merged", "runtime issue.closed merged"]);
   const fins = w.entries().filter((e) => e.kind === "action.finished" && e.data.goal === "ready");
   expect(fins.map((e) => (e.kind === "action.finished" ? [e.data.key, e.data.ok] : []))).toEqual([
     ["issue-1/ready/1", true],
@@ -101,5 +101,5 @@ test("ready, a clean base move: back to draft, merged, pushed, retested, marked 
   expect(w.ok(["status", "issue-1"]).find((l) => l.trimStart().startsWith("ready "))).toMatch(/✓/);
 
   w.ok(["world", "merge", "1"]);
-  expect(entryLines(w.tick()).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed pr-merged #1 · merged", "runtime issue.closed merged"]);
+  expect(entryLines(w.tick()).map((l) => l.replace(/^issue-1:\d+ /, ""))).toEqual(["world observed issue #1 (left the list)", "world observed pr-merged #1 · merged", "runtime issue.closed merged"]);
 }, 180_000);

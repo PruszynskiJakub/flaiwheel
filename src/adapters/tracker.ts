@@ -22,6 +22,7 @@ export const TrackerIssueFile = z.strictObject({
   labels: z.array(z.string().min(1)).default([]),
   assignee: z.string().min(1).nullable().default(null),
   comments: z.array(IssueComment).default([]),
+  closed: z.boolean().optional(),
 });
 export type TrackerIssueFile = z.infer<typeof TrackerIssueFile>;
 

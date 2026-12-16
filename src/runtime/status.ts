@@ -7,7 +7,10 @@ import { join } from "node:path";
 import {
   branchValue,
   dueText,
+  finishedPolicy,
   goalStates,
+  latestObserved,
+  OBSERVED,
   openEscalation,
   openFindings,
   readHistory,
@@ -18,6 +21,7 @@ import {
   type History,
 } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
+import { matchPolicy } from "../loader/index.ts";
 import type { Entry, EntryOf, FlatGraph } from "../schema/index.ts";
 import { deliveredOf, makesCode, makesFindings, ACTIONS, WAITS } from "../vocab/index.ts";
 import { knownIssues, type Runtime } from "./repo.ts";
@@ -25,10 +29,26 @@ import { pinDiffLine } from "./migrate.ts";
 import { openNotesAt, versionsText, withOpenNotes } from "./summary.ts";
 import { notesText, openQuestion, ownerApprovalWaits } from "./waiting.ts";
 
+/** An issue's state in `status`'s list: closed, finished and idle, open, or idle with why while it never ran. */
+function issueState(rt: Runtime, h: History): string {
+  if (h.closed) return `closed ${h.closed.data.reason}`;
+  if (h.pinned) {
+    const finished = finishedPolicy(h.entries, h.pinned);
+    return finished ? finishedText(finished) : "open";
+  }
+  const seen = latestObserved(h, OBSERVED.issue)?.data.value as { labels?: unknown; assignee?: unknown } | undefined;
+  if (!seen || !Array.isArray(seen.labels)) return "open";
+  const listed = { number: 0, title: "", labels: seen.labels.map(String), assignee: typeof seen.assignee === "string" ? seen.assignee : null };
+  const m = matchPolicy(rt.load, listed, rt.config.owner);
+  return "idle" in m ? `idle (${m.idle})` : "open";
+}
+
+const finishedText = (goal: string) => `finished ${goal} · idle`;
+
 export function renderIssues(rt: Runtime): string {
   const rows = knownIssues(rt.paths).map((s) => {
     const h = readHistory(readJournal(rt.paths, s));
-    return [s, h.pinned?.policy ?? "?", h.closed ? `closed ${h.closed.data.reason}` : "open"];
+    return [s, h.pinned?.policy ?? "-", issueState(rt, h)];
   });
   if (rows.length === 0) return "no issues";
   const w0 = Math.max(...rows.map((r) => r[0]!.length)) + 2;
@@ -194,7 +214,9 @@ export function renderStatus(rt: Runtime, issue: string, opts: { forAgent?: bool
   const graph = h.pinned;
   if (!graph || !h.started) throw new Error(`no issue ${issue}`);
   const rework = wentRound(h) ? `  ${reworkText(h, graph)}` : "";
-  const out = [`${graph.policy} ${issue}  ${JSON.stringify(h.started.data.title)}${rework}${h.closed ? `  closed ${h.closed.data.reason}` : ""}`];
+  const finished = h.closed ? undefined : finishedPolicy(entries, graph);
+  const end = h.closed ? `  closed ${h.closed.data.reason}` : finished ? `  ${finishedText(finished)}` : "";
+  const out = [`${graph.policy} ${issue}  ${JSON.stringify(h.started.data.title)}${rework}${end}`];
   const differs = h.closed || opts.forAgent ? undefined : pinDiffLine(rt, issue, graph);
   if (differs) out.push(`  ${differs}`);
   out.push("");
@@ -238,7 +260,8 @@ export function statusJson(rt: Runtime, issue: string): unknown {
     blockedBy: s.blockedBy,
     ...(s.due ? { dueReason: dueText(s.due) } : {}),
   }));
-  return { issue, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, goals };
+  const finished = h.closed ? null : (finishedPolicy(entries, h.pinned) ?? null);
+  return { issue, policy: h.pinned.policy, title: h.started?.data.title ?? null, closed: h.closed?.data.reason ?? null, finished, goals };
 }
 
 /** One issue's goal graph as `status <issue>` prints it, full ids (the name plan §4 gives `renderStatus` for inputs). */

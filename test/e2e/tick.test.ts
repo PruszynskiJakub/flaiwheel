@@ -27,7 +27,7 @@ const GOLDEN_1_KINDS = [
   "run.started", "run.ended", "evidence", "action.requested", "action.finished", "observed", "action.requested", "action.finished", "waiting",
   "decided",
   "action.requested", "action.finished", "observed", "waiting",
-  "observed", "issue.closed",
+  "observed", "observed", "issue.closed",
 ];
 
 type Started = Extract<Entry, { kind: "run.started" }>["data"];
@@ -146,13 +146,17 @@ describe("golden 1: story-happy", () => {
       "issue-1:33 world observed pr-merged #1 · open",
       "issue-1:34 runtime waiting merged for world · PR #1",
     ]);
-    expect(cw.ok(["world", "merge", "1"])).toEqual(["merged PR #1"]);
-    expect(tick()).toEqual(["issue-1:35 world observed pr-merged #1 · merged", "issue-1:36 runtime issue.closed merged"]);
+    expect(cw.ok(["world", "merge", "1"])).toEqual(["merged PR #1, closed issue #1"]);
+    expect(tick()).toEqual([
+      "issue-1:35 world observed issue #1 (left the list)",
+      "issue-1:36 world observed pr-merged #1 · merged",
+      "issue-1:37 runtime issue.closed merged",
+    ]);
     expect(tick()).toEqual(["nothing to do"]);
 
     expect(cw.kinds()).toEqual(GOLDEN_1_KINDS);
     const journal = cw.ok(["journal", "issue-1"]);
-    expect(journal).toHaveLength(36);
+    expect(journal).toHaveLength(37);
     expect(journal[5]).toBe("issue-1:6 agent:issue-1-r1 run.ended ok");
     expect(cw.ok(["status"])).toEqual(["issue-1  story  closed merged"]);
 

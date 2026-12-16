@@ -1,7 +1,8 @@
 /**
  * The local tracker (SPEC §3 `tracker: { kind: local, dir: issues }`): one JSON file per issue,
- * `<repo>/<dir>/<n>.json`, holding `{ title, body, labels, assignee, comments }`, each comment `{ author, text }`.
- * The number is the file name. Written only by the `comment` action and by tests (the world).
+ * `<repo>/<dir>/<n>.json`, holding `{ title, body, labels, assignee, comments, closed? }`, each comment
+ * `{ author, text }`. The number is the file name. Written only by the `comment` action and by the world (`world
+ * merge` closes the issue a PR body names, as GitHub does; tests).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ export { TrackerIssueFile, type IssueComment, type TrackerIssue, type TrackerRea
 const FILE_RE = /^([1-9][0-9]*)\.json$/;
 
 function isVisible(issue: TrackerIssue): boolean {
-  return issue.labels.includes(VISIBLE_LABEL);
+  return issue.closed !== true && issue.labels.includes(VISIBLE_LABEL);
 }
 
 export class LocalTracker implements Tracker {
@@ -88,6 +89,12 @@ export class LocalTracker implements Tracker {
   addLabel(n: number, label: string): TrackerIssue {
     const { number: _, ...i } = this.get(n);
     return i.labels.includes(label) ? { number: n, ...i } : this.write(n, { ...i, labels: [...i.labels, label] });
+  }
+
+  /** Close the issue (the world's side): it leaves the list. */
+  close(n: number): TrackerIssue {
+    const { number: _, ...i } = this.get(n);
+    return this.write(n, { ...i, closed: true });
   }
 
   /** Post one comment as `author`. */

@@ -54,6 +54,16 @@ describe("local tracker (SPEC §3)", () => {
     expect(t.get(1).labels).toEqual(["hotfix"]);
   });
 
+  test("a closed issue is not on the list, but is still read by number", () => {
+    const t = new LocalTracker(join(tmp.dir, "issues"));
+    t.write(1, { title: "Add ok file", labels: ["flaiwheel", "policy:story"] });
+    t.write(2, { title: "Other", labels: ["flaiwheel", "policy:story"] });
+    t.close(1);
+    expect(t.list().map((r) => (r.ok ? r.issue.number : r.number))).toEqual([2]);
+    expect(t.whole()).toBe(true);
+    expect(t.get(1)).toMatchObject({ title: "Add ok file", closed: true });
+  });
+
   test("a comment is { author, text }: a bare string is malformed", () => {
     const t = new LocalTracker(join(tmp.dir, "issues"));
     t.write(1, { title: "x" });

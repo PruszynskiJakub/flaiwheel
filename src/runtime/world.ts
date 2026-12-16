@@ -4,6 +4,7 @@
  * is github they are refused (exit 3, nothing done): there the world is GitHub (ruling R12).
  */
 import { LocalForge } from "../adapters/forge-local.ts";
+import { LocalTracker } from "../adapters/tracker-local.ts";
 import type { RepoContext } from "./context.ts";
 import { failed, ok, refused, type CommandResult } from "./owner.ts";
 
@@ -15,6 +16,18 @@ function prNumber(arg: string | undefined): number | undefined {
   return arg && /^[1-9][0-9]*$/.test(arg) ? Number(arg) : undefined;
 }
 
+const CLOSES_RE = /^Closes #([1-9][0-9]*)\.$/m;
+
+/** The local tracker's issue a merged PR's body names with `Closes #<n>.`, closed as GitHub closes it; its number. */
+function closedIssue(ctx: RepoContext, body: string): number | undefined {
+  const m = CLOSES_RE.exec(body);
+  if (!m || !(ctx.tracker instanceof LocalTracker)) return undefined;
+  const n = Number(m[1]);
+  if (ctx.tracker.read(n)?.ok !== true) return undefined;
+  ctx.tracker.close(n);
+  return n;
+}
+
 export function worldCommand(ctx: RepoContext, args: string[]): CommandResult {
   if (ctx.config.forge.kind !== "local") return refused(WORLD_ON_GITHUB);
   const [sub, a, ...rest] = args;
@@ -23,8 +36,9 @@ export function worldCommand(ctx: RepoContext, args: string[]): CommandResult {
       case "merge": {
         const n = prNumber(a);
         if (n === undefined || rest.length > 0) break;
-        ctx.forge.merge(n);
-        return ok(`merged PR #${n}`);
+        const pr = ctx.forge.merge(n);
+        const closes = closedIssue(ctx, pr.body);
+        return ok(`merged PR #${n}${closes !== undefined ? `, closed issue #${closes}` : ""}`);
       }
       case "comment": {
         const n = prNumber(a);

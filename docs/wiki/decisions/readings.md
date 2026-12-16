@@ -30,6 +30,10 @@ Status: readings taken by the build where a ruling left a detail open (the simpl
 | A visible issue that never started is started on a later tick when its labels or assignee come right: its new `observed issue`, then `issue.started` | GOLDENS 23's second tick |
 | `policy check` lists each policy with its label (`label policy:<name>`) where it listed its `starts`; its `goal-differs` warning compares goals by sort (the verb, and for `make:` its first output: code, findings or files) | the sorts `redo-when:` already names |
 | `policy match` says `not visible: no flaiwheel label` for an issue the tracker doesn't list, else `-> <policy>` or `idle (<reason>)` | one line, as the tick would decide |
+| A run still live when the policy finishes stops, as at a close: `run.stopped` with the new reason `idle`; a planned run isn't launched. A run stopped `idle` escalates nothing (only a `time` stop does), and `history.md` says why it stopped | a finished policy is idle, and idle stops the live run |
+| A finished issue observes only its issue: no `base`, branch or wait reads, so nothing about it is written until it leaves the list | nothing it would observe can move it |
+| The local tracker's issue file has an optional `closed: true`; `world merge` sets it when the PR body has a line `Closes #<n>.` naming an issue file, and says `merged PR #<n>, closed issue #<n>` | GitHub's own close; the footer open-pr writes |
+| `status` shows an issue that never started with policy `-` and its idle reason from its latest `observed issue` (else `open`); `status --json` gains `finished` (the done goal, or null) | GOLDENS 10 and 23's list |
 
 ## Lessons from live runs
 

@@ -3,7 +3,18 @@
  * Journals are built with the simulator's `add` (validated entries) or played up to a point and then edited.
  */
 import { describe, expect, test } from "bun:test";
-import { dueText, formatDuration, openBlocking, questions, readHistory, rejectionRework, step, targetVersion, type Move } from "../../src/kernel/index.ts";
+import {
+  dueText,
+  finishedPolicy,
+  formatDuration,
+  openBlocking,
+  questions,
+  readHistory,
+  rejectionRework,
+  step,
+  targetVersion,
+  type Move,
+} from "../../src/kernel/index.ts";
 import type { FlatGraph } from "../../src/schema/index.ts";
 import { bare, DAY, hotfixGraph, kinds, MIN, policyGraph, Sim, storyGraph, triageGraph, withGoals } from "../helpers/kernel-sim.ts";
 
@@ -487,13 +498,47 @@ describe("§7.2 failure and rework", () => {
 });
 
 describe("§7.3 one step", () => {
-  test("a done goal holding closes the issue; a closed issue steps to nothing", () => {
+  test("a done goal holding finishes the policy: no move, the issue stays open", () => {
     const s = atReadyCrossed();
-    s.merge();
+    s.merge(false);
+    s.observe();
+    expect(s.step()).toEqual([]);
+    expect(finishedPolicy(s.entries, s.graph)).toBe("merged");
+    expect(readHistory(s.entries).closed).toBeUndefined();
+  });
+
+  test("finished, the issue leaves the list: it closes by the done goal; a closed issue steps to nothing", () => {
+    const s = atReadyCrossed();
+    s.merge(false);
+    s.observe();
+    s.unlisted = true;
     s.observe();
     expect(s.step()).toEqual([{ kind: "close", reason: "merged" }]);
     s.exec(s.step()[0]!);
     expect(s.step()).toEqual([]);
+  });
+
+  test("finished while a run is live: the run stops as idle; once stopped, nothing more", () => {
+    const g: FlatGraph = { ...triageGraph(), done: ["answer"] };
+    const s = new Sim(g);
+    s.start();
+    s.tick();
+    expect(finishedPolicy(s.entries, g)).toBe("answer");
+    s.add("run.planned", "runtime", { run: "issue-1-r2", goal: "answer", reason: "x", rework: false });
+    started(s, "issue-1-r2", "answer");
+    expect(s.step()).toEqual([{ kind: "stop_run", run: "issue-1-r2" }]);
+    s.exec(s.step()[0]!);
+    expect(s.step()).toEqual([]);
+  });
+
+  test("a run stopped as idle is no time-limit stop: nothing escalates for it", () => {
+    const s = new Sim(story());
+    s.start();
+    s.observe();
+    s.add("run.planned", "runtime", { run: "issue-1-r1", goal: "spec", reason: "x", rework: false });
+    started(s, "issue-1-r1", "spec");
+    s.add("run.stopped", "runtime", { run: "issue-1-r1", reason: "idle" });
+    expect(s.step().some((a) => a.kind === "escalate")).toBe(false);
   });
 
   test("idempotent: twice without executing gives the same; executing removes what the journal now shows", () => {
@@ -1061,23 +1106,25 @@ describe("findings", () => {
 describe("done on own evidence (NOTES, kernel readings)", () => {
   test("merged observed holds while up-to-date is stale after an observed base move", () => {
     const s = atReadyCrossed();
-    s.merge();
+    s.merge(false);
     s.observe();
     s.pushBase(); // merging moves the base, as a real forge would
     s.observe();
     const st = s.states();
     expect(st.get("up-to-date")!.state).toBe("due");
     expect(st.get("merged")!.state).toBe("blocked");
-    expect(s.step()).toEqual([{ kind: "close", reason: "merged" }]);
+    expect(finishedPolicy(s.entries, s.graph)).toBe("merged");
+    expect(s.step()).toEqual([]);
   });
 
-  test("a done action with ok current evidence closes even when an upstream goal went stale", () => {
+  test("a done action with ok current evidence finishes even when an upstream goal went stale", () => {
     const s = atReadyCrossed();
     s.pushBase();
     s.observe();
     const g = { ...story(), done: ["ready"] };
     expect(s.states().get("ready")!.state).toBe("blocked"); // holding stays transitive for states
-    expect(step(s.entries, g, s.now)).toEqual([{ kind: "close", reason: "ready" }]);
+    expect(finishedPolicy(s.entries, g)).toBe("ready");
+    expect(step(s.entries, g, s.now)).toEqual([]);
   });
 });
 

@@ -7,6 +7,7 @@ import { readHistory } from "./history.ts";
 
 export {
   step,
+  finishedPolicy,
   deriveStates,
   goalStates,
   evidenceRule,

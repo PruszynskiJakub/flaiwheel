@@ -10,7 +10,7 @@ export const OBSERVED = { issue: "issue", base: "base", branch: "branch" } as co
 export type RunEnd =
   | { kind: "ended"; seq: number; at: string; status: "ok" | "waiting" | "stuck"; note?: string; files?: Record<string, string> }
   | { kind: "crashed"; seq: number; at: string }
-  | { kind: "stopped"; seq: number; at: string };
+  | { kind: "stopped"; seq: number; at: string; reason: EntryOf<"run.stopped">["data"]["reason"] };
 
 /** A run as the journal shows it: planned, live, or how it ended. */
 export type RunStatus = "planned" | "live" | "ok" | "waiting" | "stuck" | "crashed" | "stopped";
@@ -133,7 +133,7 @@ export function readHistory(entries: readonly Entry[]): History {
         end(h.runById.get(e.data.run), { kind: "crashed", seq: e.seq, at: e.at });
         break;
       case "run.stopped":
-        end(h.runById.get(e.data.run), { kind: "stopped", seq: e.seq, at: e.at });
+        end(h.runById.get(e.data.run), { kind: "stopped", seq: e.seq, at: e.at, reason: e.data.reason });
         break;
       case "run.ended": {
         const how: RunEnd = { kind: "ended", seq: e.seq, at: e.at, status: e.data.status };
@@ -204,7 +204,7 @@ export function isUnlisted(value: unknown): boolean {
   return value !== null && typeof value === "object" && !Array.isArray(value) && (value as { listed?: unknown }).listed === false;
 }
 
-/** Whether the issue's latest `observed issue` says it left the tracker's list: it closes `withdrawn` (SPEC §7.3). */
+/** Whether the issue's latest `observed issue` says it left the tracker's list: it closes. */
 export function leftTheList(h: History): boolean {
   return isUnlisted(latestObserved(h, OBSERVED.issue)?.data.value);
 }

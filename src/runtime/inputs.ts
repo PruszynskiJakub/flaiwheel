@@ -79,7 +79,7 @@ export interface EarlierRun {
   run: string;
   goal: string;
   executor: string;
-  /** `ok`, `waiting`, `stuck`, `crashed`, `stopped at the time limit` (SPEC §10.2 `history.md`). */
+  /** `ok`, `waiting`, `stuck`, `crashed`, `stopped at the time limit` (or why else it stopped). */
   ended: string;
   note?: string;
 }
@@ -375,7 +375,7 @@ function entryCauses(h: History, cause: Entry | undefined, io: CauseReader): Cau
     }
     case "run.crashed":
     case "run.stopped": {
-      const how = cause.kind === "run.crashed" ? "crashed" : "was stopped at the time limit";
+      const how = cause.kind === "run.crashed" ? "crashed" : cause.data.reason === "time" ? "was stopped at the time limit" : "was stopped";
       return [
         {
           line: line(`- the previous run ${cause.data.run} ${how}; start again from what is committed`),
@@ -497,7 +497,7 @@ function endedText(r: RunInfo): string {
     case "crashed":
       return "crashed";
     case "stopped":
-      return "stopped at the time limit";
+      return r.end.reason === "time" ? "stopped at the time limit" : r.end.reason === "idle" ? "stopped: the issue went idle" : "stopped: the issue closed";
     default:
       return r.started ? "running" : "not started";
   }

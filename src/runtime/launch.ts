@@ -14,7 +14,7 @@ import { dirname } from "node:path";
 import type { Harness, RunSpec } from "../adapters/harness.ts";
 import { JournalConflict } from "../journal/index.ts";
 import { harnessEntry } from "../adapters/registry.ts";
-import { baseValue, goalStates, issuePhase, openEscalation, readHistory, runPhase } from "../kernel/index.ts";
+import { baseValue, finishedPolicy, goalStates, issuePhase, openEscalation, readHistory, runPhase } from "../kernel/index.ts";
 import { last } from "../kernel/history.ts";
 import { resolveExecutor, type ResolvedExecutor } from "../loader/index.ts";
 import { workspaceOf } from "../vocab/index.ts";
@@ -124,7 +124,7 @@ export async function launchIssue(rt: Runtime, ctx: IssueContext, io: LaunchIo, 
   io.flush();
   const h = readHistory(ctx.journal.entries);
   const graph = h.pinned;
-  if (!graph || issuePhase(h) !== "open" || openEscalation(h)) return "none";
+  if (!graph || issuePhase(h) !== "open" || openEscalation(h) || finishedPolicy(ctx.journal.entries, graph)) return "none";
   const r = last(h.runs);
   if (!r || runPhase(r) !== "planned") return "none";
   const goal = graph.goals.find((g) => g.name === r.goal);

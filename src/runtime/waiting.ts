@@ -3,7 +3,7 @@
  * open question and escalation, newest first, each with the command that answers it; then the waits on the world;
  * then the issues skipped as malformed. Empty when nothing waits.
  */
-import { goalStates, issuePhase, openEscalation, openFindings, openQuestions, readHistory, type GoalState, type History } from "../kernel/index.ts";
+import { finishedPolicy, goalStates, issuePhase, openEscalation, openFindings, openQuestions, readHistory, type GoalState, type History } from "../kernel/index.ts";
 import { readJournal } from "../journal/index.ts";
 import type { Entry } from "../schema/index.ts";
 import { writeFileAtomic } from "../util/fs.ts";
@@ -36,7 +36,7 @@ export function waitingItems(issue: string, entries: readonly Entry[]): { owner:
   const world: Item[] = [];
   const h = readHistory(entries);
   const graph = h.pinned;
-  if (!graph || issuePhase(h) !== "open") return { owner, world };
+  if (!graph || issuePhase(h) !== "open" || finishedPolicy(entries, graph)) return { owner, world };
   const esc = openEscalation(h);
   if (esc) {
     owner.push({ at: Date.parse(esc.at), seq: esc.seq, text: `${issue} escalation: ${esc.data.reason} -> flaiwheel approve|reject ${issue} escalation` });

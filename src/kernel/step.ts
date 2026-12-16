@@ -29,6 +29,8 @@ import { branchValue, actionOf, waitOf, valueText } from "./versions.ts";
 
 export type Move =
   | { kind: "close"; reason: string }
+  /** Writes `run.stopped { run, reason: idle }`: the issue went idle while the run was live. */
+  | { kind: "stop_run"; run: string }
   /** Writes `escalated { reason, goal? }` (with `cause`) and then `waiting { goal: escalation, who: owner }`. */
   | { kind: "escalate"; reason: string; goal?: string; cause?: number }
   /** Writes `waiting { goal, who: owner, versions }`; `goal` may be `escalation`. */
@@ -205,7 +207,7 @@ function fixedEscalation(a: Analysis, now: number): Move | undefined {
   const r = last(h.runs);
   if (r?.end && !escalatedFor(h, r.end.seq)) {
     const end = r.end;
-    if (end.kind === "stopped") {
+    if (end.kind === "stopped" && end.reason === "time") {
       const t = limits.time !== undefined ? ` (${formatDuration(limits.time, true)})` : "";
       return { kind: "escalate", reason: `run ${r.run} stopped at the time limit${t}`, goal: r.goal, cause: end.seq };
     }
@@ -433,22 +435,39 @@ function planAction(a: Analysis): Move | undefined {
   };
 }
 
-/** `step(entries, graph, now) → moves` (SPEC §7.3). */
+/** The done goal that holds on its own evidence, if one does: the policy is finished. */
+function finishedBy(a: Analysis): string | undefined {
+  for (const d of a.graph.done) {
+    const g = a.graph.goals.find((x) => x.name === d);
+    if (g && ownEvidenceHolds(a, g)) return d;
+  }
+  return undefined;
+}
+
+/** The done goal an issue's policy finished by, under its graph; undefined while it isn't finished. */
+export function finishedPolicy(entries: readonly Entry[], graph: FlatGraph): string | undefined {
+  return finishedBy(analyze(readHistory(entries), graph));
+}
+
+/** `step(entries, graph, now) → moves`. */
 export function step(entries: readonly Entry[], graph: FlatGraph, now: Now): Move[] {
   const h = readHistory(entries);
   if (h.closed) return [];
   const a = analyze(h, graph);
 
-  // 1. a done goal holds, judged on its own evidence (NOTES: done on own evidence): a done goal whose evidence holds
-  // at the current versions closes even while a goal it stands on went stale (merging moves the base)
-  for (const d of graph.done) {
-    const g = graph.goals.find((x) => x.name === d);
-    if (g && ownEvidenceHolds(a, g)) return [{ kind: "close", reason: d }];
-  }
+  // a done goal is judged on its own evidence (NOTES: done on own evidence): it holds even while a goal it stands on
+  // went stale (merging moves the base)
+  const finished = finishedBy(a);
 
-  // the issue left the tracker's list (closed or unassigned on GitHub, its file gone): after a done goal, so a merge
-  // whose `Closes #<n>` closed the issue still closes by the done goal; before an escalation and fixed behaviour (rebuild-rulings R18)
-  if (leftTheList(h)) return [{ kind: "close", reason: "withdrawn" }];
+  // the issue left the tracker's list: a merge whose `Closes #<n>` closed it closes by the done goal; before an
+  // escalation and fixed behaviour (rebuild-rulings R18)
+  if (leftTheList(h)) return [{ kind: "close", reason: finished ?? "withdrawn" }];
+
+  // finished: the issue stays open and idle until a swap or until it leaves the list
+  if (finished) {
+    const r = activeRun(h);
+    return r && runPhase(r) === "live" ? [{ kind: "stop_run", run: r.run }] : [];
+  }
 
   // an escalation decided: rejected closes; approved resets (derived from the journal)
   const esc = escalationState(h);
