@@ -15,7 +15,7 @@ executors:
   writer:   { harness: scripted }
 ```
 
-so every `by:` name of the built-ins resolves to an entry of its own and `run.started` names it (no fallback, no `default`). There is no other file in `.flaiwheel/` unless a scenario adds a home policy, `.flaiwheel/policies/story.yaml`. Issue #1 is "Add ok file", labelled `flaiwheel` and assigned to `you`. The base `main` is at commit C0, tree T0.
+so every `by:` name of the built-ins resolves to an entry of its own and `run.started` names it (no fallback, no `default`). There is no other file in `.flaiwheel/` unless a scenario adds a home policy, `.flaiwheel/policies/story.yaml`. Issue #1 is "Add ok file", labelled `flaiwheel` and `policy:story` and assigned to `you`. `world merge` closes the issue its PR body names (`Closes #1.`), as GitHub does, so the issue leaves the tracker's list on the next tick. The base `main` is at commit C0, tree T0.
 
 **Home policies.** A scenario that changes `story` does it with `.flaiwheel/policies/story.yaml`: the built-in's whole text as `flaiwheel policy copy story` writes it, header line included (SPEC §4.4), with the change. This file shows only the lines that differ from the built-in. It replaces the built-in `story` whole for every issue that starts after it exists. Scenarios 15 and 19 make the copy with the command; in the others the runner writes the file.
 
@@ -31,6 +31,7 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 |---|---|
 | `tick` (×n) | `flaiwheel tick` |
 | `owner: …` | an owner command, e.g. `approve issue-1 spec-approved` |
+| `issue: …` | the runner changes an issue's file in the home's tracker, e.g. `issue: #1 labels flaiwheel, policy:hotfix` or `issue: #1 assignee none` |
 | `world: …` | `flaiwheel world merge 1`, `comment 1 "…"`, `resolve 1 c1`, `ci 1 e2e failed`, `push-base <file> <content>` |
 | `edit: <path>` | the runner adds or changes a file in the home's checkout |
 | `advance: 4d` | the runner moves `FLAIWHEEL_NOW` forward |
@@ -63,7 +64,7 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 | 7 | `story-agent-cannot-forge` | refused commands, a refused `end ok` and a findings file the goal doesn't deliver: none writes anything |
 | 8 | `story-time-stop` | run killed at the time limit, escalation approved |
 | 9 | `story-uncommitted-files` | an agent's check ignores uncommitted files |
-| 10 | `triage-batch` | two triage issues, each answered with `comment.md` from a copy at the base and posted as one issue comment; a non-matching issue ignored |
+| 10 | `triage-batch` | two triage issues, each answered with `comment.md` from a copy at the base and posted as one issue comment, then finished and idle; an unassigned issue idle; an issue without `flaiwheel` unseen |
 | 11 | `story-base-moves-clean` | base moves: tests rerun, review and approval hold |
 | 12 | `story-base-moves-conflict` | conflict: `code` resolves it, review and approval go round again |
 | 13 | `story-comments` | a person's PR comment: one rework, then wait for them |
@@ -73,6 +74,10 @@ Nothing in a transcript shows a brief's text (`$ flaiwheel brief` is followed by
 | 17 | `story-merge-wait-limit` | the forge never merges: wait limit escalates |
 | 18 | `story-base-moves-after-ready` | base moves under a ready PR: back to draft, catch up, retest, ready again |
 | 19 | `story-ci` | a home waits for CI before ready: a failed run reworks the code with its name in the brief, a push starts CI again, a red run under a ready PR takes it back to draft |
+| 20 | `triage-then-story` | triage answers, its policy finishes; a swap to `policy:story` carries the same issue on to a merged PR |
+| 21 | `story-paused` | unassigned while waiting for an approval: idle, no escalation; assigned again, the wait clock starts again |
+| 22 | `story-swapped-to-hotfix` | a swap at an open escalation answers it; evidence kept by goal name; the rework count starts again |
+| 23 | `policy-label-mistakes` | two policy labels, a name that is no policy, no policy label: idle, the first two in `waiting.md` |
 
 ---
 
@@ -82,7 +87,7 @@ Steps: tick · tick · `owner: approve issue-1 spec-approved` · tick · tick ·
 
 ```
 $ flaiwheel tick
-issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
+issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, assignee you)
 issue-1:2 runtime issue.started story "Add ok file" (issue #1, 12 goals pinned)
 issue-1:3 world observed base main C0
 issue-1:4 runtime run.planned issue-1-r1 spec: due, never produced
@@ -172,8 +177,9 @@ issue-1:34 runtime waiting merged for world · PR #1
 $ world: merge PR 1
 
 $ flaiwheel tick
-issue-1:35 world observed pr-merged #1 · merged
-issue-1:36 runtime issue.closed merged
+issue-1:35 world observed issue #1 (left the list)
+issue-1:36 world observed pr-merged #1 · merged
+issue-1:37 runtime issue.closed merged
 
 $ flaiwheel tick
 nothing to do
@@ -558,16 +564,17 @@ Assertions: the PR's diff has only `ok.txt`; one `evidence tests` entry in the j
 
 ### 10. triage-batch
 
-Issues #1 "Crash on start" and #2 "Make it purple", unlabelled, with no comments. Issue #3 "Not mine", labelled `flaiwheel` and assigned to `someone-else`. `agents.json` for `answer`: run 1 writes `$FLAIWHEEL_OUT/comment.md` as `Thanks: I can reproduce the crash on start. A fix is welcome.` and a newline (62 bytes), run 2 as `Colour is a matter of taste, so this is not planned for now.` and a newline (61 bytes); each then ends ok.
+Issues #1 "Crash on start" and #2 "Make it purple", labelled `flaiwheel` and `policy:triage`, assigned to `you`, with no comments. Issue #3 "Not mine", labelled `flaiwheel` and `policy:story`, assigned to `someone-else`. Issue #4 "Not flaiwheel's", labelled `policy:story` only, assigned to `you`. `agents.json` for `answer`: run 1 writes `$FLAIWHEEL_OUT/comment.md` as `Thanks: I can reproduce the crash on start. A fix is welcome.` and a newline (62 bytes), run 2 as `Colour is a matter of taste, so this is not planned for now.` and a newline (61 bytes); each then ends ok.
 
 Steps: tick · tick · `owner: status`
 
 ```
 $ flaiwheel tick
-issue-1:1 world observed issue #1 (no labels)
+issue-1:1 world observed issue #1 (labels flaiwheel, policy:triage, assignee you)
 issue-1:2 runtime issue.started triage "Crash on start" (issue #1, 2 goals pinned)
-issue-2:1 world observed issue #2 (no labels)
+issue-2:1 world observed issue #2 (labels flaiwheel, policy:triage, assignee you)
 issue-2:2 runtime issue.started triage "Make it purple" (issue #2, 2 goals pinned)
+issue-3:1 world observed issue #3 (labels flaiwheel, policy:story, assignee someone-else)
 issue-1:3 runtime run.planned issue-1-r1 answer: due, never produced
 issue-2:3 runtime run.planned issue-2-r1 answer: due, never produced
 issue-1:4 runtime run.started issue-1-r1 answer by writer (scripted, copy at T0)
@@ -579,25 +586,26 @@ issue-1:5 agent:issue-1-r1 run.ended ok
 issue-1:6 runtime evidence answer ok · text H1 (issue-1-r1)
 issue-1:7 runtime action.requested comment issue-1/comment/1
 issue-1:8 runtime action.finished comment issue-1/comment/1 ok · 1 comment
-issue-1:9 runtime issue.closed comment
 issue-2:4 runtime run.started issue-2-r1 answer by writer (scripted, copy at T0)
 …  answer text H2; comment issue-2/comment/1 ok · 1 comment
-issue-2:9 runtime issue.closed comment
+issue-2:8 runtime action.finished comment issue-2/comment/1 ok · 1 comment
 
 $ flaiwheel tick
 nothing to do
 
 $ flaiwheel status
-issue-1  triage  closed comment
-issue-2  triage  closed comment
+issue-1  triage  finished comment · idle
+issue-2  triage  finished comment · idle
+issue-3  -       idle (not assigned to you)
 ```
 
-The scripts are keyed by goal, so issue #2's run is the second run of `answer` in the scenario's queue and plays script 2.
+The scripts are keyed by goal, so issue #2's run is the second run of `answer` in the scenario's queue and plays script 2. A finished policy writes no entry: it is read from the journal, as a goal state is.
 
 Assertions:
-- Issue #1 has one comment, the text of `runs/issue-1-r1/out/comment.md`, and #2 one comment, the text of `runs/issue-2-r1/out/comment.md`; neither issue's labels changed. No journal for issue #3 (it matches no policy: the wrong assignee for story, and it has labels, so not triage).
+- Issue #1 has one comment, the text of `runs/issue-1-r1/out/comment.md`, and #2 one comment, the text of `runs/issue-2-r1/out/comment.md`; neither issue's labels changed. No `issue.closed` in any journal. Issue #3's journal has its `observed` entry only (no `issue.started`). No journal for issue #4 (no `flaiwheel` label: not on the list).
 - Each run worked in a copy at the base (`copies/issue-1-r1/`, `copies/issue-2-r1/`, at C0), since neither issue has a branch; no `worktrees/` folder exists, and both copies are gone. `comment.md` is kept in each `runs/<run>/out/`.
 - The triage brief has no skill line, says its copy is at the base, reads `issue.md` first (the issue's body and comments, quoted as data), and has one Outputs line for `comment.md`: plain text, posted as one comment on the issue. No journal has a `finding.*` entry.
+- `waiting.md` is empty: a finished policy and an unassigned issue wait for nobody.
 
 ---
 
@@ -815,7 +823,7 @@ done: merged · limits: rework 2, time 60m, wait 3d
 wakes: tracker issue, base main, branch story/<issue>, forge PR comments, forge PR merged
 
 $ flaiwheel tick
-issue-1:1 world observed issue #1 (labels flaiwheel, assignee you)
+issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, assignee you)
 issue-1:2 runtime issue.started story "Add ok file" (issue #1, 13 goals pinned)
 …  as story-happy
 issue-1:8 runtime waiting spec-approved for owner · spec H1
@@ -943,8 +951,9 @@ nothing to do
 $ world: merge PR 1
 
 $ flaiwheel tick
-issue-1:38 world observed pr-merged #1 · merged
-issue-1:39 runtime issue.closed merged
+issue-1:38 world observed issue #1 (left the list)
+issue-1:39 world observed pr-merged #1 · merged
+issue-1:40 runtime issue.closed merged
 ```
 
 Assertions: the approved escalation restarts the wait clock (another `advance: 2d` and tick would not escalate again); `waiting.md` lists the world wait for PR #1 under `# Waiting on the world`.
@@ -1131,3 +1140,150 @@ Where SPEC leaves a printed format or a test detail open, this file takes the si
 - **A file in `$FLAIWHEEL_OUT` that the goal doesn't name** is ignored silently: `end ok` prints nothing about it and the file stays in `runs/<run>/out/`.
 - **The `comment` action's receipt prints `ok · 1 comment`**, and a closed triage issue's reason is the goal `comment`, as every `done` goal's name is.
 - **A CI value in a line** (`pr-ci`, scenario 19) reads as its wait describes it: `observed pr-ci #<n> · <what> at <head>`, and `<what> at <head>` in `waiting` and `status`, `<what>` being the failed runs' names (`e2e failed`), else `no CI yet`, else the pending ones' names (`e2e pending`), else how many passed (`1 passed`).
+
+---
+
+### 20. triage-then-story
+
+Issue #1 "Add ok file" is labelled `flaiwheel` and `policy:triage`. `agents.json` for `answer`: run 1 writes `$FLAIWHEEL_OUT/comment.md` as `A small change: add ok.txt.` and a newline (28 bytes) and ends ok; every other goal as story-happy.
+
+Steps: tick · tick · `owner: status issue-1` · `issue: #1 labels flaiwheel, policy:story` · tick · then as story-happy from its first `approve`
+
+```
+$ flaiwheel tick
+issue-1:1 world observed issue #1 (labels flaiwheel, policy:triage, assignee you)
+issue-1:2 runtime issue.started triage "Add ok file" (issue #1, 2 goals pinned)
+issue-1:3 runtime run.planned issue-1-r1 answer: due, never produced
+issue-1:4 runtime run.started issue-1-r1 answer by writer (scripted, copy at T0)
+…
+issue-1:5 agent:issue-1-r1 run.ended ok
+issue-1:6 runtime evidence answer ok · text H1 (issue-1-r1)
+issue-1:7 runtime action.requested comment issue-1/comment/1
+issue-1:8 runtime action.finished comment issue-1/comment/1 ok · 1 comment
+
+$ flaiwheel tick
+nothing to do
+
+$ flaiwheel status issue-1
+triage issue-1  "Add ok file"  finished comment · idle
+
+  answer   ✓ writer issue-1-r1 · text H1
+  comment  ✓ 1 comment
+
+$ issue: #1 labels flaiwheel, policy:story
+
+$ flaiwheel tick
+issue-1:9 world observed issue #1 (labels flaiwheel, policy:story, assignee you)
+issue-1:10 runtime policy.swapped triage to story (12 goals pinned)
+issue-1:11 world observed base main C0
+issue-1:12 runtime run.planned issue-1-r2 spec: due, never produced
+issue-1:13 runtime run.started issue-1-r2 spec by writer (scripted, copy at T0)
+…
+issue-1:15 runtime evidence spec ok · text H2 (issue-1-r2)
+issue-1:16 runtime waiting spec-approved for owner · spec H2
+…  as story-happy from `approve issue-1 spec-approved`, every seq 8 higher and every run one higher (text hashes one higher: triage's answer is H1)
+issue-1:43 world observed issue #1 (left the list)
+issue-1:44 world observed pr-merged #1 · merged
+issue-1:45 runtime issue.closed merged
+```
+
+Assertions: one journal for issue #1, with one `issue.started` (triage) and one `policy.swapped` (triage to story), and one `issue.closed`; the spec writer's `inputs/issue.md` has the triage answer among the issue's comments, quoted as data, so story starts from it; issue #1 got one comment from flaiwheel in all; the branch, the worktree and the PR are made only after the swap.
+
+---
+
+### 21. story-paused
+
+Steps: tick · `issue: #1 assignee none` · tick · `advance: 4d` · tick · `owner: status issue-1` · `issue: #1 assignee you` · tick · `advance: 2d` · tick · `owner: approve issue-1 spec-approved` · tick
+
+```
+…  as story-happy's first tick
+issue-1:8 runtime waiting spec-approved for owner · spec H1
+
+$ issue: #1 assignee none
+
+$ flaiwheel tick
+issue-1:9 world observed issue #1 (labels flaiwheel, policy:story, no assignee)
+
+$ flaiwheel tick       (4 days later)
+nothing to do
+
+$ flaiwheel status issue-1
+story issue-1  "Add ok file"  idle (not assigned to you)
+
+  spec            ✓ writer issue-1-r1 · text H1
+  spec-approved   ⏸ waiting for you · spec H1 -> flaiwheel approve issue-1 spec-approved
+…
+
+$ issue: #1 assignee you
+
+$ flaiwheel tick
+issue-1:10 world observed issue #1 (labels flaiwheel, policy:story, assignee you)
+
+$ flaiwheel tick       (2 days later)
+nothing to do
+
+$ flaiwheel approve issue-1 spec-approved
+approved spec-approved · spec H1 (issue-1:11)
+
+$ flaiwheel tick
+issue-1:12 runtime run.planned issue-1-r2 code: due, never produced
+…
+```
+
+Assertions: no `escalated` entry in the journal: nothing escalates while the issue is idle, and its return at issue-1:10 starts the 3-day wait clock again; `waiting.md` doesn't list `spec-approved` while the issue is idle and lists it again after issue-1:10; no run is planned between issue-1:9 and issue-1:10.
+
+---
+
+### 22. story-swapped-to-hotfix
+
+As story-rework-limit-escalation (scenario 4: a home copy of `story` with `rework: 1`; the second review leaves F1 open). `agents.json` adds a third `code` script, as the second, and a third `review` script, whose `findings.json` resolves F1.
+
+Steps: as story-rework-limit-escalation up to `waiting escalation for owner` · `issue: #1 labels flaiwheel, policy:hotfix` · tick · `owner: status issue-1`
+
+```
+…  as story-rework-limit-escalation, up to
+issue-1:31 runtime escalated rework limit 1 reached: review failed (F1 open)
+issue-1:32 runtime waiting escalation for owner
+
+$ issue: #1 labels flaiwheel, policy:hotfix
+
+$ flaiwheel tick
+issue-1:33 world observed issue #1 (labels flaiwheel, policy:hotfix, assignee you)
+issue-1:34 runtime policy.swapped story to hotfix (10 goals pinned) · answers the escalation
+issue-1:35 runtime run.planned issue-1-r6 code from review: failed (F1 open), rework 1 of 1
+issue-1:36 runtime run.started issue-1-r6 code by coder (scripted, worktree at T2)
+…
+issue-1:41 runtime evidence review ok · diff D3, 0 open findings (issue-1-r7)
+…
+```
+
+Assertions: the swap writes no `decided` entry for the escalation, and `status` no longer shows it; `spec` and `spec-approved` are not in hotfix's graph and nothing about them is redone or asked; `tests` and `review` keep their evidence by goal name until the new code makes it stale; the rework count starts again at the swap (`rework 1 of 1`, not a second escalation).
+
+---
+
+### 23. policy-label-mistakes
+
+Issues, all assigned to `you`: #1 "Two", labelled `flaiwheel`, `policy:story` and `policy:hotfix`; #2 "Typo", labelled `flaiwheel` and `policy:stroy`; #3 "None", labelled `flaiwheel` only.
+
+Steps: tick · `owner: status` · `issue: #1 labels flaiwheel, policy:hotfix` · tick
+
+```
+$ flaiwheel tick
+issue-1:1 world observed issue #1 (labels flaiwheel, policy:story, policy:hotfix, assignee you)
+issue-2:1 world observed issue #2 (labels flaiwheel, policy:stroy, assignee you)
+issue-3:1 world observed issue #3 (labels flaiwheel, assignee you)
+
+$ flaiwheel status
+issue-1  -  idle (two policy labels: policy:story, policy:hotfix)
+issue-2  -  idle (policy:stroy: no such policy)
+issue-3  -  idle (no policy label)
+
+$ issue: #1 labels flaiwheel, policy:hotfix
+
+$ flaiwheel tick
+issue-1:2 world observed issue #1 (labels flaiwheel, policy:hotfix, assignee you)
+issue-1:3 runtime issue.started hotfix "Two" (issue #1, 10 goals pinned)
+…
+```
+
+Assertions: after the first tick, `waiting.md` lists issue-1 (`two policy labels: keep one`) and issue-2 (`policy:stroy is no policy: hotfix, story, triage`) under the owner's section, and not issue-3; after the second, only issue-2; no run is planned for issues #2 and #3.
