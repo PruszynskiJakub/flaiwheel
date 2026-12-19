@@ -1,0 +1,35 @@
+git version 2.43.0
+== 1. a worktree's hooks and config are the main repo's
+/tmp/claude-0/s/653931163806/scratchpad/gp/repo/.git/hooks
+/tmp/claude-0/s/653931163806/scratchpad/gp/repo/.git
+== 2. the agent (granted docs/** only) works, then plants things
+== 3. diff --name-only (renames on) hides the rename's source
+src/a.ts
+src/moved.md
+== 4. diff --name-status --no-renames shows both sides
+D	docs/d.md
+M	src/a.ts
+A	src/moved.md
+== 5. the observer's own git status runs the agent's core.fsmonitor
+FSMON
+FSMON
+?? src/untracked.ts
+== 6. ignored files are invisible unless asked
+!! node_modules/
+== 7. refs the agent created in the shared repo
+refs/heads/main
+refs/heads/other
+refs/heads/story/s1
+== 8. a push from the main checkout runs the hook the agent planted
+HOOK pre-push ran
+== 9. a clean filter the agent adds runs in the observer's diff
+FILTER ran
+FILTER ran
+FILTER ran
+docs/new.md
+== 10. alternative: agent works in its OWN clone; the observer fetches its commits
+-- fetch (any planted code would print here):
+-- path check, run in the observer's repo only:
+M	docs/d.md
+M	src/a.ts
+== done
