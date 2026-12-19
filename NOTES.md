@@ -25,4 +25,13 @@ None open.
 
 Settled rulings live in their ADRs, listed in [docs/wiki/index.md](docs/wiki/index.md). Below: rulings not yet in an ADR.
 
+- **Owner, 2026-12-19, on what a rework round is** (leaflet dogfooding; COMPLAINTS 12, 13, 14, 23, 24, 28). Goes against [limits-rework-and-time-only.md](docs/wiki/decisions/limits-rework-and-time-only.md) as read so far, where every rework run counts. `limits.rework` counts only failures of the issue's own work. These no longer count:
+  - **a merge conflict** with a moved base: the run that resolves it is not counted. So that a loop still ends, a second conflict at the same base sha counts;
+  - **a person's PR comment**: the run that answers it is not counted;
+  - **a CI failure, once per head**: the first failed CI result on a head has its failed jobs run again without a rework; a second failure on the same head counts;
+  - **a CI job cancelled** (by a person or by its timeout): it is not a failure of the issue's code; it is run again once, as above, and a second cancel on the same head escalates instead of reworking.
+  Whether a failure counts is said by the vocabulary entry that observed it; the kernel stays free of action and wait names.
+- **Owner, 2026-12-19, on owner signals that must not be lost**:
+  - **A rejection rides along.** An owner's rejection whose rework has not run yet is not dropped when another failure (a conflict, a CI failure) plans a run of the same goal first: that run's `rework.md` carries the rejection's note too, and the approval is not asked again at a version that run did not answer.
+  - **A PR a person closed is not replaced.** When the issue's PR was closed without merging by someone other than flaiwheel, flaiwheel does not open a new PR: it escalates to the owner with who closed it and their last comment. Approving the escalation opens a PR again; rejecting it closes the issue `abandoned`.
 - **Owner, 2026-12-15, on words** (GLOSSARY): "issue", never "story", for a piece of work; `story` names only the built-in and the branch prefix (taken into GLOSSARY and README). The `redo-when:` word for the base sha is `$base`, not `$main` (not landed: POLICIES, GOLDENS, GLOSSARY, `src/`, `test/` still say `$main`; a pinned graph in an open journal names `$main`, and S13 says no migration, so it lands with a release note like 0.3.1's). `GoalSort` is named **sort** in GLOSSARY.

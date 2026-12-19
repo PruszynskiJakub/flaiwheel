@@ -1,0 +1,20 @@
+# from flaiwheel 0.4.0 built-in story sha256:937edcd578bb
+# flaiwheel's own: CI runs test:e2e and the goldens (AGENTS.md: green before a merge to main), so the owner is
+# asked to approve the merge only once CI has passed on the PR's head.
+policy: story
+goals:
+  spec:           { make: spec.md, by: writer, skills: [flaiwheel-spec] }
+  spec-approved:  { ask: $owner, requires: [spec], redo-when: spec }
+  code:           { make: $code, by: coder, requires: [spec-approved], redo-when: spec-approved, skills: [flaiwheel-build] }
+  tests:          { run: tests, requires: [code], if-fails: code }
+  review:         { make: $findings, by: reviewer, requires: [tests], redo-when: $change, if-fails: code, skills: [flaiwheel-review] }
+  description:    { make: pr.md, by: writer, requires: [review], redo-when: $change, skills: [flaiwheel-pr] }
+  pr:             { act: $open-pr, requires: [description], redo-when: [description, $branch], if-fails: code }
+  up-to-date:     { act: $update-branch, requires: [pr], if-fails: code }
+  comments:       { wait-for: $pr-comments-resolved, requires: [pr], if-fails: code }
+  ci:             { wait-for: $pr-ci-passed, requires: [up-to-date], if-fails: code }
+  ready-approved: { ask: $owner, requires: [pr, ci], redo-when: $change }
+  ready:          { act: $mark-ready, requires: [ready-approved, up-to-date, comments, ci] }
+  merged:         { wait-for: $pr-merged, requires: [ready] }
+done: [merged]
+limits: { rework: 3, time: 60m, wait: 3d }
